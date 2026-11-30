@@ -1427,6 +1427,15 @@
     "selector": "input#local-history-gemini"
   },
   {
+    "id": "local-history-codex",
+    "where": "history",
+    "setting": null,
+    "effect": "Grants or revokes permission to read Codex session logs for token history",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#local-history-codex"
+  },
+  {
     "id": "history-mode",
     "where": "history",
     "setting": "historyMode",
