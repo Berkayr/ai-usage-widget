@@ -2,6 +2,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -13,10 +14,33 @@ from quotacore.consent import DISCLOSURES
 from quotacore.privacy import restrict_file
 from quotacore.providers import PROVIDERS
 from quotacore.providers.common import make_window
-from quotacore.schema import window_record
+from quotacore.schema import meter_record, window_record
 
 
 class SchemaTests(unittest.TestCase):
+    def test_invalid_window_percent_stays_unknown(self):
+        for raw in (float("nan"), float("inf"), float("-inf"), 10**400, True):
+            with self.subTest(raw=raw):
+                window = window_record("primary", "Session", raw)
+                self.assertIsNone(window["used_percent"])
+                self.assertTrue(window["hidden_by_default"])
+                reset = "2030-01-01T12:00:00+00:00"
+                window = window_record("primary", "Session", raw, resets_at=reset)
+                self.assertEqual(window["resets_at"], reset)
+                self.assertNotIn("hidden_by_default", window)
+
+    def test_invalid_meter_measurements_preserve_zero_and_serialize(self):
+        for invalid in (float("nan"), 1e308 - (-1e308), 10**400):
+            with self.subTest(invalid=invalid):
+                meter = meter_record("balance", "Balance", "USD", used=0,
+                                     limit=invalid, remaining=invalid)
+                payload = json.loads(json.dumps(meter, allow_nan=False))
+                self.assertEqual(payload["used"], 0)
+                self.assertIsNone(payload["limit"])
+                self.assertIsNone(payload["remaining"])
+        exact = 2**53 + 1
+        self.assertEqual(meter_record("balance", "Balance", "USD", remaining=exact)["remaining"], exact)
+
     def test_unrepresentable_duration_keeps_the_quota_reading(self):
         for duration in (float("inf"), float("-inf")):
             with self.subTest(duration=duration):
@@ -128,5 +152,83 @@ class HookTests(unittest.TestCase):
         ):
             self.assertEqual(hooks.run_hook("claude", command), 7)
         save.assert_called_once()
-        chain.assert_called_once_with(command, raw, shell=False)
+        chain.assert_called_once_with(command, raw.encode("utf-8"), shell=False)
         self.assertEqual(output.getvalue(), "statusline\n")
+
+    def test_chain_receives_original_stdin_bytes(self):
+        command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"]
+        path = hooks.data_path("claude-observation.json")
+        for raw in (
+            '{"rate_limits":{"five_hour":{"used_percentage":42}},"note":"é"}\r\n'.encode("utf-8"),
+            b'{"malformed":"\xff"}\r\n',
+        ):
+            with self.subTest(raw=raw), io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8") as stdin:
+                path.unlink(missing_ok=True)
+                captured = io.BytesIO()
+                with io.TextIOWrapper(captured, encoding="utf-8") as stdout:
+                    with patch("sys.stdin", stdin), redirect_stdout(stdout):
+                        self.assertEqual(hooks.run_hook("claude", command), 0)
+                    self.assertEqual(captured.getvalue(), raw)
+                if b"\xff" in raw:
+                    self.assertFalse(path.exists())
+                else:
+                    self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["five"], 42)
+
+    def test_stdin_limit_counts_original_bytes_before_chaining(self):
+        limit = 1024 * 1024
+        raw = b"{}\r\n" + b" " * (limit - 4)
+        for payload, code in ((raw, 0), (raw + b" ", 125)):
+            with self.subTest(size=len(payload)), io.TextIOWrapper(io.BytesIO(payload), encoding="utf-8") as stdin:
+                with (patch("sys.stdin", stdin), redirect_stdout(io.StringIO()),
+                      patch.object(hooks, "_chain", return_value=(0, b"")) as chain):
+                    self.assertEqual(hooks.run_hook("claude", ["fixture"]), code)
+                if code == 0:
+                    chain.assert_called_once()
+                    self.assertTrue(chain.call_args.args[1] == raw, "Boundary payload changed")
+                else:
+                    chain.assert_not_called()
+
+    def test_chain_closes_stdin_when_write_fails(self):
+        class BrokenPipe(io.BytesIO):
+            def write(self, _data):
+                raise BrokenPipeError
+
+        with (patch.object(hooks.subprocess, "Popen") as popen,
+              patch.object(hooks.os, "killpg", create=True)):
+            process = popen.return_value
+            process.stdin = BrokenPipe()
+            process.stdout = io.BytesIO(b"statusline\n")
+            process.wait.return_value = 7
+            self.assertEqual(hooks._chain(["fixture"], "input"), (7, b"statusline\n"))
+            self.assertTrue(process.stdin.closed)
+
+    def test_chain_reaps_child_when_pipe_worker_cannot_start(self):
+        real_start = hooks.threading.Thread.start
+        for failed_worker in (0, 1):
+            with self.subTest(failed_worker=failed_worker):
+                workers = []
+
+                def start(worker):
+                    workers.append(worker)
+                    if len(workers) - 1 == failed_worker:
+                        raise RuntimeError("worker start failed")
+                    real_start(worker)
+
+                with (
+                    patch.object(hooks.subprocess, "Popen") as popen,
+                    patch.object(hooks.threading.Thread, "start", autospec=True, side_effect=start),
+                    patch.object(hooks.os, "killpg", create=True) as kill_group,
+                ):
+                    process = popen.return_value
+                    process.stdin = io.BytesIO()
+                    process.stdout = io.BytesIO()
+                    with self.assertRaisesRegex(RuntimeError, "worker start failed"):
+                        hooks._chain(["fictional-statusline"], "")
+                    if os.name == "nt":
+                        process.kill.assert_called_once_with()
+                    else:
+                        kill_group.assert_called_once_with(process.pid, hooks.signal.SIGKILL)
+                    process.wait.assert_called_once()
+                    self.assertTrue(process.stdin.closed)
+                    self.assertTrue(process.stdout.closed)
+                    self.assertFalse(any(worker.is_alive() for worker in workers))

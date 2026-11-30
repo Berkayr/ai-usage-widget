@@ -604,7 +604,7 @@ class ProviderFailures(unittest.TestCase):
     def test_gemini_snapshot_json_depth_failure_preserves_other_provider_and_last_quota(self):
         previous = gemini.read_snapshot()
         with patch.object(gemini, "json", wraps=json) as decoder:
-            decoder.loads.side_effect = RecursionError("JSON nesting limit")
+            decoder.load.side_effect = RecursionError("JSON nesting limit")
             self.check_collection("gemini", "SOURCE_UNAVAILABLE")
             stale = gemini.read(previous)
         self.assertEqual(stale["state"], "STALE")
@@ -723,6 +723,35 @@ class ProviderFailures(unittest.TestCase):
                     self.assertEqual(stale["windows"], previous["windows"])
             self.cache.write_text(json.dumps(payload), encoding="utf-8")
             self.assertEqual(gemini.read_snapshot()["windows"][0]["used_percent"], 25)
+        self.run_cli.assert_not_called()
+
+    def test_gemini_uses_file_mtime_when_capture_time_is_absent(self):
+        raw = {"command": {"data": {"groups": [{"buckets": [{"remaining_fraction": 0.75}]}]}}}
+        normalized = {"windows": [{"used_percent": 25}]}
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        previous_stamp = now - timedelta(hours=2)
+        expired = now - timedelta(days=8)
+        for payload in (raw, normalized):
+            with self.subTest(raw=payload is raw):
+                self.cache.write_text(json.dumps(payload), encoding="utf-8")
+                os.utime(self.cache, (previous_stamp.timestamp(),) * 2)
+                previous = gemini.read()
+                self.assertEqual(previous["state"], "OK")
+                self.assertEqual(previous["captured_at"], previous_stamp.isoformat())
+                self.assertEqual(previous["last_success_at"], previous_stamp.isoformat())
+                self.assertEqual(gemini.read()["captured_at"], previous["captured_at"])
+
+                os.utime(self.cache, (expired.timestamp(),) * 2)
+                stale = gemini.read(previous)
+                self.assertEqual(stale["state"], "STALE")
+                self.assertEqual(stale["captured_at"], previous["captured_at"])
+                self.assertEqual(stale["windows"][0]["used_percent"], 25)
+                self.assertEqual(gemini.read()["state"], "SOURCE_UNAVAILABLE")
+
+                self.cache.write_text(json.dumps({**payload, "checked_at": previous_stamp.isoformat()}),
+                                      encoding="utf-8")
+                os.utime(self.cache, (expired.timestamp(),) * 2)
+                self.assertEqual(gemini.read()["captured_at"], previous_stamp.isoformat())
         self.run_cli.assert_not_called()
 
     def test_gemini_unusable_duration_preserves_quota(self):

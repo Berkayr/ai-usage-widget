@@ -145,7 +145,9 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
 
 def read_snapshot() -> dict[str, Any] | None:
     try:
-        data = json.loads(snapshot_path().read_text(encoding="utf-8-sig"))
+        with snapshot_path().open(encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+            modified_at = os.fstat(handle.fileno()).st_mtime
     except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
@@ -189,7 +191,7 @@ def read_snapshot() -> dict[str, Any] | None:
         if not data.get("checked_at") and "captured_at" in data:
             capture_field = "captured_at"
         source = data.get("source") if data.get("source") in ("agy-usage", "agy-statusline") else "agy-statusline"
-    captured = timestamp(data[capture_field]) if capture_field in data else iso_now()
+    captured = timestamp(data.get(capture_field, modified_at))
     if captured is None or not any(w["used_percent"] is not None or w["resets_at"] is not None for w in windows):
         return None
     # Visible windows first, then session before weekly, keeping the provider's order otherwise.

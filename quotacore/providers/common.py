@@ -128,8 +128,7 @@ def quota_minutes(value: Any) -> int | None:
 
 def make_window(key: str, label: str, pct: Any, reset: Any = None, minutes: Any = None,
                 kind: str = "other", *, pool: dict[str, str] | None = None) -> dict[str, Any]:
-    n = number(pct)
-    return window_record(key, label, max(0.0, min(100.0, n)) if n is not None else None,
+    return window_record(key, label, pct,
                          timestamp(reset), quota_minutes(minutes), kind, pool=pool)
 
 

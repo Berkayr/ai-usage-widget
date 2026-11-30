@@ -6,6 +6,12 @@ Notable changes are recorded here.
 
 ### Fixed
 
+* Gemini uses the file modification time to age legacy quota snapshots without a capture timestamp.
+* Status-line hooks forward the original stdin bytes and enforce the input limit before starting the chained command.
+* Status-line hooks close the chained command's stdin even when writing to it fails.
+* Quota windows leave invalid usage percentages unknown and retain valid reset times.
+* Quota meters omit unrepresentable measurements so the shared snapshot remains readable.
+* Status-line hooks stop and reap the chained command if a pipe worker cannot start.
 * Claude keeps valid quota readings when the subscription plan cannot be written to the shared snapshot.
 * Claude status-line updates keep valid unexpired scoped quotas and skip cached windows that cannot be written to the shared snapshot.
 * Copilot uses the account reset date when a quota window has no valid reset date of its own.

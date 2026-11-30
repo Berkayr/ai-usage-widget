@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import tempfile
@@ -18,9 +19,10 @@ class ClaudeZeroObservationTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
 
     def ingest(self, limits):
-        payload = json.dumps({"rate_limits": limits})
-        with mock.patch("sys.stdin", mock.Mock(read=lambda _: payload)):
-            self.assertEqual(hooks.run_hook("claude"), 0)
+        payload = json.dumps({"rate_limits": limits}).encode("utf-8")
+        with io.TextIOWrapper(io.BytesIO(payload), encoding="utf-8") as stdin:
+            with mock.patch("sys.stdin", stdin):
+                self.assertEqual(hooks.run_hook("claude"), 0)
         return claude._read_observation()[0]
 
     def test_zero_and_positive_windows_round_trip(self):

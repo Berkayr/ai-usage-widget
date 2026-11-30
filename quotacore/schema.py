@@ -20,6 +20,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from .numbers import number
+
 SCHEMA_VERSION = 1
 
 
@@ -50,8 +52,11 @@ def provider_record(provider_id: str, label: str, *, plan: str | None = None,
 def meter_record(meter_id: str, label: str, unit: str, *, used: float | None = None,
                  limit: float | None = None, remaining: float | None = None,
                  resets_at: str | None = None) -> dict[str, Any]:
-    return {"id": str(meter_id), "label": label, "unit": unit, "used": used,
-            "limit": limit, "remaining": remaining, "resets_at": resets_at}
+    return {"id": str(meter_id), "label": label, "unit": unit,
+            "used": used if number(used) is not None else None,
+            "limit": limit if number(limit) is not None else None,
+            "remaining": remaining if number(remaining) is not None else None,
+            "resets_at": resets_at}
 
 
 def window_record(window_id: str, label: str, used_percent: float | None,
@@ -59,8 +64,9 @@ def window_record(window_id: str, label: str, used_percent: float | None,
                   kind: str = "other", *, hidden_by_default: bool = False,
                   raw_label: str | None = None,
                   pool: dict[str, str] | None = None) -> dict[str, Any]:
+    used_percent = number(used_percent)
     if used_percent is not None:
-        used_percent = max(0.0, min(100.0, float(used_percent)))
+        used_percent = max(0.0, min(100.0, used_percent))
     result: dict[str, Any] = {"id": str(window_id), "label": label, "used_percent": used_percent,
                               "resets_at": resets_at, "window_minutes": window_minutes, "kind": kind}
     if isinstance(pool, dict) and pool.get("id") and pool.get("label"):

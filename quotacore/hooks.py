@@ -62,11 +62,12 @@ def _write_claude_observation(result: dict[str, Any]) -> None:
         atomic_json(path, result)
 
 
+MAX_HOOK_INPUT = 1024 * 1024
 MAX_CHAIN_OUTPUT = 64 * 1024
 CHAIN_TIMEOUT = 5
 
 
-def _chain(command, raw: str, *, shell: bool = False) -> tuple[int, bytes]:
+def _chain(command, raw: bytes | str, *, shell: bool = False) -> tuple[int, bytes]:
     """Drain output with a strict cap; bound input writes and runtime too."""
     process = subprocess.Popen(command, shell=shell, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -92,13 +93,16 @@ def _chain(command, raw: str, *, shell: bool = False) -> tuple[int, bytes]:
         except (OSError, ValueError): pass
     def write():
         try:
-            process.stdin.write(raw.encode("utf-8"))
-            process.stdin.close()
+            try:
+                process.stdin.write(raw.encode("utf-8") if isinstance(raw, str) else raw)
+            finally:
+                process.stdin.close()
         except (OSError, ValueError): pass
     reader = threading.Thread(target=read, daemon=True)
     writer = threading.Thread(target=write, daemon=True)
-    reader.start(); writer.start()
     try:
+        reader.start()
+        writer.start()
         code = process.wait(timeout=CHAIN_TIMEOUT)
         reader.join(timeout=max(0.1, CHAIN_TIMEOUT / 10))
         writer.join(timeout=max(0.1, CHAIN_TIMEOUT / 10))
@@ -112,17 +116,24 @@ def _chain(command, raw: str, *, shell: bool = False) -> tuple[int, bytes]:
         return 124, b""
     finally:
         stop()  # also clean up children left behind by a successful Unix command
-        reader.join(timeout=0.5); writer.join(timeout=0.5)
+        if reader.ident is not None:
+            reader.join(timeout=0.5)
+        if writer.ident is not None:
+            writer.join(timeout=0.5)
         if not reader.is_alive(): process.stdout.close()
+        if writer.ident is None:
+            process.stdin.close()
+            process.wait(timeout=2)
 
 
 def run_hook(provider: str, chain: list[str] | None = None, *, chain_shell: str | None = None) -> int:
-    raw = ""
+    raw = b""
     try:
-        raw = sys.stdin.read(1024 * 1024 + 1)
-        if len(raw.encode("utf-8")) > 1024 * 1024:
+        data = getattr(sys.stdin, "buffer", sys.stdin).read(MAX_HOOK_INPUT + 1)
+        raw = data.encode("utf-8") if isinstance(data, str) else data
+        if len(raw) > MAX_HOOK_INPUT:
             return 125
-        payload = json.loads(raw)
+        payload = json.loads(raw.decode("utf-8"))
         result = _claude(payload) if provider == "claude" else _agy(payload)
         if result:
             if provider == "claude":
