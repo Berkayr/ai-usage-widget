@@ -131,6 +131,26 @@ The instrumentation exists only in debug builds and creates no worker in normal
 operation. Real cable disconnect/reconnect and unsaved close dialogs are separate
 manual desktop checks.
 
+For compositor pixel acceptance, run the driver inside a dedicated virtual KWin
+session with its own D-Bus session, one output, and a `wayland-aiu-*` socket.
+Use the same output size, scale, theme and font rendering for calibration and
+measurement. On a known-good control run (zero Settings cycles), use Spectacle
+to save full-output PNGs of the initial 0% quota and the settled 22%, 33% and
+44% updates at 40, 60 and 80 seconds as `0.png`, `22.png`, `33.png`, and
+`44.png` in a reference directory. Verify the percentages in the images.
+Choose a tight rectangle in output pixels containing the changing quota digits
+on a static background. Keep the pointer and Settings clear of that rectangle.
+
+In the same virtual setup with Pillow and Spectacle available, run
+`python3 scripts/memory_soak.py --settings-cycles 3 --kwin-pixel-references DIR --widget-region X Y WIDTH HEIGHT`.
+Each measured close triggers the next synthetic percentage. The driver captures
+the compositor output after the two-second JS acknowledgement window.
+`widget_pixels_after_close` reports each crop separately from
+`render_latency_seconds`. Matching the calibrated current percentage passes.
+A match to the previous value identifies a stale frame. Inspect black crops,
+unrecognized frames and capture errors for occlusion or calibration problems
+before attributing a failure to the application.
+
 Settings contrast is included in `node docs/tools/contrast-audit.mjs`: light and
 dark schemes, all ten categories (including a synthetic Linux layer-shell panel),
 clean/dirty/hover states, native fields and disabled controls. Enabled text requires

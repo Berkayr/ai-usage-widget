@@ -132,7 +132,11 @@ fn collector(operation: &str, extra: &[String]) -> Result<Value, String> {
     if bytes.is_empty() { Ok(Value::Null) } else { serde_json::from_slice(&bytes).map_err(|_| "Collector returned invalid JSON".into()) }
 }
 #[tauri::command]
-fn get_runtime_diagnostics() -> Result<Value, String> { collector("doctor", &[]) }
+async fn get_runtime_diagnostics() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| collector("doctor", &[]))
+        .await
+        .map_err(|_| "Diagnostics worker unavailable".to_string())?
+}
 
 fn quote_if_enabled(settings: Settings, collect: impl FnOnce(&str, &[String]) -> Result<Value, String>) -> Result<Value, String> {
     if !settings.quote_enabled { return Ok(json!({"status":"disabled","cards":[]})); }

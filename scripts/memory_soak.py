@@ -24,7 +24,16 @@ parser.add_argument('--output', type=Path, help='Optional synthetic measurements
 parser.add_argument('--settings-cycles', type=int, choices=range(1, 5), default=0, help='Debug binary only: open/close settings and coalesce 20 monitor events per cycle')
 parser.add_argument('--long', action='store_true', help='Observe 960 seconds, more than two 300-second collector cycles')
 parser.add_argument('--watcher-unavailable', action='store_true', help='Debug build: disable native watcher; requires --long')
+parser.add_argument('--kwin-pixel-references', type=Path, help='Calibrated full frames from an isolated virtual KWin output')
+parser.add_argument('--widget-region', type=int, nargs=4, metavar=('X', 'Y', 'WIDTH', 'HEIGHT'))
 args = parser.parse_args()
+if bool(args.kwin_pixel_references) != bool(args.widget_region):
+    parser.error('use --kwin-pixel-references and --widget-region together')
+if args.kwin_pixel_references:
+    if (args.long or args.settings_cycles != 3 or
+            not os.environ.get('WAYLAND_DISPLAY', '').startswith('wayland-aiu-')):
+        parser.error('pixel checks require three short settings cycles inside dedicated wayland-aiu-* KWin')
+    from soak_pixels import capture_pixels
 if args.watcher_unavailable and not args.long:
     parser.error('--watcher-unavailable requires --long')
 duration = 960 if args.long else 120
@@ -78,6 +87,8 @@ with tempfile.TemporaryDirectory(prefix='ai-usage-soak-') as temporary:
                '-p', 'MemorySwapMax=0', 'timeout', '--signal=TERM', '--kill-after=3s', f'{duration + 5}s', str(binary)]
     log_path = root / 'app.log'
     samples, changes, latencies = [], {}, {}
+    pixels = {}
+    update_times = (40, 340, 640) if args.long else (40, 60, 80)
     opens = 0
     try:
         with log_path.open('w') as log:
@@ -114,13 +125,23 @@ with tempfile.TemporaryDirectory(prefix='ai-usage-soak-') as temporary:
                                     'webkit_webprocess_count': sum('WebKitWeb' in row['name'] for row in rows)})
                     print(f'{elapsed:6.1f}s {memory / 1048576:8.2f} MiB', flush=True)
                     next_sample += 10
-                for second in ((40, 340, 640) if args.long else (40, 60, 80)):
-                    if elapsed >= second and second not in changes:
-                        changes[second] = (replace_snapshot(second // 20), time.monotonic())
                 trace = log_path.read_text()
-                for second, (stamp, changed_at) in changes.items():
-                    if second not in latencies and f'snapshot-rendered {stamp}' in trace:
+                for cycle, second in enumerate(update_times):
+                    due = (f'settings-soak-close {cycle}' in trace if args.kwin_pixel_references
+                           else elapsed >= second)
+                    if due and second not in changes:
+                        changes[second] = (replace_snapshot(second // 20), time.monotonic())
+                    if second not in changes:
+                        continue
+                    stamp, changed_at = changes[second]
+                    if second not in latencies and f'snapshot-rendered {stamp} [main]' in trace:
                         latencies[second] = time.monotonic() - changed_at
+                    if args.kwin_pixel_references and cycle + 1 not in pixels and time.monotonic() - changed_at >= 2.2:
+                        expected = second // 20 * 11
+                        previous = expected - 11 if cycle else 0
+                        pixels[cycle + 1] = capture_pixels(args.kwin_pixel_references, expected, previous, args.widget_region)
+                        if f'settings-soak-open {cycle + 1}' in log_path.read_text():
+                            pixels[cycle + 1] = 'invalid capture (Settings reopened)'
                 if select.select([fd], [], [], 0.1)[0]:
                     data = os.read(fd, 65536)
                     offset = 0
@@ -142,11 +163,15 @@ with tempfile.TemporaryDirectory(prefix='ai-usage-soak-') as temporary:
                       'duration_seconds': duration, 'watcher_unavailable': args.watcher_unavailable,
                       'monitor_bursts': args.settings_cycles,
                       'monitor_applied': trace.count('monitor-soak-applied')}
+            if args.kwin_pixel_references:
+                result['widget_pixels_after_close'] = pixels
             print(json.dumps(result, indent=2), flush=True)
             if args.output:
                 args.output.mkdir(parents=True, exist_ok=True)
                 (args.output / 'measurements.json').write_text(json.dumps(result, indent=2))
                 (args.output / 'app.log').write_text(trace)
+            if args.kwin_pixel_references:
+                assert pixels == {1: 'pass', 2: 'pass', 3: 'pass'}, f'Widget pixels after close: {pixels}'
             if args.settings_cycles:
                 assert result['settings_created'] == args.settings_cycles + 1, 'Expected one Settings webview per open, including warm-up'
                 assert result['settings_reused'] == 0, 'Settings webview reused instead of recreated'
