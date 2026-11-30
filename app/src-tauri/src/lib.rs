@@ -22,7 +22,7 @@ mod shape_region;
 mod window_effects;
 #[cfg(target_os = "linux")]
 mod linux_blur;
-use std::io::Write;
+use std::io::{self, Write};
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU64, Ordering}}, thread, time::{Duration, Instant}};
 use tauri::{Emitter, Manager};
 
@@ -215,13 +215,23 @@ async fn set_local_history(app: tauri::AppHandle, enabled: bool, provider: Optio
     Ok(())
 }
 fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
-    use std::fs::OpenOptions;
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let parent = path.parent().ok_or("Invalid data path")?;
-    let name = path.file_name().ok_or("Invalid data path")?;
-    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    private_publish(&path, |file| file.write_all(&bytes), |temporary, target| {
+        fs::rename(temporary, target)
+    }).map_err(|error| error.to_string())
+}
 
-    let mut options = OpenOptions::new();
+fn private_publish(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let invalid_path = || io::Error::new(io::ErrorKind::InvalidInput, "Invalid data path");
+    let parent = path.parent().ok_or_else(invalid_path)?;
+    let name = path.file_name().ok_or_else(invalid_path)?;
+    fs::create_dir_all(parent)?;
+
+    let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     {
@@ -236,8 +246,8 @@ fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
         let temporary = parent.join(filename);
         match options.open(&temporary) {
             Ok(file) => break (temporary, file),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.to_string()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
         }
     };
     let written = (|| {
@@ -246,15 +256,16 @@ fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
             use std::os::unix::fs::PermissionsExt;
             file.set_permissions(fs::Permissions::from_mode(0o600))?;
         }
-        file.write_all(&bytes)?;
+        write(&mut file)?;
         file.sync_all()
     })();
     drop(file);
-    let result = written.and_then(|()| fs::rename(&temporary, &path));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result.map_err(|error| error.to_string())
+    let result = written.and_then(|()| publish(&temporary, path));
+    let cleanup = match fs::remove_file(&temporary) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    };
+    result.and(cleanup)
 }
 fn configure_python(app: &tauri::App) {
     if let Ok(root) = app.path().resource_dir() {
@@ -575,10 +586,10 @@ pub fn run() {
 mod settings_tests {
     use super::*;
 
-    struct WriteTestDir(PathBuf);
+    pub(super) struct WriteTestDir(pub(super) PathBuf);
 
     impl WriteTestDir {
-        fn new(case: &str) -> Self {
+        pub(super) fn new(case: &str) -> Self {
             let root = std::env::temp_dir().join(format!("ai-usage-private-write-{case}-{}", std::process::id()));
             fs::create_dir(&root).unwrap();
             Self(root)

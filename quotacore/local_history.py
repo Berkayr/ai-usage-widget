@@ -6,9 +6,11 @@ import os
 import re
 import sqlite3
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
+from typing import Iterator
 
 HISTORY_DAYS = 180
 
@@ -170,6 +172,7 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
 _MAX_BLOB = 1 << 24      # larger protobuf blobs are treated as malformed
 _MAX_FIELDS = 100_000    # fields per message, and step ids per generation
 _MAX_TOKENS = 10 ** 12   # larger counters are corrupt data, not usage
+_MAX_GEMINI_MODELS = 1024  # additional names are counted under "unknown"
 
 
 def _varint(buf: bytes, pos: int) -> tuple[int, int]:
@@ -282,79 +285,93 @@ def _newest_mtime(path: Path) -> float:
     return newest
 
 
-def _read_conversation(path: Path, stats: dict) -> list[tuple[datetime, str, int, int, int, int]]:
-    """Read one conversation database read-only; sqlite3.Error means the file is unusable."""
+def _read_conversation(path: Path, stats: Counter) -> Iterator[tuple[datetime, str, int, int, int, int]]:
+    """Stream usage from one read-only snapshot of the conversation."""
     wal, shm = (path.with_name(path.name + suffix) for suffix in ("-wal", "-shm"))
     # Plain read-only access leaves empty -wal and -shm files behind; only a live writer needs the WAL.
     live = shm.exists() and wal.exists() and wal.stat().st_size > 0
     con = sqlite3.connect(path.absolute().as_uri() + ("?mode=ro" if live else "?immutable=1"), uri=True, timeout=1)
     try:
         con.execute("PRAGMA query_only = ON")
-        rows = con.execute("SELECT idx, data FROM gen_metadata ORDER BY idx").fetchall()
-        parsed = []
-        for _, blob in rows:
+        con.execute("BEGIN")
+
+        @lru_cache(maxsize=4096)
+        def step_seconds(idx):
+            if idx > 2**63 - 1:
+                return None  # Protobuf IDs can exceed SQLite's signed integer range.
+            row = con.execute(
+                "SELECT CASE WHEN typeof(metadata) = 'blob' AND length(metadata) <= ? THEN metadata END "
+                "FROM steps WHERE idx = ?",
+                (_MAX_BLOB, idx),
+            ).fetchone()
+            if row is None:
+                return None
+            try:
+                return _step_seconds(row[0])
+            except (ValueError, TypeError):
+                stats["malformed"] += 1
+                return None
+
+        rows = con.execute(
+            "SELECT CASE WHEN typeof(data) = 'blob' AND length(data) <= ? THEN data END "
+            "FROM gen_metadata ORDER BY idx", (_MAX_BLOB,)
+        )
+        last = None
+        for (blob,) in rows:
             stats["gen_rows"] += 1
             try:
-                parsed.append(_generation(blob))
+                steps, model, usage = _generation(blob)
                 stats["parsed"] += 1
             except (ValueError, TypeError):
                 stats["malformed"] += 1
-        wanted = {step for steps, _, _ in parsed for step in steps}
-        seconds = {}
-        for idx, blob in con.execute("SELECT idx, metadata FROM steps"):
-            if idx not in wanted:
+                continue
+            # The first dated step wins, or the previous generation supplies the time.
+            seconds = (step_seconds(step) for step in steps)
+            sec = next((value for value in seconds if value is not None), last)
+            if sec is None:
+                stats["undated"] += 1
                 continue
             try:
-                value = _step_seconds(blob)
-            except (ValueError, TypeError):
+                stamp = datetime.fromtimestamp(sec, timezone.utc).astimezone()
+            except (OverflowError, OSError, ValueError):
                 stats["malformed"] += 1
                 continue
-            if value is not None:
-                seconds[idx] = value
+            last = sec
+            yield stamp, model, *usage
     finally:
         con.close()
-    result, last = [], None
-    for steps, model, usage in parsed:
-        # The first step with a timestamp dates the generation; otherwise reuse the previous generation's time.
-        sec = next((seconds[step] for step in steps if step in seconds), last)
-        if sec is None:
-            stats["undated"] += 1
-            continue
-        try:
-            stamp = datetime.fromtimestamp(sec, timezone.utc).astimezone()
-        except (OverflowError, OSError, ValueError):
-            stats["malformed"] += 1
-            continue
-        last = sec
-        result.append((stamp, model, *usage))
-    return result
 
 
-def _gemini_messages(now: datetime, cutoff: datetime, root: Path) -> tuple[list, dict]:
-    stats = {"files": 0, "files_skipped": 0, "gen_rows": 0, "parsed": 0, "malformed": 0, "undated": 0}
-    messages = []
+def _gemini_messages(now: datetime, cutoff: datetime, root: Path, stats: Counter):
     machine = _this_machine()
-    for path in sorted(root.glob("*.db")):
-        if _newest_mtime(path) < cutoff.timestamp():
-            continue
-        stats["files"] += 1
-        try:
-            rows = _read_conversation(path, stats)
-        except (sqlite3.Error, OSError):
-            stats["files_skipped"] += 1
-            continue
-        for stamp, model, inp, out, read, write in rows:
-            if stamp < cutoff or stamp > now or inp + out + read + write == 0:
+    models = {"unknown"}
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if not os.path.normcase(entry.name).endswith(".db"):
                 continue
-            messages.append((stamp, model, machine, inp, out, read, write, 0, 0, False))
-    return messages, stats
+            path = Path(entry.path)
+            if _newest_mtime(path) < cutoff.timestamp():
+                continue
+            stats["files"] += 1
+            try:
+                for stamp, model, inp, out, read, write in _read_conversation(path, stats):
+                    if stamp < cutoff or stamp > now or inp + out + read + write == 0:
+                        continue
+                    if model not in models:
+                        if len(models) < _MAX_GEMINI_MODELS:
+                            models.add(model)
+                        else:
+                            model = "unknown"
+                    yield stamp, model, machine, inp, out, read, write, 0, 0, False
+            except (sqlite3.Error, OSError):
+                stats["files_skipped"] += 1
 
 
 def gemini_history(now: datetime | None = None, root: Path | str | None = None) -> dict | None:
     now, cutoff = _window(now)
     root = Path(root) if root is not None else Path.home() / ".gemini" / "antigravity-cli" / "conversations"
     try:
-        messages, _ = _gemini_messages(now, cutoff, root)
+        result = _summarize(_gemini_messages(now, cutoff, root, Counter()), now, "antigravity-cli-logs", False)
     except OSError:
         return None
-    return _summarize(messages, now, "antigravity-cli-logs", False) if messages else None
+    return result if result["daily"] else None

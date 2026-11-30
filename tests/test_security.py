@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 from threading import Event
@@ -73,6 +74,70 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual([k for k,v in config["providers"].items() if v["enabled"]], ["claude"])
         self.assertEqual(cli.main(["configure"]), 0)
         self.assertFalse(any(v["enabled"] for v in load_config()["providers"].values()))
+
+    def test_init_preserves_history_change_made_during_provider_selection(self):
+        self.assertEqual(cli.main(["local-history", "on"]), 0)
+        self.assertEqual(cli.main(["local-history", "on", "--provider", "gemini"]), 0)
+        answers = iter(["y"] + ["n"] * (len(PROVIDERS) - 1))
+
+        def answer(_prompt):
+            choice = next(answers)
+            if choice == "y":
+                self.assertEqual(cli.main(["local-history", "off"]), 0)
+            return choice
+
+        with mock.patch("builtins.input", side_effect=answer), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["init"]), 0)
+        providers = load_config()["providers"]
+        self.assertTrue(providers["claude"]["enabled"])
+        self.assertFalse(providers["claude"].get("local_history", False))
+        self.assertTrue(providers["gemini"]["local_history"])
+        with mock.patch.object(claude, "detect", return_value=False), \
+             mock.patch("quotacore.local_history.claude_history") as history_reader:
+            cli.collect()
+        history_reader.assert_not_called()
+
+    def test_key_update_preserves_unreadable_or_invalid_store(self):
+        path = self.root / "secrets.json"
+        for content, read_error in ((b'{"deepseek": "fixture"}', True),
+                                    (b'{', False), (b'[]', False),
+                                    (b'{"deepseek": []}', False)):
+            for command in ("set", "clear"):
+                with self.subTest(read_error=read_error, command=command, content=content):
+                    path.write_bytes(content)
+                    with contextlib.ExitStack() as stack:
+                        stack.enter_context(mock.patch.object(sys, "stdin", io.StringIO("fixture\n")))
+                        stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+                        if read_error:
+                            stack.enter_context(mock.patch.object(Path, "read_text", side_effect=PermissionError))
+                        self.assertEqual(cli.main(["key", command, "openrouter"]), 2)
+                    self.assertEqual(path.read_bytes(), content)
+
+    def test_key_set_retains_another_update_while_waiting_for_input(self):
+        class Input:
+            def read(inner_self):
+                self.assertEqual(cli.main(["key", "clear", "openrouter"]), 0)
+                return "fixture"
+
+        path = self.root / "secrets.json"
+        atomic_json(path, {"openrouter": "fixture", "zai": "fixture"})
+        with mock.patch.object(sys, "stdin", Input()):
+            self.assertEqual(cli.main(["key", "set", "deepseek"]), 0)
+        self.assertEqual(set(json.loads(path.read_text(encoding="utf-8"))), {"deepseek", "zai"})
+
+    def test_parallel_cli_processes_keep_distinct_api_key_updates(self):
+        def set_key(provider):
+            return subprocess.run(
+                [sys.executable, "-m", "quotacore", "key", "set", provider],
+                input="fixture\n", text=True, capture_output=True, timeout=15,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(set_key, ("deepseek", "zai")))
+        for result in results:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        path = self.root / "secrets.json"
+        self.assertEqual(set(json.loads(path.read_text(encoding="utf-8"))), {"deepseek", "zai"})
 
     def test_initialization_false_overrides_enabled_fields(self):
         atomic_json(config_dir()/"config.json", {"initialized":False,"providers":{"claude":{"enabled":True}}})

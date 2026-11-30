@@ -15,10 +15,10 @@ def read(prev=None):
     exe = _gh()
     if not exe: return provider_record("copilot", META["label"], state="NOT_INSTALLED", error="GitHub CLI not detected", category=META["category"], auth=META["auth"], experimental=True)
     try:
-        token_result = subprocess.run([exe, "auth", "token"], capture_output=True, text=True, encoding="utf-8", timeout=10, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        token_result = subprocess.run([exe, "auth", "token", "--hostname", "github.com"], capture_output=True, text=True, encoding="utf-8", timeout=10, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         token = token_result.stdout.strip() if token_result.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError): token = ""
-    if not token: return provider_record("copilot", META["label"], state="AUTH_REQUIRED", error="GitHub CLI login required", category=META["category"], auth=META["auth"], experimental=True)
+    if not token: return provider_record("copilot", META["label"], state="AUTH_REQUIRED", error="GitHub CLI login to github.com required", category=META["category"], auth=META["auth"], experimental=True)
     data, state, error, retry = get_json(URL, token)
     if state == "RATE_LIMITED" and retry:
         error = error + "; Retry-After: " + str(retry)[:40]
