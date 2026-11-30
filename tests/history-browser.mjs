@@ -229,6 +229,104 @@ test('Usage history browser behavior', {skip}, async t => {
     await capture(filename);
   }
   console.log('PASS: Codex local Today and sparse 3- and 6-month charts');
+  await b.cdp('Emulation.setDeviceMetricsOverride',{width:516,height:900,deviceScaleFactor:1,mobile:false});
+  await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
+  const dates=await b.evaluate(`(async()=>{
+    const now=new Date();
+    const dates=Array.from({length:180},(_,i)=>{
+      const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()-179+i,12);
+      return [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+    });
+    const snapshot=${JSON.stringify(sample)};
+    snapshot.generated_at=now.toISOString();
+    snapshot.providers=snapshot.providers.slice(0,3);
+    const examples={claude:[4000,12000,3000],codex:[0,null,7500],gemini:[2000,8000,5000]};
+    for (const provider of snapshot.providers) {
+      const [first,second,last]=examples[provider.id];
+      provider.history={scope:provider.id==='codex'?'account':'local',missing_days_unknown:true,
+        daily:dates.map((date,i)=>({date,tokens:i===0?first:i===1?second:i===179?last:1000*((i*7)%11+1)})).filter(row=>row.tokens!==null)};
+    }
+    await __AI_USAGE_DEMO__.setSnapshot(snapshot);
+    await __AI_USAGE_DEMO__.setSettings({theme:'system',appearance:'light',position:'Top left',shape:'portrait',sizeMode:'fixed',
+      scale:100,linux:{margin:8},quoteEnabled:false,historyEnabled:true,historyMode:'panel',historyPanelLayout:'single',historyPanelOpen:true});
+    await __AI_USAGE_DEMO__.setWorkArea([{name:'fixture',primary:true,x:0,y:0,width:516,height:900,scale:1}]);
+    const controls=document.querySelector('.history-controls');
+    if (controls.querySelector('select').selectedOptions[0].text!=='All tools') throw Error('All tools must be selected');
+    [...controls.querySelectorAll('button')].find(button=>button.textContent==='6 months').click();
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    return [dates[0],dates[1],dates.at(-1)];
+  })()`);
+  const readDay=()=>b.evaluate(`(()=>{
+    const panel=document.querySelector('.history-panel'),body=panel.querySelector('.history-body');
+    const details=panel.querySelector('.history-day-details'),chart=panel.querySelector('.history-day-chart');
+    const buttons=[...details.querySelectorAll('button')],bounds=body.getBoundingClientRect();
+    return {hidden:details.hidden,count:chart.children.length,date:details.querySelector('time')?.dateTime,
+      pressed:chart.querySelector('[aria-pressed=true]')?.dataset.day,tabStops:chart.querySelectorAll('[tabindex="0"]').length,
+      total:details.querySelector('.history-day-total')?.textContent,
+      rows:Object.fromEntries([...details.querySelectorAll('dt')].map(label=>[label.textContent,label.nextElementSibling.textContent])),
+      disabled:buttons.map(button=>button.disabled),focus:document.activeElement.dataset.dayStep,
+      width:panel.getBoundingClientRect().width,overflow:body.scrollWidth>body.clientWidth,
+      targets:buttons.map(button=>[button.offsetWidth,button.offsetHeight]),
+      fits:[...details.querySelectorAll('h3,p,dt,dd,button')].every(el=>{
+        const range=document.createRange();range.selectNodeContents(el);
+        return [...range.getClientRects()].every(r=>r.left>=bounds.left && r.right<=bounds.left+body.clientWidth);
+      })};
+  })()`);
+  const before=await readDay();
+  assert.equal(before.hidden,true);
+  assert.equal(before.count,180);
+  assert.equal(before.tabStops,1);
+  const point=await b.evaluate(`(()=>{
+    const bar=document.querySelector('.history-day-chart').children[1],r=bar.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()`);
+  await b.cdp('Page.bringToFront');
+  for (const type of ['mousePressed','mouseReleased']) {
+    await b.cdp('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+  }
+  const selected=await readDay();
+  assert.equal(selected.hidden,false);
+  assert.equal(selected.date,dates[1]);
+  assert.equal(selected.pressed,dates[1]);
+  assert.equal(selected.tabStops,1);
+  assert.equal(selected.total,'Total · 20,000 tokens · partial');
+  assert.deepEqual(selected.rows,{'Claude Code':'12,000 tokens','OpenAI Codex':'No data','Google Gemini':'8,000 tokens'});
+  assert.deepEqual(selected.disabled,[false,false]);
+  assert.equal(selected.width,250);
+  assert.equal(selected.overflow,false);
+  assert.equal(selected.fits,true);
+  for (const [width,height] of selected.targets) assert.ok(width>=44 && height>=44,JSON.stringify(selected));
+  await capture('day-details-250px');
+
+  const key=async (key,code,windowsVirtualKeyCode,text)=>{
+    await b.cdp('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode,text});
+    await b.cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
+  };
+  await b.evaluate(`document.querySelector('[data-day-step="-1"]').focus()`);
+  await key('Enter','Enter',13,'\r');
+  const first=await readDay();
+  assert.equal(first.date,dates[0]);
+  assert.equal(first.pressed,dates[0]);
+  assert.equal(first.total,'Total · 6,000 tokens');
+  assert.equal(first.rows['OpenAI Codex'],'0 tokens');
+  assert.deepEqual(first.disabled,[true,false]);
+  assert.equal(first.focus,'1');
+  await key(' ','Space',32,' ');
+  const second=await readDay();
+  assert.equal(second.date,dates[1]);
+  assert.deepEqual(second.rows,selected.rows);
+  await b.evaluate(`document.querySelector('.history-day-chart [tabindex="0"]').focus()`);
+  await key('End','End',35);
+  const last=await readDay();
+  assert.equal(last.date,dates[2]);
+  assert.equal(last.pressed,dates[2]);
+  assert.equal(last.total,'Total · 15,500 tokens');
+  assert.equal(last.rows['OpenAI Codex'],'7,500 tokens');
+  assert.deepEqual(last.disabled,[false,true]);
+  await b.evaluate(`__AI_USAGE_DEMO__.setSettings({historyPanelLayout:'stacked'})`);
+  assert.equal((await readDay()).date,dates[2],'Stacked All tools keeps the selected day');
+  console.log('PASS: Day details in the 250 px panel, chart selection, missing vs. zero, keyboard navigation and range boundaries');
+
   await b.navigate('/?settings&sample' ,'window.__SETTINGS_READY__');
   console.log(await b.evaluate(`(()=>{
     const $=s=>document.querySelector(s),check=(v,m)=>{if(!v)throw Error(m);};
