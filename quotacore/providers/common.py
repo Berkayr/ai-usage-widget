@@ -52,7 +52,13 @@ def read_response(response) -> bytes:
     return value
 
 
+def valid_token(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[!-~]+", value) is not None
+
+
 def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tuple[Any, str | None, str | None, str | None]:
+    if not valid_token(key):
+        return None, "AUTH_REQUIRED", "Provider rejected credentials", None
     request_headers = {"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "quotacore/0.2"}
     request_headers.update(headers or {})
     request = urllib.request.Request(url, headers=request_headers)
@@ -155,6 +161,16 @@ def can_write_snapshot_value(value: Any) -> bool:
         json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (ValueError, TypeError, RecursionError):
         return False
+    # The desktop JSON reader also requires integers to fit in a finite float.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+        elif type(item) is int and number(item) is None:
+            return False
     return True
 
 

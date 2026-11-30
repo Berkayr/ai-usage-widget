@@ -49,7 +49,7 @@ def read(prev=None):
         d, s, e, _ = get_json(BASE + "?" + urlencode(q), key)
         if not s and isinstance(d, dict):
             has_more = d.get("has_more", False)
-            if not isinstance(has_more, bool):
+            if not isinstance(has_more, bool) or ("has_more" not in d and d.get("next_page") is not None):
                 s, e = "SCHEMA_CHANGED", "Unexpected costs response"
             elif has_more:
                 cursor = d.get("next_page")

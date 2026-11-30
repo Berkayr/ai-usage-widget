@@ -38,6 +38,24 @@ class ClaudeHistoryTests(unittest.TestCase):
         result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
         self.assertEqual(result["totals"]["tokens"], 160)
 
+    def test_unconvertible_timestamp_does_not_drop_later_usage(self):
+        now = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        invalid = "2026-11-09T10:01:00+00:00"
+        path = self.add("clock-error.jsonl", [
+            self.row(), self.row("m2", "r2", stamp=invalid), self.row("m3", "r3"),
+        ])
+        os.utime(path, (now.timestamp(), now.timestamp()))
+
+        def parse(stamp):
+            if stamp == invalid:
+                return mock.Mock(astimezone=mock.Mock(side_effect=OSError("unrepresentable time")))
+            return datetime.fromisoformat(stamp)
+
+        with mock.patch("quotacore.local_history.datetime", wraps=datetime) as clock:
+            clock.fromisoformat.side_effect = parse
+            result = claude_history(now, self.root)
+        self.assertEqual(result["totals"]["tokens"], 320)
+
     def test_cost_cache_tiers_fast_and_unknown(self):
         usage = {"input_tokens": 1_000_000, "output_tokens": 0, "cache_read_input_tokens": 0,
                  "cache_creation_input_tokens": 3_000_000,
@@ -47,6 +65,30 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.assertAlmostEqual(result["totals"]["cost"], 50.0)
         self.assertEqual(result["totals"]["unpriced_tokens"], 7)
         self.assertIsNone(next(m["cost"] for m in result["models"] if m["model"] == "unknown-model"))
+
+    def test_inconsistent_cache_breakdown_does_not_replace_valid_streaming_row(self):
+        valid = self.row(usage={"output_tokens": 20, "cache_creation_input_tokens": 100_000})
+        invalid = self.row(usage={
+            "output_tokens": 400,
+            "cache_creation_input_tokens": 100_000,
+            "cache_creation": {"ephemeral_5m_input_tokens": 100_000, "ephemeral_1h_input_tokens": 100_000},
+        })
+        self.add("a.jsonl", [valid, invalid])
+
+        result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+
+        self.assertEqual(result["totals"]["tokens"], 100_020)
+        self.assertEqual(result["totals"]["cost"], 0.50)
+
+    def test_cache_breakdown_counts_tokens_when_aggregate_is_missing(self):
+        self.add("a.jsonl", [self.row(usage={
+            "cache_creation": {"ephemeral_5m_input_tokens": 100_000, "ephemeral_1h_input_tokens": 100_000},
+        })])
+
+        result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+
+        self.assertEqual(result["totals"]["tokens"], 200_000)
+        self.assertEqual(result["totals"]["cost"], 1.30)
 
     def test_only_known_models_and_their_dated_versions_use_listed_prices(self):
         usage = {"input_tokens": 1_000_000}

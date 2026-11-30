@@ -4,7 +4,7 @@ import html
 import json
 import re
 from datetime import date
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse
 from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlencode, quote
@@ -31,6 +31,8 @@ def request(host, params, *, timeout=8):
     try:
         with build_opener(NoRedirect).open(req, timeout=timeout) as response:
             raw = response.read(LIMIT + 1)
+            if len(raw) <= LIMIT and isinstance(response, HTTPResponse) and response.length:
+                raise OSError('Invalid API response')
     except HTTPError as exc:
         exc.close()
         raise

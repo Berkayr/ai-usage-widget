@@ -67,7 +67,7 @@ def _group_pool(group: dict[str, Any], group_index: int, buckets: list[Any],
     raw_name = group.get("name")
     has_name = isinstance(raw_name, str) and bool(raw_name.strip())
     group_name = raw_name.strip() if has_name else "Gemini"
-    if group_index == 0:
+    if not seen_pools:
         seen_pools.add("main")
         return group_name, {"id": "main", "label": group_name}
     first_bucket_id = next(
@@ -120,13 +120,15 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
         if not isinstance(group, dict):
             continue
         buckets = group.get("buckets") if isinstance(group.get("buckets"), list) else []
-        group_name, pool = _group_pool(group, group_index, buckets, seen_pools)
+        pool = None
         for bucket in buckets:
             if not isinstance(bucket, dict):
                 continue
             pct = _used_percent(bucket.get("remaining_fraction"))
             if pct is None:
                 continue
+            if pool is None:
+                group_name, pool = _group_pool(group, group_index, buckets, seen_pools)
             win = bucket.get("window")
             minutes = _window_minutes(win)
             window_name = str(win or bucket.get("name") or bucket.get("id") or "Quota")
@@ -134,7 +136,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
             bucket_id = str(bucket.get("id") or label)
             kind = "session" if isinstance(win, str) and win.lower() == "5h" else kind_for(label, minutes)
             window = make_window(bucket_id, label, pct, bucket.get("reset_time"), minutes, kind, pool=pool)
-            if group_index > 0:
+            if pool["id"] != "main":
                 window["hidden_by_default"] = True
             windows.append(window)
     plan = data.get("plan_tier") or data.get("plan")
@@ -188,7 +190,7 @@ def read_snapshot() -> dict[str, Any] | None:
             capture_field = "captured_at"
         source = data.get("source") if data.get("source") in ("agy-usage", "agy-statusline") else "agy-statusline"
     captured = timestamp(data[capture_field]) if capture_field in data else iso_now()
-    if not windows or captured is None:
+    if captured is None or not any(w["used_percent"] is not None or w["resets_at"] is not None for w in windows):
         return None
     # Visible windows first, then session before weekly, keeping the provider's order otherwise.
     rank = {"session": 0, "weekly": 1, "model": 2, "other": 3}

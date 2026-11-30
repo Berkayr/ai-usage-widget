@@ -85,3 +85,20 @@ class CopilotProviderTests(unittest.TestCase):
         self.assertEqual(record["meters"], prev["meters"])
         self.assertEqual(record["captured_at"], prev["captured_at"])
         self.assertNotIn("stale", prev)
+
+    def test_account_reset_applies_when_quota_has_no_valid_reset(self):
+        account_reset = "2026-10-31T00:00:00Z"
+        specific_reset = "2026-10-30T00:00:00Z"
+        for top_level_field in ("quota_reset_date", "quotaResetDate"):
+            with self.subTest(field=top_level_field):
+                record = self.read_payload({top_level_field: account_reset, "quota_snapshots": {
+                    "premium_interactions": {"percent_remaining": 25, "credits_used": 3,
+                                             "entitlement": 4, "quota_reset_date": specific_reset},
+                    "chat": {"percent_remaining": 50, "credits_used": 5, "entitlement": 10,
+                             "quota_reset_date": None},
+                }})
+                self.assertEqual(record["state"], "OK")
+                self.assertEqual([window["resets_at"] for window in record["windows"]],
+                                 ["2026-10-30T00:00:00+00:00", "2026-10-31T00:00:00+00:00"])
+                self.assertEqual([meter["resets_at"] for meter in record["meters"]],
+                                 [specific_reset, account_reset])

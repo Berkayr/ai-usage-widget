@@ -69,7 +69,7 @@ def _rollout_events(path, now):
                         continue
                     total = _token_total(info, "total_token_usage")
                     last = _token_total(info, "last_token_usage")
-                except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
+                except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError, OSError):
                     continue
                 if total is not None:
                     # Rate-limit updates can repeat the same counters and last-turn usage.

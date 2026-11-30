@@ -181,11 +181,16 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
                             if isinstance(creation, dict):
                                 five = _claude_token_count(creation, "ephemeral_5m_input_tokens")
                                 hour = _claude_token_count(creation, "ephemeral_1h_input_tokens")
+                                detailed_write = five + hour
+                                if "cache_creation_input_tokens" not in usage:
+                                    cache_write = detailed_write
+                                if not detailed_write <= cache_write <= _MAX_TOKENS:
+                                    continue
                             else:
                                 five, hour = cache_write, 0
                             messages[key] = (parsed, model, machine, input_tokens, output, cache_read, cache_write,
                                              five, hour, usage.get("speed") == "fast")
-                        except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+                        except (ValueError, TypeError, AttributeError, OverflowError, RecursionError, OSError):
                             continue
             except OSError:
                 continue

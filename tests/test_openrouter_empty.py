@@ -34,12 +34,14 @@ class OpenRouterEmptyTests(unittest.TestCase):
         self.assertEqual(result['meters'][0]['remaining'], 7)
 
     def test_overflowing_credit_difference_is_unknown(self):
-        result = self.read({'usage': 2}, {'total_credits': 1e308, 'total_usage': -1e308})
-        key, credits = result['meters']
-        self.assertEqual(key['used'], 2)
-        self.assertEqual(credits['used'], -1e308)
-        self.assertIsNone(credits['remaining'])
-        json.dumps(result, allow_nan=False)
+        for total, spent in ((1e308, -1e308), (-1e308, 1e308)):
+            with self.subTest(total=total, spent=spent):
+                result = self.read({'usage': 2}, {'total_credits': total, 'total_usage': spent})
+                key, credits = result['meters']
+                self.assertEqual(key['used'], 2)
+                self.assertEqual(credits['used'], spent)
+                self.assertIsNone(credits['remaining'])
+                json.dumps(result, allow_nan=False)
 
     def test_optional_credit_failure_preserves_key_meter(self):
         result = self.read({'usage': 2, 'limit': 5, 'limit_remaining': 3},

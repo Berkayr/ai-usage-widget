@@ -106,7 +106,7 @@ class ProviderFailures(unittest.TestCase):
         self.mock(claude, "detect", return_value=True)
         self.mock(claude, "_live", return_value=({"five_hour": {"utilization": 42}}, None, None))
         path = self.root / "snapshot.json"
-        for bad_value in ("\ud800", float("inf"), float("nan")):
+        for bad_value in ("\ud800", float("inf"), float("nan"), 10**400):
             with self.subTest(bad_value=bad_value):
                 stamp = iso_now()
                 refreshed = {"computed_at": stamp, "daily": [{"tokens": 160}]}
@@ -210,6 +210,18 @@ class ProviderFailures(unittest.TestCase):
             decoder.loads.side_effect = RecursionError("JSON nesting limit")
             self.check_collection("deepseek", "AUTH_REQUIRED")
             decoder.loads.assert_called_once()
+        self.http.assert_not_called()
+
+    def test_malformed_credentials_never_reach_the_http_client(self):
+        self.run_cli.side_effect = None
+        for token in ("fixture\ninvalid", "fixture invalid", "fixture\x00invalid",
+                      "fixture\x7finvalid", "fixture\u00e9", "fixture\ud800"):
+            self.secrets.write_text(json.dumps(dict.fromkeys(API_KEYS, token)))
+            self.auth.write_text(json.dumps({"claudeAiOauth": {"accessToken": token}}))
+            self.run_cli.return_value = Mock(returncode=0, stdout=token + "\n")
+            for provider in (*API_KEYS, "claude", "copilot"):
+                with self.subTest(provider=provider, character=repr(token)):
+                    self.check_collection(provider, "AUTH_REQUIRED")
         self.http.assert_not_called()
 
     def test_blank_environment_key_falls_back_to_saved_key(self):
@@ -335,6 +347,61 @@ class ProviderFailures(unittest.TestCase):
         self.assertEqual(record["windows"][0]["used_percent"], 42)
         self.assertEqual(self.http.call_args.args[0].get_header("Authorization"), "Bearer fixture-first")
         oauth.assert_called_once_with()
+
+    def test_claude_unwritable_plan_does_not_block_snapshot_write(self):
+        (self.root / "config.json").write_text(json.dumps({"providers": {
+            "claude": {"enabled": True}, "jetbrains": {"enabled": True},
+        }}), encoding="utf-8")
+        for plan, expected in (("broken\ud800", None), ("Équipe", "Équipe")):
+            with self.subTest(expected=expected):
+                self.auth.write_text(json.dumps({"claudeAiOauth": {
+                    "accessToken": "fixture", "subscriptionType": plan,
+                }}), encoding="utf-8")
+                self.http.side_effect = [io.BytesIO(b'{"five_hour":{"utilization":42}}')]
+
+                write_snapshot()
+
+                saved = json.loads((self.root / "snapshot.json").read_text(encoding="utf-8"))
+                records = {record["id"]: record for record in saved["providers"]}
+                self.assertEqual(records["claude"]["plan"], expected)
+                self.assertEqual(records["claude"]["windows"][0]["used_percent"], 42)
+                self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
+
+    def test_claude_statusline_carries_only_writable_scoped_windows(self):
+        (self.root / "config.json").write_text(json.dumps({"providers": {
+            "claude": {"enabled": True}, "jetbrains": {"enabled": True},
+        }}), encoding="utf-8")
+        (self.root / "claude-observation.json").write_text(
+            json.dumps({"epoch": time.time(), "five": 42}), encoding="utf-8",
+        )
+        future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        previous_window = {"id": "limit-valid", "label": "Valid", "used_percent": 30, "resets_at": future}
+        cases = (
+            (iso_now(), {"label": "broken\ud800"}, True),
+            (iso_now(), {"used_percent": float("inf")}, True),
+            ("broken\ud800", None, False),
+        )
+        for stamp, bad_fields, valid_capture in cases:
+            with self.subTest(bad_fields=bad_fields, valid_capture=valid_capture):
+                windows = [previous_window]
+                if bad_fields is not None:
+                    windows.append(dict(previous_window, id="limit-invalid", **bad_fields))
+                previous = {"id": "claude", "captured_at": stamp, "windows": windows}
+                path = self.root / "snapshot.json"
+                path.write_text(json.dumps({"providers": [previous]}), encoding="utf-8")
+
+                write_snapshot()
+
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                records = {record["id"]: record for record in saved["providers"]}
+                self.assertEqual(records["claude"]["source"], "statusline")
+                fresh, carried = records["claude"]["windows"]
+                self.assertEqual(fresh["used_percent"], 42)
+                expected = dict(previous_window, stale=True)
+                if valid_capture:
+                    expected["captured_at"] = stamp
+                self.assertEqual(carried, expected)
+                self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
 
     def test_claude_invalid_observation_time_uses_default_observation(self):
         now = time.time()
@@ -546,6 +613,24 @@ class ProviderFailures(unittest.TestCase):
         self.assertEqual(stale["windows"], previous["windows"])
         self.run_cli.assert_not_called()
 
+    def test_gemini_snapshot_without_measurements_preserves_last_quota(self):
+        self.check_collection("gemini", "OK")
+        previous = next(row for row in write_snapshot()["providers"] if row["id"] == "gemini")
+        for windows in ([{}], [{"used_percent": "unknown", "resets_at": "invalid"}]):
+            with self.subTest(windows=windows):
+                self.cache.write_text(json.dumps({"checked_at": iso_now(), "windows": windows}))
+                stale = self.check_collection("gemini", "STALE")
+                self.assertTrue(stale["stale"])
+                self.assertEqual(stale["last_success_at"], previous["last_success_at"])
+                self.assertEqual(stale["windows"], previous["windows"])
+
+        reset = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        self.cache.write_text(json.dumps({"checked_at": iso_now(), "windows": [{"resets_at": reset}]}))
+        valid = self.check_collection("gemini", "OK")
+        self.assertIsNone(valid["windows"][0]["used_percent"])
+        self.assertEqual(valid["windows"][0]["resets_at"], reset)
+        self.run_cli.assert_not_called()
+
     def test_stale_collection_keeps_valid_windows_beside_malformed_entries(self):
         self.cache.unlink()
         now = datetime.now(timezone.utc)
@@ -578,7 +663,7 @@ class ProviderFailures(unittest.TestCase):
             {"id": "gemini", "plan": "\ud800", "source": "agy-statusline", "captured_at": now,
              "windows": [dict(window, label="\ud800"), window, dict(window, used_percent=float("inf"))]},
             {"id": "moonshot", "last_success_at": now,
-             "meters": [None, dict(meter, remaining=float("nan")), meter]},
+             "meters": [None, dict(meter, remaining=float("nan")), dict(meter, remaining=-(10**400)), meter]},
         ]}), encoding="utf-8")
 
         write_snapshot()

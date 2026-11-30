@@ -4,9 +4,9 @@ import os
 import tempfile
 import unittest
 from datetime import date
-from http.client import BadStatusLine, IncompleteRead
+from http.client import BadStatusLine, HTTPResponse, IncompleteRead
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from quotacore import quote
@@ -120,6 +120,23 @@ class QuoteTests(unittest.TestCase):
             response.read.return_value = body
             self.assertEqual(quote.request('en.wikiquote.org', {'action': 'query'}), {})
             response.read.assert_called_once_with(quote.LIMIT + 1)
+
+    def test_bounded_read_rejects_early_eof_after_valid_json(self):
+        body = b'{"parse": {}}'
+        for missing in (8, 0):
+            with self.subTest(missing=missing):
+                headers = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body) + missing}\r\n\r\n"
+                stream = BytesIO(headers.encode("ascii") + body)
+                response = HTTPResponse(Mock(makefile=Mock(return_value=stream)))
+                response.begin()
+                with patch.object(quote, "build_opener") as opener:
+                    opener.return_value.open.return_value = response
+                    if missing:
+                        with self.assertRaises(OSError):
+                            quote.request("en.wikiquote.org", {"action": "parse"})
+                    else:
+                        self.assertEqual(quote.request("en.wikiquote.org", {"action": "parse"}), {"parse": {}})
+                self.assertTrue(stream.closed)
 
     def test_http_error_closes_body_and_preserves_failure(self):
         with BytesIO(b"fixture") as body:

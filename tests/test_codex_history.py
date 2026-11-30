@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from quotacore.codex_history import codex_local_history
 from quotacore.providers import codex
@@ -150,6 +150,29 @@ class CodexHistoryTests(unittest.TestCase):
         os.utime(path, (NOW.timestamp(), NOW.timestamp()))
 
         result = codex_local_history(NOW)
+        self.assertEqual([row["tokens"] for row in result["daily"]], [30])
+        self.assertEqual(sum(result["today_hourly"]), 30)
+
+    def test_unconvertible_timestamp_does_not_drop_later_token_events(self):
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-clock-error.jsonl"
+        invalid = (NOW - timedelta(minutes=1)).isoformat()
+        samples = [(NOW.isoformat(), 10), (invalid, 500), (NOW.isoformat(), 30)]
+        events = [{"type": "event_msg", "timestamp": stamp, "payload": {
+            "type": "token_count", "info": {"total_token_usage": {"total_tokens": total}},
+        }} for stamp, total in samples]
+        path.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+        def parse(stamp):
+            if stamp == invalid:
+                return Mock(astimezone=Mock(side_effect=OSError("unrepresentable time")))
+            return datetime.fromisoformat(stamp)
+
+        with patch("quotacore.codex_history.datetime", wraps=datetime) as clock:
+            clock.fromisoformat.side_effect = parse
+            result = codex_local_history(NOW)
         self.assertEqual([row["tokens"] for row in result["daily"]], [30])
         self.assertEqual(sum(result["today_hourly"]), 30)
 

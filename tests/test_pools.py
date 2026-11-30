@@ -76,6 +76,30 @@ class PoolAndLimitsTests(unittest.TestCase):
         self.assertEqual(windows[4]["label"], "Nova · weekly")
         self.assertTrue(windows[4]["hidden_by_default"])
 
+    def test_first_group_with_a_measurement_supplies_the_main_pool(self):
+        groups = [
+            None,
+            {"name": "Empty", "buckets": []},
+            {"name": "Nova", "buckets": [{"remaining_fraction": None}]},
+            {"name": "Core", "buckets": [{"id": "core", "remaining_fraction": 1}]},
+            {"name": "Nova", "buckets": [{"id": "extra", "remaining_fraction": 0.75}]},
+        ]
+        payload = {"command": {"data": {"groups": groups}}}
+        atomic_json(gemini.snapshot_path(), payload)
+        passive = gemini.read_snapshot()
+        completed = mock.Mock(returncode=0, stdout=json.dumps(payload))
+        with mock.patch.object(gemini, "_agy", return_value="fixture"), \
+             mock.patch.object(gemini.subprocess, "run", return_value=completed):
+            self.assertEqual(gemini.refresh_gemini(), 0)
+        for record in (passive, gemini.read_snapshot()):
+            primary, extra = record["windows"]
+            self.assertEqual(primary["id"], "core")
+            self.assertEqual(primary["used_percent"], 0)
+            self.assertEqual(primary["pool"], {"id": "main", "label": "Core"})
+            self.assertNotIn("hidden_by_default", primary)
+            self.assertEqual(extra["pool"], {"id": "nova", "label": "Nova"})
+            self.assertTrue(extra["hidden_by_default"])
+
     def test_gemini_pool_suffix_cannot_collide_with_an_existing_group(self):
         groups = [
             {"name": name, "buckets": [{"id": f"quota-{index}", "remaining_fraction": 0.75}]}

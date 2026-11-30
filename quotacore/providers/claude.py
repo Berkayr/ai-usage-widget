@@ -14,7 +14,8 @@ from typing import Any
 
 from ..paths import data_path
 from ..schema import iso_now, provider_record
-from .common import NoRedirect, history_is_fresh, kind_for, make_window, number, read_response, safe_error, slugify, timestamp
+from .common import (NoRedirect, can_write_snapshot_value, history_is_fresh, kind_for,
+                     make_window, number, read_response, safe_error, slugify, timestamp, valid_token)
 
 LABEL = "Claude Code"
 MAIN_POOL = {"id": "main", "label": "Claude"}
@@ -42,7 +43,7 @@ def _live(auth: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, str 
     RETRY_AFTER = None
     token = auth.get("accessToken")
     expiry = auth.get("expiresAt")
-    if (not isinstance(token, str) or not token
+    if (not valid_token(token)
             or isinstance(expiry, (int, float)) and expiry < time.time() * 1000):
         return None, "AUTH_REQUIRED", "Claude credentials unavailable or expired"
 
@@ -264,6 +265,8 @@ def _carry_scoped_windows(observation: dict[str, Any], prev: dict[str, Any] | No
     seen_ids = {w.get("id") for w in base if isinstance(w, dict)}
     carried = []
     prev_captured = prev.get("captured_at")
+    if not isinstance(prev_captured, str) or not can_write_snapshot_value(prev_captured):
+        prev_captured = None
     for window in prev["windows"]:
         if not isinstance(window, dict):
             continue
@@ -281,7 +284,8 @@ def _carry_scoped_windows(observation: dict[str, Any], prev: dict[str, Any] | No
         item["stale"] = True
         if prev_captured and "captured_at" not in item:
             item["captured_at"] = prev_captured
-        carried.append(item)
+        if can_write_snapshot_value(item):
+            carried.append(item)
     if not carried:
         return observation
     merged = dict(observation)
@@ -356,7 +360,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         RETRY_AFTER = None
         return with_history(provider_record("claude", LABEL, state="NOT_INSTALLED", error="Claude Code not detected"))
     auth = _oauth()
-    plan = auth.get("subscriptionType") if isinstance(auth.get("subscriptionType"), str) else None
+    plan = auth.get("subscriptionType")
+    if not isinstance(plan, str) or not can_write_snapshot_value(plan):
+        plan = None
     live, state, error = _live(auth)
     if live is not None:
         windows = _usage_windows(live)

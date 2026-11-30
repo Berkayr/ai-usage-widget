@@ -30,6 +30,14 @@ class AnthropicAdminProviderTests(unittest.TestCase):
                 self.assertEqual(result["state"], "SCHEMA_CHANGED")
                 self.assertEqual(result["meters"], [])
 
+    def test_cursor_without_pagination_flag_does_not_publish_partial_spend(self):
+        page = self.costs("125", next_page="next")
+        with patch.object(anthropic_admin, "get_json", return_value=(page, None, None, None)) as http:
+            result = anthropic_admin.read()
+        http.assert_called_once()
+        self.assertEqual(result["state"], "SCHEMA_CHANGED")
+        self.assertEqual(result["meters"], [])
+
     def test_invalid_unicode_cursor_does_not_escape_provider(self):
         page = self.costs("125", has_more=True, next_page="\ud800")
         with patch.object(anthropic_admin, "get_json", return_value=(page, None, None, None)) as http:

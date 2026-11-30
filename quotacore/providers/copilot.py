@@ -44,6 +44,8 @@ def read(prev=None):
             # A valid account response without quota snapshots: no active Copilot plan.
             return provider_record("copilot", META["label"], state="NO_SUBSCRIPTION", source="copilot-usage", error="No Copilot quota on this account", category=META["category"], auth=META["auth"], experimental=True)
         return provider_record("copilot", META["label"], state="SCHEMA_CHANGED", error="Unexpected Copilot quota response", category=META["category"], auth=META["auth"], experimental=True)
+    account_reset = data.get("quota_reset_date", data.get("quotaResetDate"))
+    normalized_account_reset = timestamp(account_reset)
     windows, meters = [], []
     for keys, label in ((("premium_interactions", "premiumInteractions"), "Premium interactions"), (("chat",), "Chat")):
         key = keys[0]
@@ -52,13 +54,15 @@ def read(prev=None):
         remaining = number(item.get("percent_remaining"))
         if remaining is None and isinstance(item.get("percentRemaining"), (int, float)): remaining = number(item["percentRemaining"])
         reset = item.get("quota_reset_date", item.get("quotaResetDate"))
+        normalized_reset = timestamp(reset)
+        if normalized_reset is None:
+            reset, normalized_reset = account_reset, normalized_account_reset
         if remaining is not None:
-            windows.append(make_window(key, label, 100 - remaining, reset, None, "other", pool=MAIN_POOL))
+            windows.append(make_window(key, label, 100 - remaining, normalized_reset, None, "other", pool=MAIN_POOL))
         used = number(item.get("credits_used", item.get("creditsUsed")))
         limit = number(item.get("entitlement", item.get("limit")))
         if used is not None or limit is not None:
             balance = number(limit - used) if used is not None and limit is not None else None
-            normalized_reset = timestamp(reset)
             meter_reset = normalized_reset and (_utf8_text(reset) or normalized_reset)
             meters.append(meter_record(key + "-credits", label + " credits", "credits",
                                        used=used, limit=limit, remaining=balance, resets_at=meter_reset))

@@ -6,6 +6,18 @@ Notable changes are recorded here.
 
 ### Fixed
 
+* Claude keeps valid quota readings when the subscription plan cannot be written to the shared snapshot.
+* Claude status-line updates keep valid unexpired scoped quotas and skip cached windows that cannot be written to the shared snapshot.
+* Copilot uses the account reset date when a quota window has no valid reset date of its own.
+* Quota providers reject malformed credentials before sending HTTP requests.
+* Daily quotes keep the last successful card when the HTTP response ends before its declared length.
+* Gemini keeps the last quota reading when a local snapshot has neither a usage percentage nor a valid reset time.
+* Shared quota snapshots discard cached values that contain integers too large for the desktop reader.
+* Claude and Codex keep counting usage after a log entry with a timestamp the operating system cannot convert.
+* Gemini uses the first group with a quota measurement as its main pool when earlier groups are empty.
+* OpenAI and Anthropic monthly spend reports reject responses that contain a next-page cursor without a pagination flag.
+* Claude local usage history counts detailed cache writes when the aggregate is missing and ignores records whose detailed counts exceed the reported aggregate.
+* OpenRouter leaves account credit balances unknown when subtraction overflows in either direction.
 * Codex keeps the last account usage history when quotas refresh but the optional usage request fails.
 * Claude local usage history ignores rows with invalid token counts so they cannot replace valid usage from the same request.
 * Quota pace ignores future capture times when deciding whether an old reading is recent enough to use.

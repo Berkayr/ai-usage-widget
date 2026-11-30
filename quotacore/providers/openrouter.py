@@ -29,6 +29,7 @@ def read(prev=None):
     if not credits_state and isinstance(credit_data, dict):
         total, spent = number(credit_data.get("total_credits")), number(credit_data.get("total_usage"))
         if total is not None and spent is not None:
-            balance = number(max(0.0, total - spent))
-            meters.append(meter_record("account-credits", "Account credits", "USD", used=spent, limit=total, remaining=balance))
+            balance = number(total - spent)
+            remaining = max(0.0, balance) if balance is not None else None
+            meters.append(meter_record("account-credits", "Account credits", "USD", used=spent, limit=total, remaining=remaining))
     return provider_record("openrouter", META["label"], error="No numeric balance values returned by key usage or account credits endpoints" if not meters else None, state="OK", source="api", captured_at=iso_now(), last_success_at=iso_now(), meters=meters, category=META["category"], auth=META["auth"])
