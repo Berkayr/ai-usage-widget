@@ -93,8 +93,17 @@ def project_limit_meters(provider, *, now=None):
             continue
         row = dict(meter, **_freshness(provider, meter))
         expiry = timestamp(row.get("expires_at"))
+        dates = row.pop("credit_expiries", None)
+        if isinstance(dates, list):
+            future = sorted(stamp for date in dates if isinstance(date, str)
+                            and (stamp := timestamp(date)) and stamp > now)
+            if future:
+                row["credit_expiries"] = future
+                expiry = future[0]
         if not expiry or expiry <= now:
             row.pop("expires_at", None)
+        else:
+            row["expires_at"] = expiry
         rows.setdefault(row["id"], row)
     return list(rows.values())
 

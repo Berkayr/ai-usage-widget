@@ -1,5 +1,6 @@
 const MAX_VISIBILITY_KEYS = 256;
 const MAX_KEY_LENGTH = 128;
+export const RESET_CREDIT_METER_ID = 'meter/main/reset-credits';
 
 export function poolOf(window, provider) {
   const rawId = window?.pool?.id;

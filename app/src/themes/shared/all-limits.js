@@ -1,5 +1,6 @@
 import { escapeHtml as esc, safeState } from './safety.js';
 import { countdown, pctOf, severity } from '../dot-matrix/render.js';
+import { RESET_CREDIT_METER_ID } from '../../limits.js';
 
 const line = value => String(value ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
 const amount = (value, unit) => `${new Intl.NumberFormat(undefined, {maximumFractionDigits: 2}).format(value)} ${unit}`;
@@ -22,6 +23,8 @@ function limitLabel(row) {
 }
 
 function rowMarkup(row, label, now) {
+  const isResetCredit = row.id === RESET_CREDIT_METER_ID && Number.isSafeInteger(row.remaining) && row.remaining >= 0;
+  if (isResetCredit) label = `Reset credits: ${row.remaining.toLocaleString()}`;
   const unit = line(row.unit);
   const hasAmounts = Number.isFinite(row.used) && Number.isFinite(row.limit) && row.limit > 0;
   const share = unit === '%' ? row.used : hasAmounts ? row.used / row.limit * 100 : null;
@@ -30,20 +33,26 @@ function rowMarkup(row, label, now) {
   const percent = pct === null ? '' : `<b data-severity="${level}">${row.estimated ? '~' : ''}${Math.round(pct)}%</b>`;
   const bar = unit === '%' || pct !== null
     ? `<span class="all-limits-bar" data-severity="${level}" aria-hidden="true" style="--used:${pct ?? 0}%"></span>` : '';
-  const details = unit !== '%' ? [measurement(row, unit)] : pct === null ? ['Usage unavailable'] : [];
+  const details = isResetCredit ? [] : unit !== '%' ? [measurement(row, unit)] : pct === null ? ['Usage unavailable'] : [];
   if (row.credits && Object.values(row.credits).some(Number.isFinite)) details.push(measurement(row.credits, 'credits'));
   const reset = Date.parse(row.resets_at);
   const resetDate = new Date(reset);
   const resetMarkup = Number.isFinite(reset)
     ? `<time datetime="${resetDate.toISOString()}" title="Resets ${esc(resetDate.toLocaleString())}">${esc(countdown(resetDate, now))}</time>`
     : unit === '%' ? '<span>Reset time unavailable</span>' : '';
-  const expiry = Date.parse(row.expires_at);
-  if (expiry > now) details.push(`Next reported expiry ${new Date(expiry).toLocaleString()}`);
+  const dates = isResetCredit && Array.isArray(row.credit_expiries) ? row.credit_expiries : [];
+  let expiry = Infinity;
+  for (const date of [row.expires_at, ...dates]) {
+    const stamp = typeof date === 'string' ? Date.parse(date) : NaN;
+    if (stamp > now && stamp < expiry) expiry = stamp;
+  }
+  const expiryMarkup = Number.isFinite(expiry)
+    ? `<time class="all-limits-expiry" datetime="${new Date(expiry).toISOString()}">Next reported expiry ${esc(new Date(expiry).toLocaleString())}</time>` : '';
   if (row.stale) {
     const captured = Date.parse(row.captured_at);
     details.push(Number.isFinite(captured) ? `Stale · captured ${new Date(captured).toLocaleString()}` : 'Stale');
   }
-  return `<li><div class="all-limits-row-top"><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
+  return `<li><div class="all-limits-row-top"><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${expiryMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
 }
 
 export function limitsMarkup(groups, now = Date.now()) {

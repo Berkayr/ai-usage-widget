@@ -237,7 +237,9 @@ class CoreTests(unittest.TestCase):
         credit = {"availableCount": 5, "credits": [
             {"status": "available", "expiresAt": 1893456002, "id": "private-fixture"},
             {"status": "available", "expiresAt": 1893456001},
+            {"status": "available", "expiresAt": 1893456002},
             {"status": "redeemed", "expiresAt": 1893456000},
+            {"status": "available", "expiresAt": 1893455999},
             {"status": "available", "expiresAt": None},
             {"status": "available", "expiresAt": "1893456001"},
             {"status": "available", "expiresAt": 10**30},
@@ -253,21 +255,28 @@ class CoreTests(unittest.TestCase):
             row = result["limit_meters"][-1]
             self.assertEqual(row["remaining"], 5)
             self.assertEqual(row["expires_at"], "2030-01-01T00:00:01+00:00")
+            self.assertEqual(row["credit_expiries"], [
+                "2030-01-01T00:00:01+00:00", "2030-01-01T00:00:02+00:00", "2030-01-01T00:00:02+00:00",
+            ])
             self.assertNotIn("private-fixture", json.dumps(result))
 
             exchange.side_effect = OSError()
             stale = estimate_expired_windows(codex.read(result), datetime.fromisoformat(captured))
+            _, row = project_limit_meters(stale, now="2030-01-01T00:00:01+00:00")
+            self.assertEqual(row["expires_at"], "2030-01-01T00:00:02+00:00")
+            self.assertEqual(row["credit_expiries"], [row["expires_at"], row["expires_at"]])
             window, row = project_limit_meters(stale, now="2030-01-01T00:00:02+00:00")
             self.assertTrue(window["estimated"])
             self.assertEqual(window["used"], 0)
             self.assertTrue(row["stale"])
             self.assertEqual(row["captured_at"], captured)
             self.assertNotIn("expires_at", row)
+            self.assertNotIn("credit_expiries", row)
 
             exchange.side_effect = None
             exchange.return_value = (quota, None)
             self.assertEqual(codex.read(stale)["limit_meters"], [])
-            for invalid in (None, -1, False, 2.0, "2"):
+            for invalid in (None, -1, False, 2.0, "2", 2**53, 10**400):
                 exchange.return_value = ({**quota, "rateLimitResetCredits": {"availableCount": invalid}}, None)
                 self.assertEqual(codex.read()["limit_meters"], [])
             for count, details in [(0, credit["credits"]), (3, None), (3, [])]:
@@ -283,6 +292,37 @@ class CoreTests(unittest.TestCase):
             [row] = project_limit_meters(failed, now=captured)
             self.assertTrue(row["stale"])
             self.assertEqual(row["remaining"], count)
+
+    def test_codex_writes_reset_credit_count_and_reported_dates_into_snapshot(self):
+        captured = "2030-01-01T00:00:00+00:00"
+        quota = {"rate_limits": {"primary": {"used_percent": 4}}, "reset_credits": 3}
+        config = {"initialized": True, "providers": {key: {"enabled": key == "codex"} for key in PROVIDERS}}
+        with mock.patch.object(__main__, "load_config", return_value=config), \
+             mock.patch.object(codex, "detect", return_value=True), \
+             mock.patch.object(codex, "load_config", return_value=config), \
+             mock.patch.object(codex, "iso_now", return_value=captured), \
+             mock.patch("quotacore.limit_meters.iso_now", return_value=captured), \
+             mock.patch.object(codex, "_exchange", return_value=(quota, None)):
+            for with_details in (False, True):
+                if with_details:
+                    quota["rate_limit_reset_credits"] = {"available_count": 3, "credits": [
+                        {"status": "available", "expires_at": 1893456002},
+                        {"status": "available", "expires_at": 1893456001},
+                    ]}
+                __main__.write_snapshot()
+                snapshot_json = json.loads(data_path("snapshot.json").read_text(encoding="utf-8"))
+                record = next(row for row in snapshot_json["providers"] if row["id"] == "codex")
+                self.assertEqual(record["state"], "OK")
+                credit = record["limit_meters"][-1]
+                self.assertEqual(credit["id"], "meter/main/reset-credits")
+                self.assertEqual(credit["remaining"], 3)
+                if with_details:
+                    self.assertEqual(credit["credit_expiries"], [
+                        "2030-01-01T00:00:01+00:00", "2030-01-01T00:00:02+00:00",
+                    ])
+                else:
+                    self.assertNotIn("credit_expiries", credit)
+                    self.assertNotIn("expires_at", credit)
 
     def test_collect_rebuilds_projection_after_stale_window_estimate(self):
         window = {"id": "primary", "kind": "session", "label": "5 hour",

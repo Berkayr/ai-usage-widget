@@ -403,22 +403,27 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
 
 
 def reset_credit_meter(payload, captured_at):
-    summary = payload.get("rateLimitResetCredits")
-    if not isinstance(summary, dict):
-        return None
-    count = summary.get("availableCount")
-    if type(count) is not int or count < 0:
+    summary = payload.get("rateLimitResetCredits", payload.get("rate_limit_reset_credits"))
+    summary = summary if isinstance(summary, dict) else {}
+    count = summary.get("availableCount", summary.get("available_count",
+                        payload.get("resetCredits", payload.get("reset_credits"))))
+    if type(count) is not int or not 0 <= count < 2**53:
         return None
     row = meter_record("meter/main/reset-credits", "Reset credits", "credits", remaining=count)
     row.update(primary=False, pool=MAIN_POOL, captured_at=captured_at, stale=False)
     details = summary.get("credits")
     if count and isinstance(details, list):
-        expiries = (timestamp(detail.get("expiresAt")) for detail in details
-                    if isinstance(detail, dict) and detail.get("status") == "available"
-                    and type(detail.get("expiresAt")) is int)
-        next_expiry = min((expiry for expiry in expiries if expiry and expiry > captured_at), default=None)
-        if next_expiry:
-            row["expires_at"] = next_expiry
+        expiries = []
+        for detail in details:
+            if not isinstance(detail, dict) or detail.get("status") != "available":
+                continue
+            raw = detail.get("expiresAt", detail.get("expires_at"))
+            expiry = timestamp(raw) if type(raw) is int else None
+            if expiry and expiry > captured_at:
+                expiries.append(expiry)
+        if expiries:
+            row["credit_expiries"] = sorted(expiries)
+            row["expires_at"] = row["credit_expiries"][0]
     return row
 
 

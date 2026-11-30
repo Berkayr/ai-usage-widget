@@ -98,6 +98,8 @@ Choose a quiet Calm look, colorful Vivid palettes or pure black and white Mono. 
 
 In **Settings → General → Widget content**, turn on **Show all limits** to inspect additional provider quotas, balances and credits. Open **All limits** or the **more limits** disclosure on the widget. The setting defaults to off and carries forward your previous **Show extra windows** choice. Pool choices under **Settings → Providers → Limits and pools** still apply.
 
+The Codex section shows your available reset credits and the earliest upcoming expiry reported by Codex, with a count badge on wide Portrait cards when space allows.
+
 ### Know when data needs attention
 
 Cached data stays marked, sign-in failures ask for attention, and unavailable quotas never become zero. Enabled providers without quota data keep an explanatory card, such as **No subscription found**, with setup guidance. Provider logos identify each source; Portrait cards keep equal heights.

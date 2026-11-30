@@ -7,6 +7,7 @@ import { providerIndex } from '../app/src/themes/shared/identity.js';
 import { aggregateHistory } from '../app/src/history.js';
 import { createRenderer } from '../app/src/themes/shared/render.js';
 import { renderRound } from '../app/src/themes/shared/round.js';
+import { limitsMarkup } from '../app/src/themes/shared/all-limits.js';
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object') return value;
@@ -288,4 +289,39 @@ test('portrait all limits follows the main cards after switching from circle', (
   const cards = orderedProviders(applyLimits(providers, {...portrait, showExtraWindows: false}), portrait);
   assert.deepEqual(cards.map(provider => provider.id), ['claude', 'codex']);
   assert.deepEqual(panelIds(portrait), cards.map(provider => provider.id));
+});
+
+test('Codex reset credits show an exact count and the next reported expiry', () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const first = '2026-12-01T10:00:00.000Z', second = '2026-12-02T10:00:00.000Z';
+  const codex = {id: 'codex', label: 'OpenAI Codex', state: 'OK',
+    windows: [{id: 'primary', label: '5 hour', used_percent: 20}]};
+  const credit = {id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+    remaining: 3, primary: false, expires_at: first, credit_expiries: [second, first, null, 'invalid']};
+  const markup = (record, time = now, overrides = {}) => limitsMarkup(
+    visibleLimitMeters([record], {showExtraWindows: true, ...overrides}), time);
+  const reported = {...codex, limit_meters: [credit]};
+  assert.match(markup(reported), /<h3>OpenAI Codex<\/h3>.*<strong>Reset credits: 3<\/strong>/);
+  assert.match(markup(reported), new RegExp(`datetime="${first}">Next reported expiry`));
+  assert.doesNotMatch(markup(reported), /3 credits remaining/);
+  assert.ok(markup(reported, Date.parse(first)).includes(`datetime="${second}"`));
+  assert.doesNotMatch(markup(reported, Date.parse(second)), /Next reported expiry/);
+  assert.ok(markup({...codex, limit_meters: [{...credit, credit_expiries: undefined}]}).includes(`datetime="${first}"`));
+  assert.match(markup({...codex, limit_meters: [{...credit, remaining: 0, expires_at: null, credit_expiries: []}]}),
+    /<strong>Reset credits: 0<\/strong>/);
+  assert.doesNotMatch(markup(codex), /Reset credits/);
+  assert.doesNotMatch(markup(reported, now, {limitVisibility: {'codex/main': false}}), /Reset credits/);
+});
+
+test('the Codex card badge preserves zero and yields to a provider status', () => {
+  const codex = {id: 'codex', state: 'OK', windows: []};
+  const markup = (record, resetCredits) => {
+    const root = {innerHTML: ''};
+    createRenderer('system')(root, {providers: [record]}, {resetCredits});
+    return root.innerHTML;
+  };
+  assert.match(markup(codex, 0), /class="plan reset-credit-badge">Reset credits: 0<\/span>/);
+  assert.doesNotMatch(markup(codex), /reset-credit-badge/);
+  assert.doesNotMatch(markup({...codex, state: 'STALE'}, 3), /reset-credit-badge/);
+  assert.doesNotMatch(markup({...codex, id: 'claude'}, 3), /reset-credit-badge/);
 });

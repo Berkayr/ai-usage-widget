@@ -3,7 +3,7 @@ import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
 import { applyAppearance } from './appearance.js';
-import { applyLimits, normalizeLimitVisibility, visibleLimitMeters } from './limits.js';
+import { applyLimits, normalizeLimitVisibility, RESET_CREDIT_METER_ID, visibleLimitMeters } from './limits.js';
 import { orderedProviders, arrangeCards } from './provider-layout.js';
 import { loadQuote, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
@@ -244,7 +244,10 @@ function draw(snapshot, noData = false) {
     const paged = round ? {...visible,providers:selectedProviders} : pages > 1 ? {...visible, providers:allProviders.slice(shapePage*4, shapePage*4+4)} : {...visible,providers:allProviders};
     const pageNav = $('.shape-pages'); pageNav.hidden = pages <= 1; pageNav.replaceChildren();
     for (let page=0;page<pages && pages>1;page++) { const button=document.createElement('button'); button.textContent=`${page+1}`; button.setAttribute('aria-label', `Provider page ${page+1} of ${pages}`); button.setAttribute('aria-current', String(page===shapePage)); button.onclick=()=>{shapePage=page;draw(currentSnapshot,currentNoData);}; pageNav.append(button); }
-    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData });
+    const resetCredits = settings.shape === 'portrait' && limitsTrigger
+      ? limitGroups.find(g => g.provider.id === 'codex')?.pools.find(p => p.id === 'main')
+        ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale)?.remaining : undefined;
+    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData, resetCredits });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);
       card.style.setProperty('--provider-identity',`var(--provider-${index})`);

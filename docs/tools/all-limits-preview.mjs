@@ -2,6 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fittedGeometry, normalizeSize } from '../../app/src/sizing.js';
+import { RESET_CREDIT_METER_ID, visibleLimitMeters } from '../../app/src/limits.js';
 import { browser } from './browser-harness.mjs';
 
 const output = 'docs/tools/out/all-limits';
@@ -28,11 +29,18 @@ const providers = sample.providers.filter(p => ['claude', 'codex', 'gemini'].inc
   if (provider.id === 'gemini') windows = windows.map(window => window.id.startsWith('claude-')
     ? extraWindow(window, window.id, 'claude-and-gpt-models', 'Claude and GPT models', window.label, window.used_percent)
     : window);
-  return { id: provider.id, label: provider.label, plan: 'DEMO', state: 'OK', windows };
+  const record = { id: provider.id, label: provider.label, plan: 'DEMO', state: 'OK', windows };
+  if (record.id === 'codex') {
+    const [group] = visibleLimitMeters([record], { showExtraWindows: true });
+    record.limit_meters = group.pools.flatMap(pool => pool.meters);
+    record.limit_meters.push({ id: RESET_CREDIT_METER_ID, label: 'Reset credits', unit: 'credits',
+      remaining: 3, primary: false, credit_expiries: [new Date(Date.now() + 86400000).toISOString()] });
+  }
+  return record;
 });
 const extraLabels = [
   'Opus · weekly', 'Sonnet · weekly', 'Nova · 5-hour', 'Nova · weekly',
-  'Claude and GPT models · weekly', 'Claude and GPT models · 5-hour'
+  'Claude and GPT models · weekly', 'Claude and GPT models · 5-hour', 'Reset credits: 3'
 ];
 
 async function settle() {

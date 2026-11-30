@@ -4,6 +4,17 @@ Notable changes are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+* **All limits** shows additional quotas and balances, including Claude model limits and extra Codex and Gemini pools, in a scrollable widget panel.
+* The Codex section shows the reported reset credit count and the next available expiry when Codex supplies dates. Wide Portrait cards can also show the count.
+* Codex history can fill gaps from local session logs with explicit permission and offers three- and six-month ranges.
+* On Linux, the local command queue can wait for provider quota before running a command.
+
+### Changed
+
+* Provider status labels distinguish sign-in failures, missing subscriptions, rate limits, unavailable sources and changed responses. Cards keep the last usable reading when available.
+
 ### Fixed
 
 * Gemini uses the file modification time to age legacy quota snapshots without a capture timestamp.

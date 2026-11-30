@@ -77,3 +77,53 @@ test('all limits is keyboard accessible beyond the widget row caps', {
     assert.equal(await b.evaluate("document.querySelectorAll('.all-limits-trigger, #menu-all-limits').length"), 0);
   }
 });
+
+test('Codex reset credits fit the All limits panel at compact widget sizes', {
+  skip: !process.env.AI_USAGE_BROWSER_TESTS && 'enable browser acceptance on i9',
+}, async t => {
+  const {browser} = await import('../docs/tools/browser-harness.mjs');
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');
+  const expiry = new Date(Date.now() + 86400000).toISOString();
+  const fixture = {schema: 1, generated_at: new Date().toISOString(), providers: [{
+    id: 'codex', label: 'OpenAI Codex', plan: 'Pro', state: 'OK',
+    windows: [{id: 'primary', label: '5 hour', kind: 'session', used_percent: 20}],
+    limit_meters: [
+      {id: 'window/main/primary', label: '5 hour', unit: '%', used: 20, primary: true},
+      {id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits', remaining: 3,
+        primary: false, credit_expiries: [expiry]},
+    ],
+  }]};
+  for (const [shape, width, height, badge] of [
+    ['portrait', 700, 700, true], ['portrait', 145, 700, false],
+    ['pill', 340, 100, false], ['square', 330, 330, false],
+  ]) {
+    await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    await b.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify({
+      shape, theme: 'system', scale: 100, showExtraWindows: true, historyEnabled: false,
+      quoteEnabled: false, widgetProviders: ['codex'],
+    })})`);
+    await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(fixture)})`);
+    assert.equal(await b.evaluate(`document.querySelector('.reset-credit-badge')?.checkVisibility() ?? false`),
+      badge, `${shape} ${width} badge visibility`);
+    await b.evaluate("document.querySelector('.all-limits-trigger').click()");
+    assert.deepEqual(await b.evaluate(`(() => {
+      const panel = document.querySelector('.all-limits-panel');
+      const list = panel.querySelector('.all-limits-list');
+      const date = list.querySelector('.all-limits-expiry');
+      const row = date.closest('li');
+      list.scrollTop = list.scrollHeight;
+      const bounds = panel.getBoundingClientRect();
+      const listBounds = list.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(date);
+      return {count: row.querySelector('strong').textContent, expiry: date.dateTime,
+        horizontallyFits: panel.scrollWidth <= panel.clientWidth + 1 && list.scrollWidth <= list.clientWidth + 1 &&
+          bounds.left >= 0 && bounds.right <= innerWidth + 1 &&
+          [...range.getClientRects()].every(rect => rect.left >= listBounds.left && rect.right <= listBounds.right + 1),
+        dateReachable: date.getBoundingClientRect().bottom <= listBounds.bottom + 1 && list.clientHeight > 0};
+    })()`), {count: 'Reset credits: 3', expiry, horizontallyFits: true, dateReachable: true}, `${shape} ${width}`);
+    await b.evaluate("document.querySelector('.all-limits-panel button').click()");
+  }
+});
