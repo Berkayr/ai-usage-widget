@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ def _oauth() -> dict[str, Any]:
         data = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
         value = data.get("claudeAiOauth", {}) if isinstance(data, dict) else {}
         return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
@@ -41,8 +42,8 @@ def _live() -> tuple[dict[str, Any] | None, str | None, str | None]:
     RETRY_AFTER = None
     auth = _oauth()
     token = auth.get("accessToken")
-    expiry = auth.get("expiresAt")
-    if not isinstance(token, str) or not token or isinstance(expiry, (int, float)) and expiry / 1000 < time.time():
+    expiry = number(auth.get("expiresAt"))
+    if not isinstance(token, str) or not token or expiry is not None and expiry / 1000 < time.time():
         return None, "AUTH_REQUIRED", "Claude credentials unavailable or expired"
 
     request = urllib.request.Request(USAGE_URL, headers={
@@ -52,21 +53,23 @@ def _live() -> tuple[dict[str, Any] | None, str | None, str | None]:
     })
     try:
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
-            parsed = json.loads(read_response(response).decode("utf-8"))
-            return (parsed, None, None) if isinstance(parsed, dict) else (None, "SCHEMA_CHANGED", "Invalid usage response")
+            body = read_response(response)
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             return None, "AUTH_REQUIRED", "Usage endpoint rejected credentials"
         if exc.code == 429:
-            try:
-                RETRY_AFTER = max(0.0, float(exc.headers.get("Retry-After", "0")))
-            except (TypeError, ValueError):
-                RETRY_AFTER = None
+            delay = number(exc.headers.get("Retry-After")) if exc.headers else None
+            RETRY_AFTER = max(0.0, delay) if delay is not None else None
             detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
             return None, "RATE_LIMITED", detail
         return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        return None, "SOURCE_UNAVAILABLE", "Usage endpoint unavailable or returned invalid data"
+    except (OSError, HTTPException, ValueError):
+        return None, "SOURCE_UNAVAILABLE", "Usage endpoint unavailable"
+    try:
+        parsed = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        parsed = None
+    return (parsed, None, None) if isinstance(parsed, dict) else (None, "SCHEMA_CHANGED", "Invalid usage response")
 
 
 def _scope_name(scope: Any) -> str | None:
@@ -236,7 +239,7 @@ def _read_observation() -> tuple[dict[str, Any] | None, str | None]:
                                                kind_for(label, minutes), pool=MAIN_POOL))
             if windows:
                 return {"windows": windows, "captured_at": timestamp(epoch), "plan": None}, None
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             continue
     return None, None
 
@@ -275,13 +278,14 @@ def _carry_scoped_windows(observation: dict[str, Any], prev: dict[str, Any] | No
 def _read_cache() -> tuple[dict[str, Any] | None, str | None]:
     try:
         data = json.loads((Path.home() / ".claude.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None, None
     cached = data.get("cachedUsageUtilization") if isinstance(data, dict) else None
     if not isinstance(cached, dict):
         return None, None
     windows = _usage_windows(cached.get("utilization") or {})
-    captured = timestamp(cached.get("fetchedAtMs") / 1000) if isinstance(cached.get("fetchedAtMs"), (int, float)) else None
+    fetched = number(cached.get("fetchedAtMs"))
+    captured = timestamp(fetched / 1000) if fetched is not None else None
     if not captured:
         return None, None
     try:
@@ -290,7 +294,7 @@ def _read_cache() -> tuple[dict[str, Any] | None, str | None]:
         return None, None
     if age < 0 or age > MAX_OBSERVATION_AGE:
         return None, None
-    if windows:
+    if any(window["used_percent"] is not None for window in windows):
         return {"windows": windows, "captured_at": captured, "plan": None}, "cache"
     return None, None
 
@@ -300,7 +304,8 @@ def _success(source: str, data: dict[str, Any], plan: str | None = None) -> dict
     windows = data.get("windows") if normalized else _usage_windows(data)
     captured = data.get("captured_at") if normalized else iso_now()
     return provider_record("claude", LABEL, plan=plan, state="OK", source=source,
-                           captured_at=captured, last_success_at=iso_now(), windows=windows)
+                           captured_at=captured, last_success_at=captured, windows=windows,
+                           stale=source == "cache")
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -348,7 +353,7 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     live, state, error = _live()
     if live is not None:
         windows = _usage_windows(live)
-        if windows:
+        if any(window["used_percent"] is not None for window in windows):
             return with_history(provider_record("claude", LABEL, plan=plan, state="OK", source="oauth-usage",
                                                 captured_at=iso_now(), last_success_at=iso_now(), windows=windows))
         state, error = "SCHEMA_CHANGED", "Usage response contained no recognized quota windows"
@@ -357,7 +362,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         return with_history(_success("statusline", _carry_scoped_windows(observation, prev), plan))
     cache, cache_source = _read_cache()
     if cache and cache_source:
-        return with_history(_success(cache_source, cache, plan))
+        record = _success(cache_source, cache, plan)
+        record.update(state=state if state in ("AUTH_REQUIRED", "RATE_LIMITED") else "STALE", error=safe_error(error))
+        return with_history(record)
     if prev and prev.get("windows"):
         result = dict(prev)
         result.update(state=(state if state in ("AUTH_REQUIRED", "RATE_LIMITED") else "STALE"),

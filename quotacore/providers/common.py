@@ -8,10 +8,10 @@ import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from http.client import HTTPResponse, IncompleteRead
+from http.client import HTTPException, HTTPResponse, IncompleteRead
 from typing import Any
 
-from ..schema import window_record
+from ..schema import provider_record, window_record
 from ..paths import config_dir
 
 
@@ -27,7 +27,7 @@ def api_key(provider_id: str, env_name: str) -> str | None:
         data = json.loads((config_dir() / "secrets.json").read_text(encoding="utf-8"))
         value = data.get(provider_id) if isinstance(data, dict) else None
         return value.strip() if isinstance(value, str) and value.strip() else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -37,6 +37,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 MAX_HTTP_BYTES = 1024 * 1024
+
+
+def failed_record(meta, prev, state, error, *, source=None):
+    if prev and (prev.get("windows") or prev.get("meters")):
+        return dict(prev, state=state, stale=True, error=error)
+    return provider_record(meta["id"], meta["label"], state=state, error=error, source=source,
+                           category=meta["category"], auth=meta["auth"], experimental=meta["experimental"])
+
+
+def http_error_state(code):
+    if code in (401, 403):
+        return "AUTH_REQUIRED"
+    if code == 429:
+        return "RATE_LIMITED"
+    return "SOURCE_UNAVAILABLE"
 
 
 def read_response(response) -> bytes:
@@ -61,15 +76,16 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
             payload = json.loads(read_response(response).decode("utf-8"))
         return payload, None, None, None
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
+        state = http_error_state(exc.code)
+        if state == "AUTH_REQUIRED":
             return None, "AUTH_REQUIRED", "Provider rejected credentials", None
-        if exc.code == 429:
+        if state == "RATE_LIMITED":
             retry = exc.headers.get("Retry-After") if exc.headers else None
             return None, "RATE_LIMITED", "Provider rate limited the request", retry
         return None, "SOURCE_UNAVAILABLE", f"Provider returned HTTP {exc.code}", None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (OSError, HTTPException):
         return None, "SOURCE_UNAVAILABLE", "Provider request unavailable", None
-    except (ValueError, UnicodeError):
+    except (ValueError, RecursionError):
         return None, "SCHEMA_CHANGED", "Provider returned invalid JSON", None
 
 
@@ -95,7 +111,7 @@ def number(value: Any) -> float | None:
             return None
         result = float(value)
         return result if math.isfinite(result) else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -111,9 +127,9 @@ def make_window(key: str, label: str, pct: Any, reset: Any = None, minutes: Any 
         mins = int(minutes) if minutes is not None and not isinstance(minutes, bool) else None
         if mins is not None and mins < 0:
             mins = None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         mins = None
-    return window_record(key, label, max(0.0, min(100.0, n)) if n is not None else None,
+    return window_record(key, label, n if n is not None and n >= 0 else None,
                          timestamp(reset), mins, kind, pool=pool)
 
 
@@ -142,7 +158,7 @@ def estimate_expired_windows(record: dict[str, Any], now: datetime | None = None
     for window in record.get("windows", []):
         item = dict(window)
         reset = timestamp(item.get("resets_at"))
-        if reset:
+        if reset and number(item.get("used_percent")) is not None:
             parsed = datetime.fromisoformat(reset)
             if parsed < now:
                 item["used_percent"] = 0.0

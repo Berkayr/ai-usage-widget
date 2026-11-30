@@ -11,7 +11,7 @@ from typing import Any
 
 from ..paths import data_path
 from ..schema import iso_now, provider_record
-from .common import kind_for, make_window, number, slugify, timestamp
+from .common import failed_record, kind_for, make_window, number, slugify, timestamp
 
 META = {"id": "gemini", "label": "Google Gemini", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://github.com/google-gemini/gemini-cli"}
 
@@ -54,7 +54,7 @@ def _window_minutes(value: Any) -> int | None:
             return int(float(text[:-1]) * 1440)
         if text.endswith("w"):
             return int(float(text[:-1]) * 10080)
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     return None
 
@@ -118,7 +118,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
             if not isinstance(bucket, dict):
                 continue
             fraction = number(bucket.get("remaining_fraction"))
-            if fraction is None:
+            if fraction is None or not 0 <= fraction <= 1:
                 continue
             win = bucket.get("window")
             minutes = _window_minutes(win)
@@ -137,20 +137,31 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
 
 def read_snapshot() -> dict[str, Any] | None:
     try:
-        data = json.loads(snapshot_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return _snapshot_record()
+    except (OSError, ValueError, RecursionError):
         return None
+
+
+def _snapshot_record() -> dict[str, Any] | None:
+    path = snapshot_path()
+    data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        return None
+        raise ValueError("Expected a quota snapshot object")
+    raw_capture = data.get("checked_at")
+    if raw_capture is None:
+        raw_capture = data.get("captured_at")
+    # Legacy snapshots may lack a capture timestamp.
+    captured = timestamp(path.stat().st_mtime if raw_capture is None else raw_capture)
+    if captured is None:
+        raise ValueError("Invalid quota snapshot timestamp")
     # Accept normalized hook records and agy's raw /usage response.
     if isinstance(data.get("command"), dict):
         windows, plan = windows_from_usage(data)
-        captured = timestamp(data.get("checked_at")) or iso_now()
         source = "agy-usage"
     else:
         raw_windows = data.get("windows")
         if not isinstance(raw_windows, list):
-            return None
+            raise ValueError("Expected a quota windows list")
         dict_items = [item for item in raw_windows if isinstance(item, dict)]
         first_visible = next((item for item in dict_items if not item.get("hidden_by_default")), dict_items[0] if dict_items else None)
         if first_visible is not None:
@@ -162,16 +173,17 @@ def read_snapshot() -> dict[str, Any] | None:
         windows = []
         for item in dict_items:
             label = str(item.get("window") or item.get("label") or item.get("name") or item.get("id") or "Quota")
-            pct = item.get("used_percent", item.get("usedPercent"))
+            pct = number(item.get("used_percent", item.get("usedPercent")))
             minutes = _window_minutes(item.get("window"))
             if minutes is None and isinstance(item.get("window_minutes"), int):
                 minutes = item["window_minutes"]
             if pct is None and item.get("remaining_fraction") is not None:
                 remaining = number(item.get("remaining_fraction"))
-                pct = (1 - remaining) * 100 if remaining is not None else None
+                pct = (1 - remaining) * 100 if remaining is not None and 0 <= remaining <= 1 else None
             pool = _pool_from_label(label, item, primary_group)
             window = make_window(str(item.get("id") or item.get("name") or label), label,
-                                 pct, item.get("resets_at", item.get("reset_time")), minutes,
+                                 pct if pct is not None and 0 <= pct <= 100 else None,
+                                 item.get("resets_at", item.get("reset_time")), minutes,
                                  item.get("kind") if item.get("kind") in ("session", "weekly", "model", "other") else kind_for(label, minutes),
                                  pool=pool)
             # Keep visibility metadata when re-reading a normalized record.
@@ -179,17 +191,13 @@ def read_snapshot() -> dict[str, Any] | None:
                 window["hidden_by_default"] = True
             windows.append(window)
         plan = data.get("plan") if isinstance(data.get("plan"), str) else None
-        captured = timestamp(data.get("checked_at") or data.get("captured_at")) or iso_now()
         source = data.get("source") if data.get("source") in ("agy-usage", "agy-statusline") else "agy-statusline"
-    if not windows:
-        return None
+    if not any(window["used_percent"] is not None for window in windows):
+        raise ValueError("No quota measurements in agy snapshot")
     # Visible windows first, then session before weekly, keeping the provider's order otherwise.
     rank = {"session": 0, "weekly": 1, "model": 2, "other": 3}
     windows.sort(key=lambda w: (bool(w.get("hidden_by_default")), rank.get(w.get("kind"), 3)))
-    try:
-        age = datetime.now(timezone.utc).timestamp() - datetime.fromisoformat(captured).timestamp()
-    except (ValueError, TypeError):
-        age = float("inf")
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(captured)).total_seconds()
     if age < 0 or age > 7 * 24 * 60 * 60:
         return None
     return provider_record("gemini", "Google Gemini", plan=plan, state="OK", source=source,
@@ -199,15 +207,16 @@ def read_snapshot() -> dict[str, Any] | None:
 def _read_quota(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     if not detect():
         return provider_record("gemini", "Google Gemini", state="NOT_INSTALLED", error="agy not detected")
-    value = read_snapshot()
-    if value:
-        return value
-    if prev and prev.get("windows"):
-        result = dict(prev)
-        result.update(state="STALE", stale=True, error="No recent agy snapshot available")
-        return result
-    return provider_record("gemini", "Google Gemini", state="SOURCE_UNAVAILABLE",
-                           error="No recent agy snapshot available")
+    try:
+        value = _snapshot_record()
+        if value:
+            return value
+    except OSError:
+        pass  # Missing and unreadable snapshots use the same fallback as expired snapshots.
+    except (ValueError, RecursionError):
+        return failed_record(META, prev, "SCHEMA_CHANGED", "Unreadable agy snapshot format")
+    state = "STALE" if prev and prev.get("windows") else "SOURCE_UNAVAILABLE"
+    return failed_record(META, prev, state, "No recent agy snapshot available")
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -283,5 +292,5 @@ def refresh_gemini(timeout: float = 45.0) -> int:
         from ..paths import atomic_json
         atomic_json(snapshot_path(), {"checked_at": iso_now(), "plan": plan, "windows": windows, "source": "agy-usage"})
         return 0
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
         return 1

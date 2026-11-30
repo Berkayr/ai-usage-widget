@@ -5,7 +5,7 @@ import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from ..schema import meter_record, provider_record
-from .common import number, timestamp
+from .common import failed_record, number, timestamp
 
 META = {"id": "jetbrains", "label": "JetBrains AI", "category": "credits", "auth": "local-file", "experimental": False, "docs_url": "https://www.jetbrains.com/help/ai-assistant/licensing-and-subscriptions.html"}
 
@@ -42,13 +42,20 @@ def parse_file(path):
         if isinstance(top, dict) and number(top.get("available")) is not None and number(top.get("available")) >= 0:
             meters.append(meter_record("top-up-credits", "Top-up credits", "credits", remaining=number(top.get("available")) / 100000))
         return meters
-    except (OSError, ValueError, ET.ParseError, TypeError): return None
+    except (ValueError, ET.ParseError, TypeError, RecursionError): return None
 
 def read(prev=None):
-    files = [p for p in quota_files() if p.is_file()]
-    if not files: return provider_record("jetbrains", META["label"], state="NOT_INSTALLED", error="JetBrains quota file not found", category=META["category"], auth=META["auth"])
-    path = max(files, key=lambda p: p.stat().st_mtime)
-    meters = parse_file(path)
-    if not meters: return provider_record("jetbrains", META["label"], state="SCHEMA_CHANGED", error="JetBrains quota file has an unsupported format", category=META["category"], auth=META["auth"])
-    stamp = timestamp(path.stat().st_mtime)
+    files = quota_files()
+    if not files:
+        if prev and prev.get("meters"):
+            return failed_record(META, prev, "SOURCE_UNAVAILABLE", "JetBrains quota file not found")
+        return provider_record("jetbrains", META["label"], state="NOT_INSTALLED", error="JetBrains quota file not found", category=META["category"], auth=META["auth"])
+    try:
+        mtime, path = max((path.stat().st_mtime, path) for path in files)
+        meters = parse_file(path)
+    except OSError:
+        return failed_record(META, prev, "SOURCE_UNAVAILABLE", "JetBrains quota file unavailable")
+    if not meters:
+        return failed_record(META, prev, "SCHEMA_CHANGED", "JetBrains quota file has an unsupported format")
+    stamp = timestamp(mtime)
     return provider_record("jetbrains", META["label"], state="OK", source="local-file", captured_at=stamp, last_success_at=stamp, meters=meters, category=META["category"], auth=META["auth"])

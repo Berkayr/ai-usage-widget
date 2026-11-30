@@ -14,10 +14,16 @@ from typing import Any
 from ..local_history import HISTORY_DAYS
 from ..paths import load_config
 from ..schema import iso_now, provider_record
-from .common import kind_for, make_window, number, safe_error, slugify
+from .common import failed_record, http_error_state, kind_for, make_window, number, slugify
 
 MAIN_POOL = {"id": "main", "label": "Codex"}
 META = {"id": "codex", "label": "OpenAI Codex", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://developers.openai.com/codex/"}
+
+
+class RateLimitsError(RuntimeError):
+    def __init__(self, error):
+        super().__init__("Codex rate limits unavailable")
+        self.state = http_error_state(error.get("code"))
 
 
 def _executable() -> str | None:
@@ -54,16 +60,18 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                                text=True, encoding="utf-8", errors="replace", bufsize=1,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     responses: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    malformed_output = False
 
     def reader() -> None:
+        nonlocal malformed_output
         try:
             for line in process.stdout:
                 try:
                     message = json.loads(line)
                     if isinstance(message, dict) and message.get("id") in (2, 3):
                         responses.put(message)
-                except ValueError:
-                    continue
+                except (ValueError, RecursionError):
+                    malformed_output = True
         except (OSError, ValueError):
             pass
         finally:
@@ -85,11 +93,16 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
         while 2 not in received:
             message = responses.get(timeout=timeout)
             if message is None:
+                if malformed_output:
+                    raise ValueError("Invalid Codex response")
                 raise RuntimeError("Codex rate limits unavailable")
             received[message["id"]] = message
         response = received[2]
         if "error" in response:
-            raise RuntimeError("Codex rate limits unavailable")
+            error = response["error"]
+            if not isinstance(error, dict):
+                raise ValueError("Invalid Codex error response")
+            raise RateLimitsError(error)
         result = response.get("result")
         if not isinstance(result, dict):
             raise ValueError("Invalid Codex response")
@@ -209,7 +222,7 @@ def _parse_duration(entry: dict[str, Any]) -> int | None:
         return None
     try:
         return int(duration) if duration is not None else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -274,32 +287,36 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                 window["hidden_by_default"] = True
                 windows.append(window)
 
-    return windows, limits.get("planType", limits.get("plan_type")) if isinstance(limits, dict) else None
+    plan = limits.get("planType", limits.get("plan_type"))
+    return windows, plan if isinstance(plan, str) else None
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     if not detect():
         return provider_record("codex", "OpenAI Codex", state="NOT_INSTALLED", error="Codex CLI not detected")
-    account = None
     try:
         payload, usage = _exchange()
         windows, plan = windows_from_response(payload)
-        if windows:
+        account = history_from_usage(usage)
+    except (RuntimeError, OSError, subprocess.SubprocessError, queue.Empty, ValueError) as exc:
+        state = exc.state if isinstance(exc, RateLimitsError) else "SOURCE_UNAVAILABLE"
+        error = "Codex app-server unavailable"
+        if state == "AUTH_REQUIRED":
+            error = "Codex app-server rejected credentials"
+        elif state == "RATE_LIMITED":
+            error = "Codex app-server rate limited the request"
+        elif isinstance(exc, ValueError):
+            state, error = "SCHEMA_CHANGED", "Codex app-server returned invalid data"
+        elif prev and prev.get("windows"):
+            state = "STALE"
+        record = failed_record(META, prev, state, error, source="app-server")
+        previous_history = (prev or {}).get("history")
+        account = previous_history if isinstance(previous_history, dict) and previous_history.get("scope") == "account" else None
+    else:
+        if any(window["used_percent"] is not None for window in windows):
             record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
                                      captured_at=iso_now(), last_success_at=iso_now(), windows=windows)
         else:
-            record = provider_record("codex", "OpenAI Codex", plan=plan, state="SCHEMA_CHANGED",
-                                     source="app-server", error="No quota windows in app-server response")
-        account = history_from_usage(usage)
-    except Exception as exc:
-        error = "Codex app-server unavailable" if isinstance(exc, (OSError, subprocess.SubprocessError, queue.Empty)) else "Codex app-server returned invalid data"
-        if prev and prev.get("windows"):
-            record = dict(prev)
-            record.update(state="STALE", stale=True, error=error)
-            previous_history = prev.get("history")
-            if (previous_history or {}).get("scope") == "account":
-                account = previous_history
-        else:
-            record = provider_record("codex", "OpenAI Codex", state="SOURCE_UNAVAILABLE",
-                                     source="app-server", error=safe_error(error))
+            record = failed_record(META, prev, "SCHEMA_CHANGED", "No quota measurements in app-server response",
+                                   source="app-server")
     return _with_history(record, account, prev)
