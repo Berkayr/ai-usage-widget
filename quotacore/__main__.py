@@ -218,7 +218,16 @@ def main(argv: list[str] | None = None) -> int:
     local_history_parser.add_argument("--provider", choices=HISTORY_PROVIDERS, default="claude")
     sub.add_parser("provider-config", help="show consent status without reading credentials")
     consent_parser = sub.add_parser("configure", help="explicitly enable the selected providers")
-    consent_parser.add_argument("providers", nargs="*", choices=list(PROVIDERS))
+
+    def provider_id(value: str) -> str:
+        if value not in PROVIDERS:
+            choices = ", ".join(map(repr, PROVIDERS))
+            consent_parser.error(f"argument providers: invalid choice: {value!r} (choose from {choices})")
+        return value
+
+    # Older argparse versions check the empty selection against choices.
+    consent_parser.add_argument("providers", nargs="*", type=provider_id,
+                                metavar="{" + ",".join(PROVIDERS) + "}")
     sub.add_parser("refresh-gemini")
     key_parser = sub.add_parser("key")
     key_sub = key_parser.add_subparsers(dest="key_command", required=True)

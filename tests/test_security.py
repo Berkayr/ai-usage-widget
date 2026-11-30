@@ -75,6 +75,25 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(cli.main(["configure"]), 0)
         self.assertFalse(any(v["enabled"] for v in load_config()["providers"].values()))
 
+    def test_configure_rejects_unknown_provider_and_accepts_empty_selection(self):
+        self.assertEqual(cli.main(["configure", "claude"]), 0)
+        before = load_config()
+        self.assertTrue(before["providers"]["claude"]["enabled"])
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as failure:
+            cli.main(["configure", "codex", "unknown-provider"])
+        self.assertEqual(failure.exception.code, 2)
+        choices = ", ".join(map(repr, PROVIDERS))
+        self.assertIn(
+            f"quotacore configure: error: argument providers: invalid choice: 'unknown-provider' (choose from {choices})\n",
+            stderr.getvalue(),
+        )
+        self.assertEqual(load_config(), before)
+
+        self.assertEqual(cli.main(["configure"]), 0)
+        self.assertFalse(any(item["enabled"] for item in load_config()["providers"].values()))
+
     def test_init_preserves_history_change_made_during_provider_selection(self):
         self.assertEqual(cli.main(["local-history", "on"]), 0)
         self.assertEqual(cli.main(["local-history", "on", "--provider", "gemini"]), 0)
