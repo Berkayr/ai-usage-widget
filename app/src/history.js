@@ -79,7 +79,7 @@ export function bars(history, days, machines = false, now, selectable = false) {
   const tools=history.tools || [];
   const ids = tools.length ? tools.map(p=>p.id) : splitMachines(history,machines) ? history.machines.map(m=>m.id) : [];
   const chartLabel = `Daily tokens for the last ${days} days` +
-    (selectable ? '. Use Left and Right arrow keys to select a day.' : '');
+    (selectable ? '. Use Left and Right arrow keys, Home or End to select a day.' : '');
   const missing = selectable ? [] : rows.filter(row=>row.tokens == null);
   return `<div class="history-bars${days > 30 ? ' history-bars-dense' : ''}${selectable ? ' history-day-chart' : ''}" role="${selectable ? 'group' : 'img'}" aria-label="${chartLabel}${missing.length ? '; No data: '+missing.map(row=>row.date).join(', ') : ''}">${rows.map(row=>{
     const values = ids.length ? ids.map(id=>number((tools.length ? row.by_provider : row.by_machine)?.[id])) : [number(row.tokens)];
@@ -94,7 +94,7 @@ export function bars(history, days, machines = false, now, selectable = false) {
   }).join('')}</div><div class="history-axis"><span>${rows[0].date.slice(5)}</span><span>${rows.at(-1).date.slice(5)}</span></div>`;
 }
 export function dayDetails(tools, date) {
-  const rows = tools.map(({history})=>dailyRow(history,date,history.daily.find(row=>row.date === date)));
+  const rows = tools.map(({history})=>dailyRow(history,date,(history.daily ?? []).find(row=>row.date === date)));
   const format = value => `${value.toLocaleString('en-US')} ${value === 1 ? 'token' : 'tokens'}`;
   return `<h3>Day details · <time datetime="${esc(date)}">${esc(date)}</time></h3><p class="history-day-total">Total · ${totalLabel(rows,format)}</p><dl>${tools.map((tool,i)=>{
     const row = rows[i];
