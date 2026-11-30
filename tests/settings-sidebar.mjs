@@ -93,6 +93,9 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     allLimits.click(); $('#revert').click(); await wait();
     check(allLimits.checked && native.previews.at(-1).showExtraWindows === true, 'Discard restores saved All limits');
     allLimits.click(); $('#save').click(); await wait();
+    check(native.saves.at(-1).showExtraWindows === false && $('#status').dataset.state === 'success', 'Save turns All limits off');
+    await native.emit('settings-reopened');
+    check(!allLimits.checked && $('#status').dataset.state === 'clean', 'Reopen starts clean with All limits off');
     check($('#category-quote label input')?.id === 'quote-enabled', 'Quote tab starts with the enable switch');
     check($('#history-explanation').textContent.includes('History data stays on this computer'), 'History privacy explanation');
     $('[data-category=general]').focus();
