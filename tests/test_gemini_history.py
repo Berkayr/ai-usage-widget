@@ -124,6 +124,14 @@ class GeminiHistoryTests(unittest.TestCase):
         self.assertEqual(stats["malformed"], 1)
         self.assertEqual(self.history()["totals"]["tokens"], 320)
 
+    def test_future_generation_does_not_advance_the_timestamp_for_undated_usage(self):
+        self.add("a.db", [gen_blob([1], inp=100), gen_blob([2], inp=500), gen_blob([], inp=20)],
+                 {1: step_blob(at(1)), 2: step_blob(at(-1))})
+
+        messages, _ = self.messages()
+        self.assertEqual([row[0].timestamp() for row in messages], [at(1), at(1)])
+        self.assertEqual(self.history()["totals"]["tokens"], 120)
+
     def test_malformed_rows_are_skipped_and_counted(self):
         bad = [b"\xff\xff\xff\xff", varint(1 << 3 | 2) + varint(50) + b"ab", varint(1 << 3 | 3)]
         self.add("a.db", [gen_blob([1], **GOOD), *bad, gen_blob([2, 3], **GOOD)],

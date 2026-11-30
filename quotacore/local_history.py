@@ -7,6 +7,7 @@ import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -108,6 +109,27 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
     }
 
 
+@contextmanager
+def _open_usage_log(path: Path):
+    def open_nonblocking(name, flags):
+        return os.open(name, flags | getattr(os, "O_NONBLOCK", 0))
+
+    # The path can become a FIFO after discovery.
+    with open(path, "rb", opener=open_nonblocking) as handle:
+        if not S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise OSError("Usage log is not a regular file")
+        yield handle
+
+
+def _claude_token_count(usage: dict, field: str) -> int:
+    value = usage.get(field, 0)
+    count = int(value)
+    if (isinstance(value, bool) or (isinstance(value, float) and value != count)
+            or not 0 <= count <= _MAX_TOKENS):
+        raise ValueError("Invalid Claude token count")
+    return count
+
+
 def claude_history(now: datetime | None = None, root: Path | str | None = None) -> dict | None:
     now, cutoff = _window(now)
     if root is None:
@@ -123,7 +145,7 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
                 stat = path.stat()
                 if not S_ISREG(stat.st_mode) or stat.st_mtime < cutoff.timestamp():
                     continue
-                with path.open("rb") as handle:
+                with _open_usage_log(path) as handle:
                     for line in handle:
                         if b'"usage"' not in line:
                             continue
@@ -148,21 +170,19 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
                             parsed = parsed.astimezone()
                             if parsed.timestamp() < cutoff.timestamp() or parsed > now:
                                 continue
-                            input_tokens = max(0, int(usage.get("input_tokens", 0)))
-                            output = max(0, int(usage.get("output_tokens", 0)))
+                            output = _claude_token_count(usage, "output_tokens")
                             # Streaming repeats share the key; only the final row has the full output count.
                             if key in messages and messages[key][4] >= output:
                                 continue
-                            cache_read = max(0, int(usage.get("cache_read_input_tokens", 0)))
-                            cache_write = max(0, int(usage.get("cache_creation_input_tokens", 0)))
+                            input_tokens = _claude_token_count(usage, "input_tokens")
+                            cache_read = _claude_token_count(usage, "cache_read_input_tokens")
+                            cache_write = _claude_token_count(usage, "cache_creation_input_tokens")
                             creation = usage.get("cache_creation")
                             if isinstance(creation, dict):
-                                five = max(0, int(creation.get("ephemeral_5m_input_tokens", 0)))
-                                hour = max(0, int(creation.get("ephemeral_1h_input_tokens", 0)))
+                                five = _claude_token_count(creation, "ephemeral_5m_input_tokens")
+                                hour = _claude_token_count(creation, "ephemeral_1h_input_tokens")
                             else:
                                 five, hour = cache_write, 0
-                            if max(input_tokens, output, cache_read, cache_write, five, hour) > _MAX_TOKENS:
-                                continue
                             messages[key] = (parsed, model, machine, input_tokens, output, cache_read, cache_write,
                                              five, hour, usage.get("speed") == "fast")
                         except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
@@ -294,7 +314,7 @@ def _newest_mtime(path: Path) -> float:
     return newest
 
 
-def _read_conversation(path: Path, stats: Counter) -> Iterator[tuple[datetime, str, int, int, int, int]]:
+def _read_conversation(path: Path, now: datetime, stats: Counter) -> Iterator[tuple[datetime, str, int, int, int, int]]:
     """Stream usage from one read-only snapshot of the conversation."""
     wal, shm = (path.with_name(path.name + suffix) for suffix in ("-wal", "-shm"))
     # Plain read-only access leaves empty -wal and -shm files behind; only a live writer needs the WAL.
@@ -342,6 +362,8 @@ def _read_conversation(path: Path, stats: Counter) -> Iterator[tuple[datetime, s
             if stamp is None:
                 stats["undated"] += 1
                 continue
+            if stamp > now:
+                continue
             last = stamp
             yield stamp, model, *usage
     finally:
@@ -360,8 +382,8 @@ def _gemini_messages(now: datetime, cutoff: datetime, root: Path, stats: Counter
                 continue
             stats["files"] += 1
             try:
-                for stamp, model, inp, out, read, write in _read_conversation(path, stats):
-                    if stamp < cutoff or stamp > now or inp + out + read + write == 0:
+                for stamp, model, inp, out, read, write in _read_conversation(path, now, stats):
+                    if stamp < cutoff or inp + out + read + write == 0:
                         continue
                     if model not in models:
                         if len(models) < _MAX_GEMINI_MODELS:

@@ -23,6 +23,17 @@ class ZaiProviderTests(unittest.TestCase):
         self.assertEqual(record["state"], "OK")
         self.assertEqual(record["windows"][0]["used_percent"], 100)
 
+    def test_negative_counters_do_not_create_quota_percentages(self):
+        record = self.read_payload({"data": {"limits": [
+            {"type": "TOKENS_LIMIT", "usage": -10, "currentValue": -5},
+            {"type": "TIME_LIMIT", "usage": 10, "currentValue": -5},
+            {"type": "zero", "usage": 10, "currentValue": 0},
+            {"type": "measured", "usage": -10, "currentValue": -5, "percentage": 42},
+        ]}})
+        self.assertEqual(record["state"], "OK")
+        self.assertEqual([(window["id"], window["used_percent"]) for window in record["windows"]],
+                         [("zero", 0), ("measured", 42)])
+
     def test_out_of_range_millisecond_reset_preserves_usage(self):
         record = self.read_payload({"data": {"limits": [
             {"type": "TOKENS_LIMIT", "percentage": 42, "nextResetTime": 10**400},

@@ -81,6 +81,29 @@ class CodexHistoryTests(unittest.TestCase):
         self.assertEqual(history["daily"], [])
         self.assertIsNone(history["today_hourly"])
 
+    def test_unwritable_recent_local_history_is_recomputed_before_snapshot_write(self):
+        from quotacore.__main__ import write_snapshot
+
+        config = {"providers": {"codex": {"enabled": True, "local_history": True}}}
+        (self.home / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        self.place(self.custom / "sessions", "rollout-interactive.jsonl")
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        path = self.home / "snapshot.json"
+        for bad_value in ("\ud800", float("inf"), float("nan")):
+            with self.subTest(bad_value=bad_value):
+                local = {"computed_at": NOW.isoformat(), "today_hourly": [0] * 24,
+                         "daily": [{"date": NOW.date().isoformat(), "tokens": 99, "source": bad_value}]}
+                prior = {"providers": [{"id": "codex", "history": {"local": local}}]}
+                path.write_text(json.dumps(prior), encoding="utf-8")
+                with (patch.object(codex, "detect", return_value=True),
+                      patch.object(codex, "_exchange", return_value=(quota, None))):
+                    write_snapshot()
+                saved = next(row for row in json.loads(path.read_text(encoding="utf-8"))["providers"]
+                             if row["id"] == "codex")
+                self.assertEqual(saved["windows"][0]["used_percent"], 4)
+                self.assertEqual(saved["history"]["local"], codex_local_history(NOW))
+                self.assertEqual(sum(saved["history"]["today_hourly"]), 50)
+
     def test_rollout_summary_keeps_zero_and_excludes_private_fields(self):
         root = self.custom / "sessions"
         root.mkdir(parents=True)
@@ -186,18 +209,18 @@ class CodexHistoryTests(unittest.TestCase):
         root = self.custom / "sessions"
         self.place(root, "rollout-interactive.jsonl")
         opened = []
-        original_open = Path.open
+        original_open = os.open
 
         def track_open(path, *args, **kwargs):
-            if path.name.startswith("rollout-"):
-                opened.append(path)
+            if Path(path).name.startswith("rollout-"):
+                opened.append(Path(path))
             return original_open(path, *args, **kwargs)
 
         quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
         usage = {"dailyUsageBuckets": [{"startDate": "2026-11-29", "tokens": 90}]}
         with (patch.object(codex, "detect", return_value=True),
               patch.object(codex, "_exchange", return_value=(quota, usage)) as exchange,
-              patch.object(Path, "open", track_open)):
+              patch.object(os, "open", track_open)):
             baseline = codex.read()["history"]
             self.assertEqual(baseline["daily"], [{"date": "2026-11-29", "tokens": 90}])
             self.assertEqual(opened, [])

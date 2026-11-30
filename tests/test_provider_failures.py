@@ -99,6 +99,102 @@ class ProviderFailures(unittest.TestCase):
                         parser.assert_called_once_with()
                         parser.reset_mock()
 
+    def test_unwritable_recent_history_recomputes_without_blocking_snapshot(self):
+        names = ("claude", "gemini", "jetbrains")
+        settings = {name: {"enabled": True, "local_history": True} for name in names}
+        (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
+        self.mock(claude, "detect", return_value=True)
+        self.mock(claude, "_live", return_value=({"five_hour": {"utilization": 42}}, None, None))
+        path = self.root / "snapshot.json"
+        for bad_value in ("\ud800", float("inf"), float("nan")):
+            with self.subTest(bad_value=bad_value):
+                stamp = iso_now()
+                refreshed = {"computed_at": stamp, "daily": [{"tokens": 160}]}
+                broken = {"computed_at": stamp, "daily": [{"tokens": bad_value}]}
+                path.write_text(json.dumps({"providers": [
+                    {"id": name, "history": broken} for name in names[:2]
+                ]}), encoding="utf-8")
+                with (patch("quotacore.local_history.claude_history", return_value=refreshed) as claude_history,
+                      patch("quotacore.local_history.gemini_history", return_value=refreshed) as gemini_history):
+                    write_snapshot()
+                claude_history.assert_called_once_with()
+                gemini_history.assert_called_once_with()
+                saved = {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))["providers"]}
+                self.assertEqual(saved["claude"]["history"], refreshed)
+                self.assertEqual(saved["gemini"]["history"], refreshed)
+                self.assertEqual(saved["claude"]["windows"][0]["used_percent"], 42)
+                self.assertEqual(saved["gemini"]["windows"][0]["used_percent"], 25)
+                self.assertEqual(saved["jetbrains"]["meters"][0]["remaining"], 3)
+
+    def test_invalid_codex_plan_does_not_pollute_the_shared_snapshot(self):
+        settings = {name: {"enabled": True} for name in ("codex", "jetbrains")}
+        (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
+        exchange = self.mock(codex, "_exchange")
+        path = self.root / "snapshot.json"
+        for field, plan in (("planType", "sample"), ("plan_type", "sample"),
+                            ("planType", {"unexpected": float("inf")}), ("plan_type", True)):
+            with self.subTest(field=field, plan=plan):
+                exchange.return_value = ({"rateLimits": {
+                    field: plan, "primary": {"usedPercent": 5},
+                }}, None)
+                write_snapshot()
+                raw = path.read_text(encoding="utf-8")
+                self.assertNotIn("Infinity", raw)
+                saved = {row["id"]: row for row in json.loads(raw)["providers"]}
+                self.assertEqual(saved["codex"]["plan"], plan if isinstance(plan, str) else None)
+                self.assertEqual([(w["id"], w["used_percent"]) for w in saved["codex"]["windows"]],
+                                 [("primary", 5)])
+                self.assertEqual(saved["jetbrains"]["meters"][0]["remaining"], 3)
+
+    def test_corrupt_codex_account_history_fields_preserve_saved_totals(self):
+        settings = {name: {"enabled": True} for name in ("codex", "jetbrains")}
+        (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
+        self.mock(codex, "_exchange", side_effect=OSError)
+        path = self.root / "snapshot.json"
+        day = datetime.now().astimezone().date().isoformat()
+        row = {"date": day, "tokens": 9}
+        for corrupt_history in (
+            {"source": "\ud800", "unit": float("inf")},
+            {"daily": [dict(row, unexpected="\ud800"), dict(row, tokens=20, source="local")]},
+            {"summary": {"\ud800": 2, "peak_daily_tokens": 9}},
+        ):
+            with self.subTest(corrupt_history=corrupt_history):
+                previous = {"id": "codex", "windows": [{"id": "primary", "used_percent": 5}],
+                            "history": {"scope": "account", "source": "app-server", "unit": "tokens",
+                                        "daily": [row], "summary": {"peak_daily_tokens": 9}, **corrupt_history}}
+                path.write_text(json.dumps({"providers": [previous]}), encoding="utf-8")
+                write_snapshot()
+                saved = {record["id"]: record for record in json.loads(path.read_text(encoding="utf-8"))["providers"]}
+                history = saved["codex"]["history"]
+                self.assertEqual(history["scope"], "account")
+                self.assertEqual(history["daily"], [row])
+                self.assertEqual(history["summary"], {"peak_daily_tokens": 9})
+                self.assertEqual(saved["codex"]["windows"][0]["used_percent"], 5)
+                self.assertEqual(saved["jetbrains"]["meters"][0]["remaining"], 3)
+
+    def test_codex_missing_usage_reply_preserves_account_history_during_quota_refresh(self):
+        settings = {name: {"enabled": True} for name in ("codex", "jetbrains")}
+        (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
+        day = datetime.now().astimezone().date().isoformat()
+        exchange = self.mock(codex, "_exchange")
+        path = self.root / "snapshot.json"
+
+        for quota, tokens, expected in ((5, 9, 9), (10, None, 9), (15, 12, 12)):
+            with self.subTest(quota=quota, tokens=tokens):
+                usage = None if tokens is None else {
+                    "dailyUsageBuckets": [{"startDate": day, "tokens": tokens}],
+                    "summary": {"peakDailyTokens": tokens},
+                }
+                exchange.return_value = ({"rateLimits": {"primary": {"usedPercent": quota}}}, usage)
+                write_snapshot()
+                saved = {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))["providers"]}
+                self.assertEqual(saved["codex"]["state"], "OK")
+                self.assertEqual(saved["codex"]["windows"][0]["used_percent"], quota)
+                history = saved["codex"].get("history", {})
+                self.assertEqual(history.get("daily"), [{"date": day, "tokens": expected}])
+                self.assertEqual(history["summary"]["peak_daily_tokens"], expected)
+                self.assertEqual(saved["jetbrains"]["meters"][0]["remaining"], 3)
+
     def test_key_file_missing_malformed_or_empty(self):
         for contents in (None, "{", ""):
             if contents is not None:

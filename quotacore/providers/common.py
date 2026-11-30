@@ -99,7 +99,8 @@ def history_is_fresh(history: Any) -> bool:
         now = datetime.now(timezone.utc)
         age = (now - computed.astimezone(timezone.utc)).total_seconds()
         # Hourly usage belongs to a single local day.
-        return 0 <= age < 1800 and computed.astimezone().date() == now.astimezone().date()
+        return (0 <= age < 1800 and computed.astimezone().date() == now.astimezone().date()
+                and can_write_snapshot_value(history))
     except (ValueError, OverflowError, OSError):
         return False
 
@@ -143,7 +144,13 @@ def safe_error(message: str | None) -> str | None:
     return " ".join(str(message).replace("\n", " ").split())[:180]
 
 
-def _can_write_snapshot_value(value: Any) -> bool:
+def usd_amount(value: Any, currency: Any) -> float | None:
+    if not isinstance(currency, str) or currency.upper() != "USD":
+        return None
+    return number(value)
+
+
+def can_write_snapshot_value(value: Any) -> bool:
     try:
         json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (ValueError, TypeError, RecursionError):
@@ -155,20 +162,20 @@ def estimate_expired_windows(record: dict[str, Any], now: datetime | None = None
     """Keep writable stale data and mark expired quota windows as estimated zero."""
     now = now or datetime.now(timezone.utc)
     result = {key: value for key, value in record.items()
-              if key not in ("meters", "windows") and _can_write_snapshot_value({key: value})}
+              if key not in ("meters", "windows") and can_write_snapshot_value({key: value})}
     if "meters" in record:
         meters = record["meters"]
         if not isinstance(meters, (list, tuple)):
             meters = []
         result["meters"] = [meter for meter in meters
-                            if isinstance(meter, dict) and _can_write_snapshot_value(meter)]
+                            if isinstance(meter, dict) and can_write_snapshot_value(meter)]
     windows = []
     result["windows"] = windows
     previous = record.get("windows")
     if not isinstance(previous, (list, tuple)):
         return result
     for window in previous:
-        if not isinstance(window, dict) or not _can_write_snapshot_value(window):
+        if not isinstance(window, dict) or not can_write_snapshot_value(window):
             continue
         item = dict(window)
         reset = timestamp(item.get("resets_at"))

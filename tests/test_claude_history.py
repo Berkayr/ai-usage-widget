@@ -132,6 +132,17 @@ class ClaudeHistoryTests(unittest.TestCase):
         result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
         self.assertEqual(result["totals"]["tokens"], 320)
 
+    def test_malformed_usage_does_not_replace_valid_streaming_row(self):
+        now = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        for field, value in (("input_tokens", True), ("cache_read_input_tokens", -1),
+                             ("output_tokens", 400.5), ("cache_creation_input_tokens", 1.5),
+                             ("cache_creation", {"ephemeral_1h_input_tokens": -1})):
+            with self.subTest(field=field, value=value):
+                usage = {"output_tokens": 400, field: value}
+                self.add("a.jsonl", [self.row(), self.row(usage=usage), self.row("m2", "r2")])
+                result = claude_history(now, self.root)
+                self.assertEqual(result["totals"]["tokens"], 320)
+
     def test_unpaired_surrogate_does_not_break_utf8_history(self):
         self.add("a.jsonl", [self.row(), self.row(model="invalid\ud800", usage={"output_tokens": 200}),
                              self.row("m2", "r2", model="model-\U0001f680")])
@@ -147,13 +158,13 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.add("regular.jsonl", [self.row()])
         pipe = self.root / "pipe.jsonl"
         os.mkfifo(pipe)
-        original_open = Path.open
+        original_open = os.open
 
         def guarded_open(path, *args, **kwargs):
-            self.assertNotEqual(path, pipe, "opening a pipe without a writer blocks history collection")
+            self.assertNotEqual(Path(path), pipe, "usage history must skip a discovered named pipe")
             return original_open(path, *args, **kwargs)
 
-        with mock.patch.object(Path, "open", guarded_open):
+        with mock.patch.object(os, "open", guarded_open):
             result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
 
         self.assertEqual(result["totals"]["tokens"], 160)

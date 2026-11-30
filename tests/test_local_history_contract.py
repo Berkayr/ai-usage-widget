@@ -6,8 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
+from quotacore.codex_history import codex_local_history
+from quotacore.local_history import claude_history
 from quotacore.paths import normalize_config
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -109,6 +113,49 @@ class LocalHistoryContractTests(unittest.TestCase):
         self.assertIn("No Antigravity CLI usage found", proc.stdout)
         self.assertNotIn("$", proc.stdout)
         self.assertEqual(json.loads(self._run_cli("history", "--provider", "gemini", "--json").stdout), None)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "FIFO requires POSIX")
+    def test_fifo_replacing_a_log_does_not_block_other_usage_logs(self):
+        root = Path(self.temp.name)
+        now = datetime.now(timezone.utc)
+        stamp = now.isoformat()
+        cases = {
+            "claude": {"type": "assistant", "timestamp": stamp, "requestId": "request",
+                       "message": {"id": "message", "model": "claude-opus-5", "usage": {"input_tokens": 20}}},
+            "codex": {"type": "event_msg", "timestamp": stamp, "payload": {
+                "type": "token_count", "info": {"total_token_usage": {"total_tokens": 20}}}},
+        }
+        for provider, row in cases.items():
+            with self.subTest(provider=provider):
+                logs = root / provider / "sessions"
+                logs.mkdir(parents=True)
+                good, replaced = (logs / f"rollout-{name}.jsonl" for name in ("good", "replaced"))
+                for log in (good, replaced):
+                    log.write_text(json.dumps(row), encoding="utf-8")
+                original_path_open, original_os_open = Path.open, os.open
+
+                def replace_log():
+                    replaced.unlink()
+                    os.mkfifo(replaced)
+
+                def path_open(path, *args, **kwargs):
+                    if path == replaced:
+                        replace_log()
+                        self.fail("Blocking open would wait for a FIFO writer")
+                    return original_path_open(path, *args, **kwargs)
+
+                def os_open(path, flags, *args, **kwargs):
+                    if Path(path) == replaced:
+                        replace_log()
+                        self.assertTrue(flags & os.O_NONBLOCK)
+                    return original_os_open(path, flags, *args, **kwargs)
+
+                with patch.object(Path, "home", return_value=root), \
+                        patch.dict(os.environ, {"CODEX_HOME": str(logs.parent)}), \
+                        patch.object(Path, "open", path_open), patch.object(os, "open", os_open):
+                    history = claude_history(now, logs) if provider == "claude" else codex_local_history(now)
+                self.assertTrue(replaced.is_fifo())
+                self.assertEqual([day["tokens"] for day in history["daily"]], [20])
 
     def test_disk_false_reads_back_as_false_without_changing_normalize_config(self):
         disk_data = {

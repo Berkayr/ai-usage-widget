@@ -6,6 +6,18 @@ Notable changes are recorded here.
 
 ### Fixed
 
+* Codex keeps the last account usage history when quotas refresh but the optional usage request fails.
+* Claude local usage history ignores rows with invalid token counts so they cannot replace valid usage from the same request.
+* Quota pace ignores future capture times when deciding whether an old reading is recent enough to use.
+* Codex ignores malformed subscription plan fields so they cannot make the shared quota snapshot unreadable.
+* Codex retains valid cached account totals when unrelated fields in the previous history are corrupt.
+* Z.ai skips quota percentages derived from negative counters and preserves measured percentages.
+* OpenAI and Anthropic monthly spend reports reject invalid or non-USD currencies instead of publishing mixed-currency totals as USD.
+* Pace reports keep valid provider profiles when another provider's state has an invalid type.
+* Claude and Codex usage history skips log files replaced by named pipes during collection.
+* Claude and Gemini rebuild recent local usage caches that cannot be saved in the shared quota snapshot.
+* Codex rebuilds invalid recent session history without interrupting quota snapshot writes.
+* Future-dated Gemini usage no longer hides later entries that inherit the last valid timestamp.
 * Quota pace starts a new window at the exact reset time.
 * Panel output preserves usable quota readings when old snapshots contain invalid Unicode.
 * Daily quotes retain the last successful card when Wikiquote sends a malformed or incomplete HTTP response.

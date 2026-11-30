@@ -33,10 +33,11 @@ def window_length(window: dict[str, Any]) -> int | None:
 
 
 def _age_minutes(provider: dict[str, Any], now: datetime) -> float | None:
-    stamp = _date(provider.get("captured_at")) or _date(provider.get("last_success_at"))
-    if stamp is None:
-        return None
-    return max(0.0, (now - stamp).total_seconds() / 60)
+    for field in ("captured_at", "last_success_at"):
+        stamp = _date(provider.get(field))
+        if stamp is not None and stamp <= now:
+            return (now - stamp).total_seconds() / 60
+    return None
 
 
 def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
@@ -60,8 +61,11 @@ def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
             continue
         pid = str(provider.get("id", "unknown"))
         age = _age_minutes(provider, now)
-        stale = bool(provider.get("stale") or provider.get("error") or provider.get("state") != "OK")
-        hard_unknown = provider.get("state") in {"AUTH_REQUIRED", "NO_SUBSCRIPTION", "DISABLED", "NOT_INSTALLED"}
+        state = provider.get("state")
+        stale = bool(provider.get("stale") or provider.get("error") or state != "OK")
+        hard_unknown = not isinstance(state, str) or state in {
+            "AUTH_REQUIRED", "NO_SUBSCRIPTION", "DISABLED", "NOT_INSTALLED",
+        }
         stale_usable = stale and not hard_unknown and age is not None and age <= max_age_minutes
         windows = []
         for source in sources:

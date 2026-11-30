@@ -72,6 +72,23 @@ class AnthropicAdminProviderTests(unittest.TestCase):
                 self.assertEqual(result["state"], "SCHEMA_CHANGED")
                 self.assertEqual(result["meters"], [])
 
+    def test_non_usd_currency_on_later_page_rejects_month_total(self):
+        first = self.costs("125", has_more=True, next_page="next")
+        for currency in ("EUR", None, ["USD"], "USD"):
+            with self.subTest(currency=currency):
+                last = self.costs("75", has_more=False)
+                last["data"][0]["results"][0]["currency"] = currency
+                with patch.object(anthropic_admin, "get_json", side_effect=[
+                    (first, None, None, None), (last, None, None, None),
+                ]):
+                    result = anthropic_admin.read()
+                if currency == "USD":
+                    self.assertEqual(result["state"], "OK")
+                    self.assertEqual((result["meters"][0]["used"], result["meters"][0]["unit"]), (2, "USD"))
+                else:
+                    self.assertEqual(result["state"], "SCHEMA_CHANGED")
+                    self.assertEqual(result["meters"], [])
+
     def test_repeated_cursor_does_not_count_a_replayed_page(self):
         first = self.costs("125", has_more=True, next_page="next")
         second = self.costs("100", has_more=True, next_page="next")

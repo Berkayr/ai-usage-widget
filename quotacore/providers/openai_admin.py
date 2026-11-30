@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, detect_api_key, get_json, number
+from .common import api_key, detect_api_key, get_json, number, usd_amount
 
 META = {
     "id": "openai_admin",
@@ -97,7 +97,8 @@ def read(prev=None):
                 if not isinstance(results, list):
                     raise ValueError
                 for row in results:
-                    amount = number(row.get("amount", {}).get("value"))
+                    raw_amount = row.get("amount", {})
+                    amount = usd_amount(raw_amount.get("value"), raw_amount.get("currency", "USD"))
                     if amount is None:
                         raise ValueError
                     amounts.append(amount)

@@ -18,7 +18,7 @@ from ..local_history import HISTORY_DAYS
 from ..numbers import is_uint64
 from ..paths import load_config
 from ..schema import iso_now, provider_record
-from .common import kind_for, make_window, number, quota_minutes, safe_error, slugify
+from .common import can_write_snapshot_value, kind_for, make_window, number, quota_minutes, safe_error, slugify
 
 MAIN_POOL = {"id": "main", "label": "Codex"}
 META = {"id": "codex", "label": "OpenAI Codex", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://developers.openai.com/codex/"}
@@ -247,7 +247,8 @@ def _local_history(now, previous_history):
         fresh = (computed.date() == now.date() and timedelta() <= now - computed < max_age
                  and isinstance(local["daily"], list) and all(map(_has_usage_bucket, local["daily"]))
                  and (hourly is None or isinstance(hourly, list) and len(hourly) == 24
-                      and all(map(is_uint64, hourly))))
+                      and all(map(is_uint64, hourly)))
+                 and can_write_snapshot_value(local))
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         fresh = False
     return local if fresh else codex_local_history(now)
@@ -266,16 +267,22 @@ def _with_history(record, account, previous_history):
         history = {"scope": "local", "source": "codex-session-logs", "unit": "tokens"}
     else:
         # A cached account history can also contain an earlier local summary.
-        history = {key: account[key] for key in ("scope", "source", "unit") if key in account}
+        history = {key: account[key] for key in ("scope", "source", "unit")
+                   if isinstance(account.get(key), str) and can_write_snapshot_value(account[key])}
         summary = account.get("summary")
         if isinstance(summary, dict):
-            history["summary"] = {key: value if is_uint64(value) else None for key, value in summary.items()}
+            history["summary"] = {key: value if is_uint64(value) else None
+                                  for key, value in summary.items() if can_write_snapshot_value(key)}
     # A local bucket fills a gap in the account series. Never add it to an account bucket.
     cutoff = (now.date() - timedelta(days=HISTORY_DAYS - 1)).isoformat()
     daily = {row["date"]: row for row in local["daily"]} if local is not None else {}
     account_daily = (account or {}).get("daily")
-    account_days = {row["date"]: row for row in account_daily
-                    if _has_usage_bucket(row) and row.get("source") != "local"} if isinstance(account_daily, list) else {}
+    account_days = {}
+    if isinstance(account_daily, list):
+        for row in account_daily:
+            if _has_usage_bucket(row) and row.get("source") != "local":
+                account_days[row["date"]] = {key: value for key, value in row.items()
+                                             if can_write_snapshot_value({key: value})}
     daily.update(account_days)
     history["missing_days_unknown"] = True
     history["daily"] = [daily[day] for day in sorted(daily) if cutoff <= day <= today]
@@ -306,7 +313,7 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     limits = raw_limits if isinstance(raw_limits, dict) else {}
     windows = []
     for key, entry in limits.items():
-        if not isinstance(entry, dict):
+        if key in ("planType", "plan_type") or not isinstance(entry, dict):
             continue
         duration = _parse_duration(entry)
         label = _window_label(str(key), entry, duration)
@@ -352,7 +359,8 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                 window["hidden_by_default"] = True
                 windows.append(window)
 
-    return windows, limits.get("planType", limits.get("plan_type")) if isinstance(limits, dict) else None
+    plan = limits.get("planType", limits.get("plan_type"))
+    return windows, plan if isinstance(plan, str) and can_write_snapshot_value(plan) else None
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -371,7 +379,10 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             record = provider_record("codex", "OpenAI Codex", plan=plan, state="SCHEMA_CHANGED",
                                      source="app-server", error="No quota windows in app-server response")
-        account = history_from_usage(usage)
+        if usage is None and previous_history.get("scope") == "account":
+            account = previous_history
+        else:
+            account = history_from_usage(usage)
     except Exception as exc:
         error = "Codex app-server unavailable" if isinstance(exc, (OSError, subprocess.SubprocessError, queue.Empty)) else "Codex app-server returned invalid data"
         if prev and prev.get("windows"):

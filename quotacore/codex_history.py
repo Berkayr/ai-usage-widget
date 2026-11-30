@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from stat import S_ISREG
 
-from .local_history import _window
+from .local_history import _open_usage_log, _window
 from .numbers import is_uint64
 
 
@@ -49,7 +49,7 @@ def _rollout_events(path, now):
     previous_total = None
     last_only_stamps = set()
     try:
-        with path.open("rb") as handle:
+        with _open_usage_log(path) as handle:
             for line in handle:
                 if b'"token_count"' not in line:
                     continue

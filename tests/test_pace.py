@@ -58,6 +58,15 @@ class PaceTests(unittest.TestCase):
                 self.assertEqual(result["windows"][0]["used"], bounded)
                 self.assertEqual(result["windows"][0]["gap"], 45 - bounded)
 
+    def test_malformed_provider_state_does_not_hide_other_pace_profiles(self):
+        valid = fixture(20)["providers"][0]
+        for state in (["OK"], {"state": "OK"}):
+            with self.subTest(state=state):
+                invalid = dict(valid, id="claude", state=state, captured_at=NOW.isoformat())
+                report = calculate_pace({"providers": [invalid, valid]}, now=NOW)
+                self.assertEqual([(p["id"], p["profile"]) for p in report["providers"]],
+                                 [("claude", "UNKNOWN"), ("codex", "SPARE")])
+
     def test_nonfinite_usage_is_excluded_from_pacing(self):
         for used in (float("nan"), float("inf"), float("-inf")):
             with self.subTest(used=used):
@@ -130,6 +139,18 @@ class PaceTests(unittest.TestCase):
         auth = fixture(20, state="AUTH_REQUIRED")
         auth["providers"][0].update(captured_at=NOW.isoformat())
         self.assertEqual(self.pace(auth)["profile"], "UNKNOWN")
+
+    def test_future_capture_time_does_not_make_stale_quota_usable(self):
+        snapshot = fixture(20, state="STALE")
+        provider = snapshot["providers"][0]
+        provider.update(stale=True, captured_at=(NOW + timedelta(days=1)).isoformat())
+        for age, profile in ((None, "UNKNOWN"), (31, "UNKNOWN"), (4, "SPARE")):
+            with self.subTest(age=age):
+                provider["last_success_at"] = None if age is None else (NOW - timedelta(minutes=age)).isoformat()
+                report = self.pace(snapshot)
+                self.assertEqual(report["profile"], profile)
+                if profile == "SPARE":
+                    self.assertEqual(report["age_minutes"], age)
 
     def test_expired_window_rolls_usage_and_reset_forward(self):
         snap = fixture(26.8, minutes=300, elapsed=1, wid="session")

@@ -85,6 +85,23 @@ class OpenAIAdminProviderTests(unittest.TestCase):
                 self.assertEqual(result["state"], "SCHEMA_CHANGED")
                 self.assertEqual(result["meters"], [])
 
+    def test_non_usd_currency_on_later_page_rejects_month_total(self):
+        first = self.costs(4, has_more=True, next_page="next")
+        for currency in ("eur", None, ["usd"], "usd"):
+            with self.subTest(currency=currency):
+                last = self.costs(3, has_more=False)
+                last["data"][0]["results"][0]["amount"]["currency"] = currency
+                with patch.object(openai_admin, "get_json", side_effect=[
+                    (first, None, None, None), (last, None, None, None),
+                ]):
+                    result = openai_admin.read()
+                if currency == "usd":
+                    self.assertEqual(result["state"], "OK")
+                    self.assertEqual((result["meters"][0]["used"], result["meters"][0]["unit"]), (7, "USD"))
+                else:
+                    self.assertEqual(result["state"], "SCHEMA_CHANGED")
+                    self.assertEqual(result["meters"], [])
+
     def test_utc_month_start_and_encoded_cursor_are_preserved_across_pages(self):
         now = datetime(2031, 3, 1, 0, 10, tzinfo=timezone.utc)
         cursor = "next &=+/ż"

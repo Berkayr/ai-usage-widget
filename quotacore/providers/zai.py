@@ -88,7 +88,7 @@ def read(prev=None):
         pct = number(item.get("percentage"))
         if pct is None:
             total, used = number(item.get("usage")), number(item.get("currentValue"))
-            if total and used is not None:
+            if total is not None and total > 0 and used is not None and used >= 0:
                 pct = max(0.0, min(1.0, used / total)) * 100
         if pct is None:
             continue
