@@ -7,10 +7,12 @@ import queue
 import shutil
 import subprocess
 import threading
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from ..local_history import HISTORY_DAYS
+from ..paths import load_config
 from ..schema import iso_now, provider_record
 from .common import kind_for, make_window, number, safe_error, slugify
 
@@ -137,7 +139,7 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
         summary = {key: None for key in fields}
 
     buckets = payload.get("dailyUsageBuckets")
-    daily = []
+    daily = {}
     if isinstance(buckets, list):
         for bucket in buckets:
             if not isinstance(bucket, dict):
@@ -150,12 +152,55 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
                 continue
             if not isinstance(tokens, int) or isinstance(tokens, bool) or tokens < 0:
                 continue
-            daily.append({"date": day, "tokens": tokens})
-    daily = daily[-30:]
+            daily[day] = {"date": day, "tokens": tokens}
+    daily = [daily[day] for day in sorted(daily)[-HISTORY_DAYS:]]
     if not daily and all(value is None for value in summary.values()):
         return None
     return {"scope": "account", "source": "app-server", "unit": "tokens",
             "summary": summary, "daily": daily}
+
+
+def _local_history(now, prev):
+    from ..codex_history import codex_local_history
+
+    local = ((prev or {}).get("history") or {}).get("local")
+    try:
+        computed = datetime.fromisoformat(local["computed_at"]).astimezone()
+        # Poll sooner until the first token event for today has been observed.
+        max_age = timedelta(minutes=30 if local["today_hourly"] is not None else 5)
+        fresh = isinstance(local["daily"], list) and computed.date() == now.date() and timedelta() <= now - computed < max_age
+    except (KeyError, TypeError, ValueError):
+        fresh = False
+    return local if fresh else codex_local_history(now)
+
+
+def _with_history(record, account, prev):
+    now = datetime.now().astimezone()
+    today = now.date().isoformat()
+    allowed = load_config()["providers"]["codex"].get("local_history") is True
+    local = _local_history(now, prev) if allowed else None
+    if account is None and local is None:
+        record.pop("history", None)
+        return record
+
+    if account is None:
+        history = {"scope": "local", "source": "codex-session-logs", "unit": "tokens"}
+    else:
+        # A cached account history can also contain an earlier local summary.
+        history = {key: account[key] for key in ("scope", "source", "unit", "summary") if key in account}
+    # A local bucket fills a gap in the account series. Never add it to an account bucket.
+    cutoff = (now.date() - timedelta(days=HISTORY_DAYS - 1)).isoformat()
+    daily = {row["date"]: row for row in local["daily"]} if local is not None else {}
+    account_days = {row["date"]: row for row in (account or {}).get("daily", []) if row.get("source") != "local"}
+    daily.update(account_days)
+    history["missing_days_unknown"] = True
+    history["daily"] = [daily[day] for day in sorted(daily) if cutoff <= day <= today]
+    if local is not None:
+        history["local"] = local
+        history["computed_at"] = local["computed_at"]
+        history["today_hourly"] = local["today_hourly"] if today not in account_days else None
+    record["history"] = history
+    return record
 
 
 def _parse_duration(entry: dict[str, Any]) -> int | None:
@@ -235,22 +280,26 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     if not detect():
         return provider_record("codex", "OpenAI Codex", state="NOT_INSTALLED", error="Codex CLI not detected")
+    account = None
     try:
         payload, usage = _exchange()
         windows, plan = windows_from_response(payload)
-        if not windows:
-            return provider_record("codex", "OpenAI Codex", plan=plan, state="SCHEMA_CHANGED",
-                                   source="app-server", error="No quota windows in app-server response")
-        record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
-                                 captured_at=iso_now(), last_success_at=iso_now(), windows=windows)
-        history = history_from_usage(usage)
-        if history is not None:
-            record["history"] = history
-        return record
+        if windows:
+            record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
+                                     captured_at=iso_now(), last_success_at=iso_now(), windows=windows)
+        else:
+            record = provider_record("codex", "OpenAI Codex", plan=plan, state="SCHEMA_CHANGED",
+                                     source="app-server", error="No quota windows in app-server response")
+        account = history_from_usage(usage)
     except Exception as exc:
         error = "Codex app-server unavailable" if isinstance(exc, (OSError, subprocess.SubprocessError, queue.Empty)) else "Codex app-server returned invalid data"
         if prev and prev.get("windows"):
-            result = dict(prev)
-            result.update(state="STALE", stale=True, error=error)
-            return result
-        return provider_record("codex", "OpenAI Codex", state="SOURCE_UNAVAILABLE", source="app-server", error=safe_error(error))
+            record = dict(prev)
+            record.update(state="STALE", stale=True, error=error)
+            previous_history = prev.get("history")
+            if (previous_history or {}).get("scope") == "account":
+                account = previous_history
+        else:
+            record = provider_record("codex", "OpenAI Codex", state="SOURCE_UNAVAILABLE",
+                                     source="app-server", error=safe_error(error))
+    return _with_history(record, account, prev)

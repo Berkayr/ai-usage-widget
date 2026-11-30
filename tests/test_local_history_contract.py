@@ -11,7 +11,7 @@ from pathlib import Path
 from quotacore.paths import normalize_config
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HISTORY_PROVIDERS = ("claude", "gemini")
+HISTORY_PROVIDERS = ("claude", "codex", "gemini")
 
 
 class LocalHistoryContractTests(unittest.TestCase):
@@ -80,7 +80,8 @@ class LocalHistoryContractTests(unittest.TestCase):
         self._assert_only_history_providers_have_local_history(after_on["providers"])
 
         self.assertEqual(self._run_cli("local-history", "on", "--provider", "claude").returncode, 0)
-        # Selecting or deselecting providers must not drop either permission.
+        self.assertEqual(self._run_cli("local-history", "on", "--provider", "codex").returncode, 0)
+        # Selecting or deselecting providers must retain all three permissions.
         for selection in (["claude", "gemini"], ["codex"], []):
             proc = self._run_cli("configure", *selection)
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -93,13 +94,14 @@ class LocalHistoryContractTests(unittest.TestCase):
         final = self._provider_config()
         self.assertIs(final["providers"]["gemini"].get("local_history"), False)
         self.assertIs(final["providers"]["claude"].get("local_history"), True)
+        self.assertIs(final["providers"]["codex"].get("local_history"), True)
 
-    def test_only_claude_and_gemini_accept_a_history_permission(self):
-        for command in (("local-history", "on", "--provider", "codex"), ("history", "--provider", "codex")):
+    def test_other_providers_do_not_accept_a_history_permission(self):
+        for command in (("local-history", "on", "--provider", "copilot"), ("history", "--provider", "codex")):
             proc = self._run_cli(*command)
             self.assertEqual(proc.returncode, 2, proc.stderr)
-        normalized = normalize_config({"providers": {"codex": {"enabled": True, "local_history": True}}})
-        self.assertNotIn("local_history", normalized["providers"]["codex"])
+        normalized = normalize_config({"providers": {"copilot": {"enabled": True, "local_history": True}}})
+        self.assertNotIn("local_history", normalized["providers"]["copilot"])
 
     def test_history_command_without_logs_prints_no_money(self):
         proc = self._run_cli("history", "--provider", "gemini")

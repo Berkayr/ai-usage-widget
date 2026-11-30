@@ -126,7 +126,7 @@ There is no separate token-history database: aggregates travel in the local
 `snapshot.json` and are private metadata. This differs from the separate pacing
 log and its purge command described above.
 
-Claude history covers locally available logs within the parser's 30-day window,
+Claude history covers locally available logs within the parser's 180-day window,
 not all account activity. Synced logs can include other computers; machine types
 are inferred from paths, so two machines of the same type cannot be separated.
 Disabling permission stops future reads; refreshing replaces the previous
@@ -139,12 +139,22 @@ model names and times. The format is unofficial and may break; unreadable
 records are skipped, and no history is shown if nothing can be read. No prices
 are estimated.
 
-Codex daily totals come from its account usage source and cover all devices;
-model, computer and heatmap breakdowns are unavailable. API price equivalents are estimates, not subscription charges.
+**Read Codex session logs** defaults off. Saving it in History settings
+(or running `quotacore local-history on --provider codex`) lets the collector
+open rollout JSONL files in `sessions` and `archived_sessions` under
+`$CODEX_HOME` and `~/.codex`. The files can contain prompts and responses.
+The collector selects token-count events and retains only aggregate daily and
+hourly counts in the private snapshot. It leaves source files untouched and
+keeps conversation text out of the snapshot and network requests. Account daily
+totals are available through the Codex CLI independently of this permission.
+Local totals fill gaps in the account series and are labeled in the widget.
+Turning permission off stops collector rollout reads and the next snapshot
+refresh clears the previous local aggregates.
 
 Implementation: [local parser](../quotacore/local_history.py),
 [Claude adapter](../quotacore/providers/claude.py),
 [Gemini adapter](../quotacore/providers/gemini.py),
+[Codex parser](../quotacore/codex_history.py),
 [Codex adapter](../quotacore/providers/codex.py).
 
 ## Processes and hooks

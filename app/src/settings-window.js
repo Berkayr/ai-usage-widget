@@ -571,9 +571,10 @@ for (const id of ['layout', 'position', 'quote-content', 'desktop']) {
 }
 const historyControls = sectionBlock(sections.history, 'Usage history', []);
 historyControls.insertAdjacentHTML('beforeend', `
-<p class="setting-note" id="history-explanation">Usage history shows daily token usage from Claude Code local logs and Codex account data. History data stays on this computer. Enable Read Claude Code logs to let AI Usage read this computer's Claude Code session logs and count tokens. Read Antigravity CLI logs does the same for Antigravity CLI conversation logs; that log format is unofficial and may break.</p>
+<p class="setting-note" id="history-explanation">Usage history shows daily token usage. Each permission allows AI Usage to open that tool's local logs, which can contain conversation text, and count tokens. History data stays on this computer. Codex account totals are available separately. Allowing Codex session log access fills days with no account total. The Antigravity CLI log format is unofficial and may break.</p>
 <label class="toggle-setting">Show usage history<input id="history-enabled" type="checkbox"></label>
 <label class="toggle-setting">Read Claude Code logs<input id="local-history" type="checkbox"></label>
+<label class="toggle-setting">Read Codex session logs<input id="local-history-codex" type="checkbox"></label>
 <label class="toggle-setting">Read Antigravity CLI logs<input id="local-history-gemini" type="checkbox"></label>
 <label>Show history<select id="history-mode"><option value="under">Under each card</option><option value="card">Click a card</option><option value="panel">Side panel</option></select></label>
 <label>Panel layout<select id="history-panel-layout"><option value="stacked">Stacked</option><option value="single">One at a time</option></select></label>
@@ -586,8 +587,8 @@ historyExtras.insertAdjacentHTML('beforeend', `
 <label class="toggle-setting">Split by computer<input id="history-machines" type="checkbox" aria-describedby="history-machines-note"></label>
 <p id="history-machines-note" class="setting-note">Shown only when 2+ computers are found</p>`);
 // Log-reading permissions are saved through their own native command, one per provider.
-const historyProviders = {claude : 'local-history', gemini : 'local-history-gemini'};
-let localHistory = {claude : false, gemini : false}, savedLocalHistory = {...localHistory};
+const historyProviders = {claude : 'local-history', codex : 'local-history-codex', gemini : 'local-history-gemini'};
+let localHistory = {claude : false, codex : false, gemini : false}, savedLocalHistory = {...localHistory};
 const localHistoryUnknown = new Set();
 const historyChanges = () => Object.keys(historyProviders).filter(id => localHistory[id] !== savedLocalHistory[id]).length;
 for (const [id, element] of Object.entries(historyProviders))
@@ -605,7 +606,7 @@ function renderHistoryPreview() {
   const preview=$('#history-preview');
   preview.dataset.mode=mode;
   preview.dataset.layout=draft.historyPanelLayout || 'stacked';
-  preview.innerHTML=`<figcaption>Example preview · fictional data${draft.historyEnabled ? '' : ' · history hidden'}</figcaption><div class="history-preview-scene">${mode === 'panel' ? `<div class="history-preview-widget"><b>AI Usage　‹ ⚙</b><p>Claude Code</p><p>OpenAI Codex</p></div><div class="history-preview-panel"><small>Today / 7 / 30 days</small>${stacked ? ['All tools','Claude Code','OpenAI Codex'].map(card).join('') : '<small>All tools ▾</small>'+card('All tools')}</div>` : mode === 'under' ? ['Claude Code','OpenAI Codex'].map(card).join('') : `<div class="history-preview-widget"><b>Click a card to expand</b>${card('Claude Code ▴')}<p>OpenAI Codex ▾</p></div>`}</div>`;
+  preview.innerHTML=`<figcaption>Example preview · fictional data${draft.historyEnabled ? '' : ' · history hidden'}</figcaption><div class="history-preview-scene">${mode === 'panel' ? `<div class="history-preview-widget"><b>AI Usage　‹ ⚙</b><p>Claude Code</p><p>OpenAI Codex</p></div><div class="history-preview-panel"><small>Today / 7 / 30 days / 3 / 6 months</small>${stacked ? ['All tools','Claude Code','OpenAI Codex'].map(card).join('') : '<small>All tools ▾</small>'+card('All tools')}</div>` : mode === 'under' ? ['Claude Code','OpenAI Codex'].map(card).join('') : `<div class="history-preview-widget"><b>Click a card to expand</b>${card('Claude Code ▴')}<p>OpenAI Codex ▾</p></div>`}</div>`;
 }
 
 function renderLimitPools() {

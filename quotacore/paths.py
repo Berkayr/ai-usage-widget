@@ -12,7 +12,7 @@ from typing import Any
 IDS = ("claude", "codex", "gemini", "copilot", "openrouter", "deepseek", "jetbrains", "zai", "moonshot", "siliconflow", "openai_admin", "anthropic_admin")
 DEFAULT_ORDER = list(IDS)
 # Providers with an opt-in local log history permission.
-HISTORY_PROVIDERS = ("claude", "gemini")
+HISTORY_PROVIDERS = ("claude", "codex", "gemini")
 
 
 def home_dir() -> Path:

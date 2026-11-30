@@ -198,7 +198,7 @@ async fn configure_providers(app: tauri::AppHandle, providers: Vec<String>) -> R
 #[tauri::command]
 async fn set_local_history(app: tauri::AppHandle, enabled: bool, provider: Option<String>) -> Result<(), String> {
     let provider = provider.unwrap_or_else(|| "claude".into());
-    if !["claude", "gemini"].contains(&provider.as_str()) { return Err("Unknown history provider".into()); }
+    if !["claude", "codex", "gemini"].contains(&provider.as_str()) { return Err("Unknown history provider".into()); }
     let mode = if enabled { "on" } else { "off" };
     collect_provider_config("local-history", vec![mode.into(), "--provider".into(), provider]).await?;
     let _=app.emit("provider-config-changed", ());

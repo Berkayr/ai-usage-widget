@@ -170,14 +170,14 @@ class GeminiHistoryTests(unittest.TestCase):
         self.assertIsNone(self.history())
         self.add("bad.db", [b"\xff\xff", b"\x80"], {})
         self.assertIsNone(self.history())
-        self.add("old.db", [gen_blob([1], **GOOD)], {1: step_blob(at(24 * 40))})
+        self.add("old.db", [gen_blob([1], **GOOD)], {1: step_blob(at(24 * 180))})
         self.assertIsNone(self.history())
 
-    def test_thirty_day_window_and_file_cutoff(self):
+    def test_180_day_window_and_file_cutoff(self):
         gens = [gen_blob([1], **GOOD), gen_blob([2], **GOOD), gen_blob([3], **GOOD)]
-        steps = {1: step_blob(at(1)), 2: step_blob(at(24 * 40)), 3: step_blob(at(-2))}
+        steps = {1: step_blob(at(1)), 2: step_blob(at(24 * 180)), 3: step_blob(at(-2))}
         self.add("fresh.db", gens, steps)
-        self.add("stale.db", gens, steps, mtime=NOW - timedelta(days=40))
+        self.add("stale.db", gens, steps, mtime=NOW - timedelta(days=180))
         # Only the in-window, non-future generation of fresh.db counts; stale.db is never opened.
         self.assertEqual(self.history()["totals"]["tokens"], 160)
         self.assertEqual(self.messages()[1]["files"], 1)

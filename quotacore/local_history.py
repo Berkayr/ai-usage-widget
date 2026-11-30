@@ -10,6 +10,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+HISTORY_DAYS = 180
+
 PRICES = {
     "claude-fable-5-1": (10, 50, .25), "claude-fable-5": (10, 50, 1),
     "claude-opus-5-5": (4, 20, .2), "claude-opus-5": (5, 25, .5),
@@ -41,11 +43,9 @@ def _this_machine() -> str:
 
 
 def _window(now: datetime | None) -> tuple[datetime, datetime]:
-    """Return (now, start of the oldest of the last 30 local calendar days)."""
-    local_tz = datetime.now().astimezone().tzinfo
-    now = now or datetime.now()
-    now = now.replace(tzinfo=local_tz) if now.tzinfo is None else now.astimezone()
-    cutoff_date = now.date() - timedelta(days=29)
+    """Return (now, start of the oldest of the supported local calendar window)."""
+    now = (now or datetime.now()).astimezone()
+    cutoff_date = now.date() - timedelta(days=HISTORY_DAYS - 1)
     cutoff = datetime.combine(cutoff_date, datetime.min.time()).astimezone()
     return now, cutoff
 
@@ -86,7 +86,7 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
         heatmap[stamp.weekday()][stamp.hour] += tokens
 
     return {
-        "scope": "local", "source": source, "unit": "tokens",
+        "scope": "local", "source": source, "unit": "tokens", "missing_days_unknown": True,
         "this_machine": _this_machine(),
         "machines": [{"id": name, "tokens": value[0], "cost": round(value[1], 2) if value[2] else None}
                      for name, value in sorted(machines.items(), key=lambda item: (-item[1][0], item[0]))],

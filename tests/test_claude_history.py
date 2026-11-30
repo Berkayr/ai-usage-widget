@@ -48,21 +48,21 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.assertEqual(result["totals"]["unpriced_tokens"], 7)
         self.assertIsNone(next(m["cost"] for m in result["models"] if m["model"] == "unknown-model"))
 
-    def test_window_is_30_local_calendar_days_including_today(self):
+    def test_window_is_180_local_calendar_days_including_today(self):
         old_tz = os.environ.get("TZ")
         os.environ["TZ"] = "Europe/Warsaw"
         time.tzset()
         self.addCleanup(self._restore_tz, old_tz)
         rows = [
-            self.row("inside", "inside", stamp="2026-10-11T00:01:00+02:00"),
-            self.row("outside", "outside", stamp="2026-10-10T23:59:00+02:00"),
+            self.row("inside", "inside", stamp="2026-05-14T00:01:00+02:00"),
+            self.row("outside", "outside", stamp="2026-05-13T23:59:00+02:00"),
         ]
         path = self.add("a.jsonl", rows)
         mtime = datetime(2026, 11, 9, 12, tzinfo=timezone.utc).timestamp()
         os.utime(path, (mtime, mtime))
         result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
-        self.assertEqual([item["date"] for item in result["daily"]], ["2026-10-11"])
-        self.assertLessEqual(len(result["daily"]), 30)
+        self.assertEqual([item["date"] for item in result["daily"]], ["2026-05-14"])
+        self.assertLessEqual(len(result["daily"]), 180)
 
     def test_bad_lines_old_messages_local_heatmap_and_privacy(self):
         old_tz = os.environ.get("TZ")
@@ -73,7 +73,7 @@ class ClaudeHistoryTests(unittest.TestCase):
         path = self.root / "a.jsonl"
         with path.open("a", encoding="utf-8") as handle:
             handle.write("{bad json\n")
-            handle.write(json.dumps(self.row("old", "old", stamp="2026-10-09T00:00:00Z")) + "\n")
+            handle.write(json.dumps(self.row("old", "old", stamp="2026-05-12T00:00:00Z")) + "\n")
         result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
         self.assertEqual(sum(map(sum, result["heatmap"])), 160)
         self.assertEqual(result["heatmap"][0][5], 160)

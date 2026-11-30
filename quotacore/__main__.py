@@ -203,14 +203,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("snapshot")
     history_parser = sub.add_parser("history", help="summarize local Claude Code or Antigravity CLI token usage")
     history_parser.add_argument("--json", action="store_true")
-    history_parser.add_argument("--provider", choices=HISTORY_PROVIDERS, default="claude")
+    history_parser.add_argument("--provider", choices=("claude", "gemini"), default="claude")
     write_parser = sub.add_parser("write")
     write_parser.add_argument("--print", dest="print_snapshot", action="store_true",
                               help="also print the written snapshot as JSON")
     sub.add_parser("detect")
     sub.add_parser("doctor").add_argument("--live", action="store_true")
     sub.add_parser("init", help="choose providers before first collection")
-    local_history_parser = sub.add_parser("local-history", help="allow or stop reading Claude Code or Antigravity CLI logs")
+    local_history_parser = sub.add_parser("local-history", help="allow or stop reading local session logs")
     local_history_parser.add_argument("mode", choices=("on", "off"))
     local_history_parser.add_argument("--provider", choices=HISTORY_PROVIDERS, default="claude")
     sub.add_parser("provider-config", help="show consent status without reading credentials")
@@ -237,18 +237,18 @@ def main(argv: list[str] | None = None) -> int:
     pace_parser.add_argument("--purge", action="store_true", help="delete pace history and state without collecting")
     args = parser.parse_args(argv)
     if args.command == "history":
-        from .local_history import claude_history, gemini_history
+        from .local_history import HISTORY_DAYS, claude_history, gemini_history
         gemini = args.provider == "gemini"
         result = gemini_history() if gemini else claude_history()
         if args.json:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif result is None:
-            print(f"No {'Antigravity CLI' if gemini else 'Claude Code'} usage found in the last 30 days.")
+            print(f"No {'Antigravity CLI' if gemini else 'Claude Code'} usage found in the last {HISTORY_DAYS} days.")
         else:
             totals = result["totals"]
             # Cost is None when the source has no price table; never print a dollar value then.
             price = f"; API price equivalent: ${totals['cost']:.2f}" if totals["cost"] is not None else ""
-            print(f"30 days: {totals['tokens']:,} tokens{price}")
+            print(f"{HISTORY_DAYS} days: {totals['tokens']:,} tokens{price}")
             for machine in result["machines"]:
                 label = " (this computer)" if machine["id"] == result["this_machine"] else ""
                 cost = f"${machine['cost']:.2f}" if machine["cost"] is not None else "unpriced"

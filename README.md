@@ -174,7 +174,7 @@ Choose a layout in **Settings → History**:
 
 - **Under each card:** a compact 14-day chart with today and seven-day totals.
 - **Click a card:** expand one card for a 30-day chart and Today / 7d / 30d totals; Enter or Space works too.
-- **Side panel:** an attached panel with a provider selector and 7 / 30-day charts; the arrow remembers its open state.
+- **Side panel:** an attached panel with a provider selector and Today, 7 days, 30 days, 3 months and 6 months views; the arrow remembers its open state.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/history-light.png">
@@ -186,7 +186,7 @@ Claude history comes only from Claude Code logs available on **this computer**, 
 
 Optional extras include **API price equivalents** (estimates, not your subscription bill), model shares, an activity heatmap in the side panel, and computer splitting when logs contain two distinct machine types. Synced logs may include other computers; two computers of the same type cannot be distinguished. Model/activity breakdowns cover available parsed records; charts and price totals follow the selected range.
 
-Codex supplies **account-wide** daily totals across devices, without model, computer or activity breakdowns. Antigravity CLI (Gemini) history is opt-in and comes from local conversation logs, without prices; that log format is unofficial and may break. History display is separate from permission to read local logs. See [history configuration](docs/configuration.md#widget-usage-history).
+Codex uses **account-wide** daily totals where available. Enable **Read Codex session logs** and save to fill gaps with this computer’s recorded session tokens. The widget labels local totals and leaves days without records blank. Antigravity CLI (Gemini) history is opt-in and comes from local conversation logs, without prices; that log format is unofficial and may break. History display is separate from permission to read local logs. See [history configuration](docs/configuration.md#widget-usage-history).
 
 ## Supported tools
 
@@ -231,7 +231,7 @@ The widget reads a local JSON snapshot. A separate Python collector calls the en
 
 First launch asks which providers to track; all providers stay disabled until you choose **Start**. CLI users run `quotacore init`. New providers default off. The widget reads a local snapshot. Collection can contact provider services using existing credentials: Claude's `~/.claude/.credentials.json`, Codex/agy CLI-managed authentication, GitHub CLI's token, or API keys for OpenRouter, DeepSeek, Z.ai, Moonshot, SiliconFlow, OpenAI Admin and Anthropic Admin from environment variables or local `secrets.json`. JetBrains reads a local quota XML file.
 
-Requests retrieve usage or balances; the collector does not submit prompts or request model completions. Optional Claude history reads local Claude Code JSONL usage records only after explicit permission; conversation text is not retained or sent. Codex history comes from its account usage source. Passive panel reads make no network requests; explicit refresh runs the collector. There is no application telemetry or analytics code. Third-party CLIs retain their own networking behavior. Snapshots, observations and pace history stay local and can contain sensitive usage metadata; do not attach raw files to issues. See the [security model](docs/security-model.md) for credential destinations, plaintext key storage, process limits, retention and verification; [provider data boundaries](docs/providers.md) describe adapter support.
+Requests retrieve usage or balances; the collector does not submit prompts or request model completions. Optional Claude and Codex local history read session logs only after explicit permission; conversation text is not retained or sent. Codex account totals are available independently of the log permission. Passive panel reads make no network requests; explicit refresh runs the collector. There is no application telemetry or analytics code. Third-party CLIs retain their own networking behavior. Snapshots, observations and pace history stay local and can contain sensitive usage metadata; do not attach raw files to issues. See the [security model](docs/security-model.md) for credential destinations, plaintext key storage, process limits, retention and verification; [provider data boundaries](docs/providers.md) describe adapter support.
 
 ### Optional daily quote
 

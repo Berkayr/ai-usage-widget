@@ -199,11 +199,41 @@ test('Usage history browser behavior', {skip}, async t => {
     assert.equal(state.open,key===' ',JSON.stringify(state));assert.equal(state.focus,'history-toggle');assert.equal(state.label,key===' '?'Close usage history':'Open usage history');
   }
   console.log('PASS: 17 themes at both edges, open/closed button insets, target size, no overlaps; stacked sections and hidden selector');
+  // Use a sparse synthetic history to check that gaps and long ranges survive the real UI.
+  const checkCodexRange=async (label,days)=>b.evaluate(`(async()=>{
+    const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const dateKey=offset=>{
+      const day=new Date();day.setDate(day.getDate()-offset);
+      return [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+    };
+    const snapshot=${JSON.stringify(sample)};
+    const codex=snapshot.providers.find(p=>p.id==='codex');
+    codex.history={scope:'account',source:'app-server',local:{},computed_at:new Date().toISOString(),
+      today_hourly:Array.from({length:24},(_,h)=>h===0?42000:0),
+      daily:[{date:dateKey(140),tokens:96000},{date:dateKey(60),tokens:64000},{date:dateKey(12),tokens:105000},
+        {date:dateKey(0),tokens:42000,source:'local',partial:true}]};
+    snapshot.providers=[codex];
+    await __AI_USAGE_DEMO__.setSnapshot(snapshot);
+    await __AI_USAGE_DEMO__.setSettings({theme:'crisp',appearance:'light',position:'Top left',historyMode:'panel',
+      historyPanelLayout:'single',historyPanelOpen:true,quoteEnabled:false});
+    [...document.querySelectorAll('.history-controls button')].find(b=>b.textContent===${JSON.stringify(label)}).click();await wait();
+    const panel=document.querySelector('.history-panel'),bars=[...panel.querySelectorAll('.history-bar')];
+    if(!panel.querySelector('.history-kpis').textContent.includes('42K · local only'))throw Error('Codex local Today');
+    if(bars.length!==${days})throw Error('Codex selected range: '+bars.length);
+    if(${days}>24 && (!bars.some(b=>b.title.endsWith('No data')) ||
+        bars[0].getBoundingClientRect().width===0))throw Error('Missing or collapsed daily bars');
+  })()`);
+  for (const [label,days,filename] of [['Today',new Date().getHours()+1,'gecmis-codex-today'],
+    ['3 months',90,'gecmis-3-months'],['6 months',180,'gecmis-6-months']]) {
+    await checkCodexRange(label,days);
+    await capture(filename);
+  }
+  console.log('PASS: Codex local Today and sparse 3- and 6-month charts');
   await b.navigate('/?settings&sample' ,'window.__SETTINGS_READY__');
   console.log(await b.evaluate(`(()=>{
     const $=s=>document.querySelector(s),check=(v,m)=>{if(!v)throw Error(m);};
     $('[data-category=history]').click();
-    check($('#history-explanation').textContent.includes('daily token usage') && $('#history-explanation').textContent.includes('Read Claude Code logs'),'History explanation');
+    check($('#history-explanation').textContent.includes('daily token usage') && $('#local-history').labels[0].textContent.includes('Read Claude Code logs'),'History explanation');
     const mode=$('#history-mode'),layout=$('#history-panel-layout'),preview=$('#history-preview');
     mode.value='under';mode.dispatchEvent(new Event('change'));const under=preview.innerHTML;
     check(layout.disabled && preview.dataset.mode==='under','Under preview');

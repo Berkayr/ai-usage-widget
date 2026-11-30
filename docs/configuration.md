@@ -124,13 +124,13 @@ Linux data: `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Linux con
   "initialized": true,
   "providers": {
     "claude": {"enabled": true, "order": 0, "local_history": false},
-    "codex": {"enabled": true, "order": 1},
+    "codex": {"enabled": true, "order": 1, "local_history": false},
     "gemini": {"enabled": false, "order": 2, "local_history": false}
   }
 }
 ```
 
-Set `providers.claude.local_history` to `true` to add a 30-day usage summary from local Claude Code logs to the Claude snapshot. It defaults to off. The summary contains token counts, model names, local day/hour and machine-type aggregates, plus estimated Anthropic API price equivalents; it is not a subscription bill. If project logs sync between computers, their sessions are grouped by machine type; two computers of the same type cannot be distinguished. `python3 -m quotacore history [--json]` computes the summary once independently of this setting. `providers.gemini.local_history` does the same for Antigravity CLI conversation logs, without prices (`history --provider gemini`); that log format is unofficial and may break.
+Set `providers.claude.local_history` to `true` to add a usage summary for up to 180 days from local Claude Code logs to the Claude snapshot. It defaults to off. The summary contains token counts, model names, local day/hour and machine-type aggregates, plus estimated Anthropic API price equivalents; it is not a subscription bill. If project logs sync between computers, their sessions are grouped by machine type; two computers of the same type cannot be distinguished. `python3 -m quotacore history [--json]` computes the summary once independently of this setting. `providers.gemini.local_history` does the same for Antigravity CLI conversation logs, without prices (`history --provider gemini`); that log format is unofficial and may break.
 
 The state directory contains `snapshot.json`, provider observations/caches, and optional [pace](pace.md) files. Local `secrets.json` may contain API keys under `openrouter`, `deepseek`, `zai`, `moonshot`, `siliconflow`, `openai_admin` and `anthropic_admin`; never include it in an issue or commit. Environment API keys take precedence.
 
@@ -273,7 +273,7 @@ palette. Built-in ids and their ordering are preserved.
 
 The History settings category controls whether supplied token history is shown.
 Choose **Under each card** (14 days), **Click a card** (the default, 30 days),
-or **Side panel** (7 or 30 days, in the same window). Enter or Space expands
+or **Side panel** (Today, 7 days, 30 days, 3 months or 6 months). The month views use 90 and 180 days. Enter or Space expands
 one card at a time. The side arrow opens toward the inside of the screen and
 remembers its open state. Providers without history have no history controls.
 
@@ -288,5 +288,8 @@ API price equivalent, model breakdown, activity heatmap and computer splitting
 are optional. Prices are estimates, not bills. Model and activity aggregates
 cover all available local history, while chart and price totals follow the
 selected range. Computer splitting is available only with two distinct machine
-types. Codex supplies account daily totals without these breakdowns; Gemini
-does not supply history. Settings and permission changes take effect on Save.
+types. **Read Codex session logs** defaults to off
+(`providers.codex.local_history`). Enable it to fill gaps in account daily
+totals from `sessions` and `archived_sessions` under `$CODEX_HOME` and
+`~/.codex`. The CLI equivalent is `python3 -m quotacore local-history on --provider codex`. The chart
+labels local totals and leaves days without records blank. Settings and permission changes take effect on Save.

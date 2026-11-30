@@ -1,0 +1,111 @@
+import os
+import shutil
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from quotacore.codex_history import codex_local_history
+from quotacore.providers import codex
+
+FIXTURES = Path(__file__).parent / "fixtures" / "codex-history"
+NOW = datetime(2026, 11, 30, 15, tzinfo=timezone.utc)
+
+
+class CodexHistoryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.custom = self.home / "custom"
+        env = patch.dict(os.environ, {"CODEX_HOME": str(self.custom), "QUOTACORE_HOME": temp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        home = patch.object(Path, "home", return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
+        clock = patch.object(codex, "datetime", wraps=datetime)
+        clock.start().now.return_value = NOW
+        self.addCleanup(clock.stop)
+
+    def place(self, root, name):
+        root.mkdir(parents=True, exist_ok=True)
+        path = shutil.copyfile(FIXTURES / name, root / name)
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+    def allow_history(self):
+        from quotacore.__main__ import main
+        main(["local-history", "on", "--provider", "codex"])
+
+    def test_logs_fill_sparse_six_month_window_and_deduplicate_home_copies(self):
+        self.place(self.custom / "sessions" / "2026" / "11" / "30", "rollout-exec.jsonl")
+        self.place(self.home / ".codex" / "sessions", "rollout-exec.jsonl")
+        self.place(self.home / ".codex" / "archived_sessions", "rollout-interactive.jsonl")
+        result = codex_local_history(NOW)
+        self.assertEqual([(d["date"], d["tokens"]) for d in result["daily"]], [
+            ("2026-06-04", 20), ("2026-11-29", 30), ("2026-11-30", 180),
+        ])
+        self.assertEqual(sum(result["today_hourly"]), 180)
+        self.assertEqual([row["source"] for row in result["daily"]], ["local"] * 3)
+
+    def test_read_prefers_account_buckets_and_keeps_local_fallback_independent(self):
+        self.allow_history()
+        self.place(self.custom / "sessions", "rollout-interactive.jsonl")
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        with patch.object(codex, "detect", return_value=True), patch.object(codex, "_exchange") as exchange:
+            exchange.return_value = quota, {"dailyUsageBuckets": [{"startDate": "2026-11-29", "tokens": 90}]}
+            prev = codex.read()
+            self.assertEqual(prev["state"], "OK")
+            history = prev["history"]
+            self.assertEqual(history["daily"][-2:], [
+                {"date": "2026-11-29", "tokens": 90},
+                {"date": "2026-11-30", "tokens": 50, "source": "local", "partial": True},
+            ])
+            self.assertEqual(sum(history["today_hourly"]), 50)
+            exchange.return_value = quota, {"dailyUsageBuckets": [{"startDate": "2026-11-30", "tokens": 0}]}
+            updated = codex.read(prev)["history"]
+            self.assertEqual(updated["daily"][-1], {"date": "2026-11-30", "tokens": 0})
+            self.assertIsNone(updated["today_hourly"])
+            self.assertEqual(updated["daily"][-2]["tokens"], 30)
+
+    def test_missing_sources_do_not_create_a_zero_bucket(self):
+        self.allow_history()
+        with patch.object(codex, "detect", return_value=True), patch.object(codex, "_exchange", side_effect=OSError):
+            record = codex.read()
+        self.assertEqual(record["state"], "SOURCE_UNAVAILABLE")
+        history = record["history"]
+        self.assertEqual(history["scope"], "local")
+        self.assertEqual(history["daily"], [])
+        self.assertIsNone(history["today_hourly"])
+
+    def test_default_off_and_revocation_never_open_rollouts(self):
+        from quotacore.__main__ import main
+
+        root = self.custom / "sessions"
+        self.place(root, "rollout-interactive.jsonl")
+        opened = []
+        original_open = Path.open
+
+        def track_open(path, *args, **kwargs):
+            if path.name.startswith("rollout-"):
+                opened.append(path)
+            return original_open(path, *args, **kwargs)
+
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        usage = {"dailyUsageBuckets": [{"startDate": "2026-11-29", "tokens": 90}]}
+        with (patch.object(codex, "detect", return_value=True),
+              patch.object(codex, "_exchange", return_value=(quota, usage)) as exchange,
+              patch.object(Path, "open", track_open)):
+            baseline = codex.read()["history"]
+            self.assertEqual(baseline["daily"], [{"date": "2026-11-29", "tokens": 90}])
+            self.assertEqual(opened, [])
+            self.allow_history()
+            prev = codex.read()
+            self.assertEqual(opened, [root / "rollout-interactive.jsonl"])
+            self.assertIn("local", prev["history"])
+
+            main(["local-history", "off", "--provider", "codex"])
+            exchange.side_effect = OSError
+            self.assertEqual(codex.read(prev)["history"], baseline)
+            self.assertEqual(opened, [root / "rollout-interactive.jsonl"])

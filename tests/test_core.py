@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -197,19 +198,21 @@ class CoreTests(unittest.TestCase):
             "daily": [{"date": "2026-11-08", "tokens": 0}],
         })
 
-    def test_codex_history_keeps_latest_thirty_in_order(self):
-        buckets = [{"startDate": f"2026-09-{day:02d}", "tokens": day} for day in range(1, 30)]
-        buckets += [{"startDate": f"2026-10-{day:02d}", "tokens": day} for day in range(1, 21)]
-        history = codex.history_from_usage({"dailyUsageBuckets": buckets})
-        self.assertEqual(len(history["daily"]), 30)
-        self.assertEqual(history["daily"][0]["date"], "2026-09-20")
-        self.assertEqual(history["daily"][-1]["date"], "2026-10-20")
+    def test_codex_history_keeps_latest_180_daily_buckets_in_order(self):
+        start = date(2026, 1, 1)
+        days = [(start + timedelta(days=i)).isoformat() for i in range(200)]
+        buckets = [{"startDate": day, "tokens": i} for i, day in enumerate(days)]
+        history = codex.history_from_usage({"dailyUsageBuckets": buckets[::-1]})
+        self.assertEqual(len(history["daily"]), 180)
+        self.assertEqual(history["daily"][0]["date"], days[20])
+        self.assertEqual(history["daily"][-1]["date"], days[-1])
 
     def test_codex_history_error_or_missing_does_not_break_quota(self):
         quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
         for usage in (None, {"error": {"code": -1}}):
             with mock.patch.object(codex, "detect", return_value=True), \
-                 mock.patch.object(codex, "_exchange", return_value=(quota, usage)):
+                 mock.patch.object(codex, "_exchange", return_value=(quota, usage)), \
+                 mock.patch.object(codex, "load_config", return_value={"providers": {"codex": {}}}):
                 record = codex.read()
             self.assertEqual(record["state"], "OK")
             self.assertNotIn("history", record)

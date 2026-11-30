@@ -329,3 +329,48 @@ test('panel scope respects caller-selected subset for round shapes', () => {
     assert.match(panel.children[1].innerHTML, /<span>Today<b>100<\/b><\/span>/);
   });
 });
+
+test('3 and 6 month panel views include older records and keep missing days blank', () => {
+  withFakeDom(() => {
+    const codex = {id:'codex', label:'OpenAI Codex', history:{scope:'account', local:{}, daily:[
+      {date:'2026-06-01', tokens:600},
+      {date:'2026-09-01', tokens:300},
+      {date:'2026-11-24', tokens:100, source:'local', partial:true},
+    ]}};
+    const providers = [ALL_PROVIDERS[0], codex];
+    const state = {days:30};
+    for (const [days, label] of [[90,'3 months'],[180,'6 months']]) {
+      const {widget,root} = buildShell(providers);
+      const mount = () => mountHistory(widget,root,providers,
+        {historyMode:'panel',historyPanelOpen:true},state,()=>{},()=>{},NOW);
+      mount();
+      widget.querySelector('.history-controls').children.find(b=>b.textContent === label).onclick();
+      assert.equal(state.days,days);
+      mount();
+      const body = widget.querySelector('.history-body').innerHTML;
+      const all = sectionHtml(body,'all');
+      const section = sectionHtml(body,'codex');
+      assert.equal((all.match(/class="history-bar"/g)||[]).length,days);
+      assert.match(all,/2026-09-01 · 300/);
+      assert.equal(all.includes('2026-06-01 · 600'),days === 180);
+      assert.match(section,/Today<b>100 · local only/);
+      assert.match(section,/2026-11-23 · No data/);
+    }
+  });
+});
+
+test('Codex Today distinguishes missing local records from an observed zero', () => {
+  withFakeDom(() => {
+    const history = {scope:'account',local:{},daily:[]};
+    const providers = [{id:'codex',history}];
+    const {widget,root} = buildShell(providers);
+    const render = () => {
+      mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+        historyPanelOpen:true},{days:1},()=>{},()=>{},NOW);
+      return widget.querySelector('.history-body').innerHTML;
+    };
+    assert.match(render(),/No local records today/);
+    history.daily = [{date:'2026-11-24',tokens:0}];
+    assert.match(render(),/0 tokens today/);
+  });
+});
