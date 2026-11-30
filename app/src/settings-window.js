@@ -13,6 +13,7 @@ import {quotePrivacy} from './quote.js';
 import {differingKeys, equalSettings} from './settings-compare.js';
 import {layoutControls} from './settings-layout.js';
 import {settingsMarkup} from './settings-markup.js';
+import {mountQueue} from './settings-queue.js';
 import {settingsCategories, mountNavigation, decorateRows, decorateGroups} from './settings-navigation.js';
 import {effectiveWidget, splitWidget, widgetChangeCount} from './settings-widgets.js';
 import {mountWidgetPicker} from './settings-widget-picker.js';
@@ -597,7 +598,12 @@ const aboutInfo = sectionBlock(sections.about, 'AI Usage', []);
 sections.about.querySelector('h1').after(aboutInfo);
 aboutInfo.insertAdjacentHTML('beforeend', `<p class="setting-note">Version <span id="app-version"></span></p><p class="setting-note" id="data-folder"></p>`);
 $('#app-version').textContent = version;
-const navigation = mountNavigation(sections);
+const queue = mountQueue(sections.queue, () => sample
+    ? {counts: {pending: 0, running: 0, finished: 0}, next_at: null, jobs: []}
+    : invoke('get_queue'));
+const navigation = mountNavigation(sections, id => {
+  if (id === 'queue') queue.refresh();
+});
 
 function renderHistoryPreview() {
   const mode=draft.historyMode, stacked=draft.historyPanelLayout !== 'single';
@@ -1339,6 +1345,8 @@ async function loadSession() {
   rootDraft = structuredClone(draft);
   saved = structuredClone(rootDraft);
   if (paletteLoadError) error(paletteLoadError);
+  // Sample previews have no native side; they follow the platform query parameter.
+  let queueAvailable = sample && (new URLSearchParams(location.search).get('platform') ?? 'linux') === 'linux';
   if (!sample) {
     snapshotProviders =
         (await settingsInvoke('get_snapshot')).snapshot?.providers ?? [];
@@ -1365,6 +1373,7 @@ async function loadSession() {
           desktop.platform !== 'linux';
       sections.taskbar.querySelector('#taskbar-settings').hidden =
           desktop.platform !== 'windows';
+      queueAvailable = desktop.platform === 'linux';
     } catch (e) {
       error(e);
     }
@@ -1396,7 +1405,7 @@ async function loadSession() {
   $('#start-at-login').disabled = !autostartAvailable;
   if(sample){ $('#desktop-layer').hidden=false; $('#desktop-layer-unavailable').hidden=true; }
   $('#linux-settings').hidden = desktopPlatform !== 'linux';
-  navigation.platform(desktopPlatform);
+  navigation.platform(desktopPlatform, queueAvailable);
   $('#data-folder').textContent = 'Data folder: ' + (desktopPlatform === 'windows'
       ? '%LOCALAPPDATA%\\quotacore' : '$XDG_STATE_HOME/quotacore (default ~/.local/state/quotacore)') +
       '. QUOTACORE_HOME overrides this location.';
@@ -1457,6 +1466,7 @@ try {
     await subscription(listen('snapshot', event => {
       snapshotProviders = event.payload.snapshot?.providers ?? [];
       renderControls();
+      if (!sections.queue.hidden) queue.refresh();
     }));
     await subscription(
         listen('settings-reopened', () => loadSession().catch(error)));

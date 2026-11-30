@@ -153,7 +153,7 @@ class CoreTests(unittest.TestCase):
         response = [{"id": 2, "result": {"rateLimits": {"primary": {"usedPercent": 4}}}},
                     {"id": 3, "result": {"dailyUsageBuckets": []}}]
 
-        class FakeInput(io.StringIO):
+        class FakeInput(io.BytesIO):
             close_called = False
 
             def close(self):
@@ -162,7 +162,7 @@ class CoreTests(unittest.TestCase):
         class FakeProcess:
             def __init__(self):
                 self.stdin = FakeInput()
-                self.stdout = io.StringIO("".join(json.dumps(item) + "\n" for item in response))
+                self.stdout = io.BytesIO("".join(json.dumps(item) + "\n" for item in response).encode("utf-8"))
                 self.killed = False
 
             def kill(self):
@@ -179,8 +179,9 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(history, {"dailyUsageBuckets": []})
         self.assertTrue(process.killed)
         self.assertTrue(process.stdin.close_called)
-        self.assertIn("account/rateLimits/read", process.stdin.getvalue())
-        self.assertIn("account/usage/read", process.stdin.getvalue())
+        self.assertTrue(process.stdout.closed)
+        self.assertIn(b"account/rateLimits/read", process.stdin.getvalue())
+        self.assertIn(b"account/usage/read", process.stdin.getvalue())
 
     def test_codex_history_normalizes_summary_and_skips_null_or_invalid_buckets(self):
         history = codex.history_from_usage({
@@ -291,14 +292,14 @@ class CoreTests(unittest.TestCase):
 
     def test_codex_missing_rate_limit_response_still_fails(self):
         class FakeProcess:
-            stdin = io.StringIO()
-            stdout = io.StringIO(json.dumps({"id": 3, "result": {}}) + "\n")
+            stdin = io.BytesIO()
+            stdout = io.BytesIO((json.dumps({"id": 3, "result": {}}) + "\n").encode("utf-8"))
             def kill(self): pass
             def wait(self, timeout=None): return 0
         with mock.patch.object(codex, "_executable", return_value="codex"), \
              mock.patch.object(codex.subprocess, "Popen", return_value=FakeProcess()), \
              self.assertRaisesRegex(RuntimeError, "Codex rate limits unavailable"):
-            codex._exchange(timeout=0.01)
+            codex._exchange(timeout=1)
 
     def test_gemini_weekly_only_bucket(self):
         windows, _ = gemini.windows_from_usage({"command": {"data": {"groups": [{"buckets": [
@@ -373,12 +374,21 @@ class CoreTests(unittest.TestCase):
     def test_copilot_success_and_401(self):
         command = mock.Mock(returncode=0, stdout="fixture-token\n")
         payload = {"copilotPlan": "fictional", "quotaSnapshots": {"premiumInteractions": {"percent_remaining": 80, "quota_reset_date": None}}}
-        with mock.patch.object(copilot, "_gh", return_value="gh"), mock.patch.object(copilot.subprocess, "run", return_value=command), mock.patch.object(copilot, "get_json", return_value=(payload, None, None, None)):
+        with mock.patch.object(copilot, "_gh", return_value="gh"), mock.patch.object(copilot.subprocess, "run", return_value=command) as lookup, mock.patch.object(copilot, "get_json", return_value=(payload, None, None, None)):
             record = copilot.read()
+        self.assertEqual(lookup.call_args.args[0], ["gh", "auth", "token", "--hostname", "github.com"])
         self.assertEqual(record["state"], "OK")
         self.assertEqual(record["windows"][0]["used_percent"], 20)
         with mock.patch.object(copilot, "_gh", return_value="gh"), mock.patch.object(copilot.subprocess, "run", return_value=command), mock.patch.object(copilot, "get_json", return_value=(None, "AUTH_REQUIRED", "Provider rejected credentials", None)):
             self.assertEqual(copilot.read()["state"], "AUTH_REQUIRED")
+
+    def test_copilot_skips_request_without_github_com_login(self):
+        command = mock.Mock(returncode=1, stdout="")
+        with mock.patch.object(copilot, "_gh", return_value="gh"), \
+             mock.patch.object(copilot.subprocess, "run", return_value=command), \
+             mock.patch.object(copilot, "get_json") as request:
+            self.assertEqual(copilot.read()["state"], "AUTH_REQUIRED")
+        request.assert_not_called()
 
     def test_jetbrains_parse_xml_fixture_and_schema_change(self):
         path = Path(self.temp.name) / "quota.xml"

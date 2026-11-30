@@ -72,6 +72,24 @@
     "selector": "button[data-category=\"history\"]"
   },
   {
+    "id": "category:queue",
+    "where": "shell",
+    "setting": null,
+    "effect": "Switches active category view to Queue",
+    "modes": "linux",
+    "disabledWhen": "Hidden on Windows (visible only on Linux)",
+    "selector": "button[data-category=\"queue\"]"
+  },
+  {
+    "id": "queue-refresh",
+    "where": "queue",
+    "setting": null,
+    "effect": "Reloads the read-only queue summary",
+    "modes": "linux",
+    "disabledWhen": "never",
+    "selector": "button#queue-refresh"
+  },
+  {
     "id": "category:taskbar",
     "where": "shell",
     "setting": null,

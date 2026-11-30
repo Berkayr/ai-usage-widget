@@ -1,31 +1,16 @@
 """Bounded private pace history: at most 1 MiB and 30 days, no backup copies."""
 import json
-import os
 import time
 from datetime import datetime
-from .paths import atomic_file
-from .privacy import restrict_file
+from .paths import atomic_file, file_lock
 
 MAX_BYTES = 1024 * 1024
 MAX_AGE = 30 * 86400
 
 
 def append_history(path, records):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Keep the lock inode stable when the history file is replaced.
-    lock_path = path.with_suffix(path.suffix + ".lock")
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        restrict_file(lock_path)
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX)
+    with file_lock(path):
         _append_history(path, records)
-    finally:
-        os.close(fd)
 
 
 def _append_history(path, records):

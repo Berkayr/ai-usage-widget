@@ -2,7 +2,7 @@
 const setup = {
   claude: 'Sign in through Claude Code.', codex: 'Install and sign in through the Codex CLI.',
   gemini: 'Sign in through Antigravity (agy), then refresh Gemini quota.',
-  copilot: 'Sign in with GitHub CLI: gh auth login; ensure the account has Copilot access.',
+  copilot: 'Sign in with gh auth login --hostname github.com and ensure the account has Copilot access.',
   openrouter: 'Configure OPENROUTER_API_KEY or openrouter in local secrets.json.',
   deepseek: 'Configure DEEPSEEK_API_KEY or deepseek in local secrets.json.',
   jetbrains: 'Open JetBrains AI in your IDE to update its local quota cache.',

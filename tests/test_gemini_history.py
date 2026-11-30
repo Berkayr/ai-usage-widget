@@ -2,11 +2,14 @@ import json
 import os
 import sqlite3
 import tempfile
+import tracemalloc
 import unittest
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from quotacore import local_history
 from quotacore.local_history import _gemini_messages, _newest_mtime, _window, claude_history, gemini_history
 from quotacore.providers import gemini
 
@@ -85,7 +88,8 @@ class GeminiHistoryTests(unittest.TestCase):
 
     def messages(self):
         now, cutoff = _window(NOW)
-        return _gemini_messages(now, cutoff, self.root)
+        stats = Counter()
+        return list(_gemini_messages(now, cutoff, self.root, stats)), stats
 
     def test_thinking_tokens_are_not_added_again(self):
         self.add("a.db", [gen_blob([1], thinking=7, **GOOD)], {1: step_blob(at(1))})
@@ -118,6 +122,35 @@ class GeminiHistoryTests(unittest.TestCase):
         messages, stats = self.messages()
         self.assertEqual((stats["gen_rows"], stats["parsed"], stats["malformed"]), (5, 2, 4))
         self.assertEqual(sum(m[3] + m[4] + m[5] + m[6] for m in messages), 320)
+
+    def test_conversation_history_keeps_raw_blobs_out_of_memory(self):
+        blob = gen_blob([1], **GOOD) + field_bytes(3, b"fixture" * 1024)
+        self.add("history.db", [blob] * 900, {1: step_blob(at(1))})
+        tracemalloc.start()
+        try:
+            result = self.history()
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(result["totals"]["tokens"], 900 * 160)
+        self.assertLess(peak, 2 * 1024 * 1024)
+
+    def test_blob_limit_skips_large_values_and_keeps_valid_usage(self):
+        good = gen_blob([1], **GOOD)
+        oversized = field_bytes(3, b"fixture" * 20)
+        self.add("history.db", [good, oversized, gen_blob([2], **GOOD)],
+                 {1: step_blob(at(1)), 2: oversized})
+        with mock.patch.object(local_history, "_MAX_BLOB", 100):
+            self.assertEqual(self.history()["totals"]["tokens"], 320)
+            self.assertEqual(self.messages()[1]["malformed"], 2)
+
+    def test_model_budget_preserves_totals(self):
+        gens = [gen_blob([1], inp=10, names=[(21, name)]) for name in (b"model-a", b"model-b", b"model-c")]
+        self.add("history.db", gens, {1: step_blob(at(1))})
+        with mock.patch.object(local_history, "_MAX_GEMINI_MODELS", 2):
+            result = self.history()
+        self.assertEqual(result["totals"]["tokens"], 30)
+        self.assertEqual({row["model"]: row["tokens"] for row in result["models"]}, {"model-a": 10, "unknown": 20})
 
     def test_corrupt_and_tableless_databases_do_not_hide_good_ones(self):
         self.add("good.db", [gen_blob([1], **GOOD)], {1: step_blob(at(1))})

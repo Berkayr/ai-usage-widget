@@ -22,7 +22,7 @@ test('selected providers stay visible and get documented setup or empty balance 
   assert.equal(hiddenStates.has('NO_SUBSCRIPTION'), false);
   assert.equal(hiddenStates.has('DISABLED'), true);
   assert.equal(hiddenStates.has('NOT_INSTALLED'), true);
-  assert.match(providerEmptyState({id:'copilot',state:'NO_SUBSCRIPTION'},false).detail,/gh auth login/);
+  assert.match(providerEmptyState({id:'copilot',state:'NO_SUBSCRIPTION'},false).detail,/gh auth login --hostname github\.com/);
   assert.match(providerEmptyState({id:'deepseek',state:'AUTH_REQUIRED'},false).detail,/DEEPSEEK_API_KEY/);
   assert.deepEqual(providerEmptyState({id:'openrouter',state:'OK',detail:'Endpoint empty'},false),{title:'No balance data',detail:'Endpoint empty'});
   assert.equal(providerEmptyState({id:'openrouter',state:'OK'},true), null);

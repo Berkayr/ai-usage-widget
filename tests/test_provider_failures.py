@@ -144,6 +144,15 @@ class HTTPAdapterFailures(FailureAssertions):
             self.check_failure(copilot.read(prior), "SOURCE_UNAVAILABLE", prior)
         get_json.assert_not_called()
 
+    def test_copilot_invalid_cli_text_is_a_schema_failure(self):
+        prior = previous("copilot")
+        invalid_text = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with patch.object(copilot, "_gh", return_value="gh-fixture"), \
+             patch.object(copilot.subprocess, "run", side_effect=invalid_text), \
+             patch.object(copilot, "get_json") as get_json:
+            self.check_failure(copilot.read(prior), "SCHEMA_CHANGED", prior)
+        get_json.assert_not_called()
+
 
 class CodexFailures(FailureAssertions):
     def test_quota_rpc_error_or_unreadable_output_preserves_cache(self):
@@ -159,7 +168,7 @@ class CodexFailures(FailureAssertions):
         prior = previous("codex")
         for output, state in cases:
             with self.subTest(state=state, output=output):
-                process = Mock(stdin=io.StringIO(), stdout=io.StringIO(output))
+                process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(output.encode("utf-8")))
                 with patch.object(codex, "_executable", return_value="codex-fixture"), \
                      patch.object(codex.subprocess, "Popen", return_value=process), \
                      patch.object(codex, "load_config", return_value=CONFIG):

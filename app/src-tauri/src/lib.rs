@@ -22,7 +22,7 @@ mod shape_region;
 mod window_effects;
 #[cfg(target_os = "linux")]
 mod linux_blur;
-use std::io::Write;
+use std::io::{self, Write};
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU64, Ordering}}, thread, time::{Duration, Instant}};
 use tauri::{Emitter, Manager};
 
@@ -138,6 +138,16 @@ async fn get_runtime_diagnostics() -> Result<Value, String> {
         .map_err(|_| "Diagnostics worker unavailable".to_string())?
 }
 
+#[tauri::command]
+async fn get_queue(window: tauri::WebviewWindow) -> Result<Value, String> {
+    if window.label() != "settings" || !cfg!(target_os = "linux") {
+        return Err("Queue status is available in Linux Settings".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| collector("queue", &["list".into(), "--summary".into()]))
+        .await
+        .map_err(|_| "Queue worker unavailable".to_string())?
+}
+
 fn quote_if_enabled(settings: Settings, collect: impl FnOnce(&str, &[String]) -> Result<Value, String>) -> Result<Value, String> {
     if !settings.quote_enabled { return Ok(json!({"status":"disabled","cards":[]})); }
     let mode = settings.quote_mode;
@@ -205,13 +215,23 @@ async fn set_local_history(app: tauri::AppHandle, enabled: bool, provider: Optio
     Ok(())
 }
 fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
-    use std::fs::OpenOptions;
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let parent = path.parent().ok_or("Invalid data path")?;
-    let name = path.file_name().ok_or("Invalid data path")?;
-    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    private_publish(&path, |file| file.write_all(&bytes), |temporary, target| {
+        fs::rename(temporary, target)
+    }).map_err(|error| error.to_string())
+}
 
-    let mut options = OpenOptions::new();
+fn private_publish(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let invalid_path = || io::Error::new(io::ErrorKind::InvalidInput, "Invalid data path");
+    let parent = path.parent().ok_or_else(invalid_path)?;
+    let name = path.file_name().ok_or_else(invalid_path)?;
+    fs::create_dir_all(parent)?;
+
+    let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     {
@@ -226,8 +246,8 @@ fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
         let temporary = parent.join(filename);
         match options.open(&temporary) {
             Ok(file) => break (temporary, file),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.to_string()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
         }
     };
     let written = (|| {
@@ -236,15 +256,16 @@ fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
             use std::os::unix::fs::PermissionsExt;
             file.set_permissions(fs::Permissions::from_mode(0o600))?;
         }
-        file.write_all(&bytes)?;
+        write(&mut file)?;
         file.sync_all()
     })();
     drop(file);
-    let result = written.and_then(|()| fs::rename(&temporary, &path));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result.map_err(|error| error.to_string())
+    let result = written.and_then(|()| publish(&temporary, path));
+    let cleanup = match fs::remove_file(&temporary) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    };
+    result.and(cleanup)
 }
 fn configure_python(app: &tauri::App) {
     if let Ok(root) = app.path().resource_dir() {
@@ -558,17 +579,17 @@ fn set_linux_focus(window: tauri::WebviewWindow, open: bool, focus: Option<bool>
     let _ = (window, open, focus);
 }
 pub fn run() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,get_quote,get_runtime_diagnostics,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run()?; configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,get_quote,get_queue,get_runtime_diagnostics,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run()?; configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
 }
 
 #[cfg(test)]
 mod settings_tests {
     use super::*;
 
-    struct WriteTestDir(PathBuf);
+    pub(super) struct WriteTestDir(pub(super) PathBuf);
 
     impl WriteTestDir {
-        fn new(case: &str) -> Self {
+        pub(super) fn new(case: &str) -> Self {
             let root = std::env::temp_dir().join(format!("ai-usage-private-write-{case}-{}", std::process::id()));
             fs::create_dir(&root).unwrap();
             Self(root)

@@ -107,7 +107,7 @@ Cached data stays marked, sign-in failures ask for attention, and unavailable qu
 
 ### Your desktop, your settings
 
-Settings open in a separate, resizable window with ten sidebar categories: **General**, **Quote**, **Theme**, **Colors**, **Shape & Size**, **Display**, **Providers**, **History**, **Taskbar** and **About**. The sidebar becomes horizontal tabs in narrow windows. Changes preview live; **Save** keeps them, while **Revert** or **Discard** restores saved settings. Change layout in General, the daily quote in Quote, themes in Theme, palettes and colors in Colors, card shape and size in Shape & Size, placement in Display, collection and card order in Providers, and optional log access in History. Calm uses neutral usage ink below 50%, soft amber from 50% and muted red from 80%. Mono adds hollow warning marks and inverse percentage labels. Choose 10, 20 or 30 meter marks; XS uses 10. Optional monitor scale compensation and the fixed type scale are explained in the [design standard](docs/design-spec.md).
+Settings open in a separate, resizable window with sidebar categories including **General**, **Quote**, **Theme**, **Colors**, **Shape & Size**, **Display**, **Providers**, **History** and **About**. Linux adds **Queue** and Windows adds **Taskbar**. The sidebar becomes horizontal tabs in narrow windows. Changes preview live; **Save** keeps them, while **Revert** or **Discard** restores saved settings. Change layout in General, the daily quote in Quote, themes in Theme, palettes and colors in Colors, card shape and size in Shape & Size, placement in Display, collection and card order in Providers, and optional log access in History. Calm uses neutral usage ink below 50%, soft amber from 50% and muted red from 80%. Mono adds hollow warning marks and inverse percentage labels. Choose 10, 20 or 30 meter marks; XS uses 10. Optional monitor scale compensation and the fixed type scale are explained in the [design standard](docs/design-spec.md).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png">
@@ -228,6 +228,25 @@ The widget marks cached readings as stale and can show sign-in, rate-limit, subs
 | Xfce, Cinnamon, MATE, i3 and other X11 desktops | Positioning/panel paths available; community testing wanted |
 
 [Linux details](docs/linux.md) explain the GTK3 layer-shell dependency, GNOME fallback and distribution differences.
+
+## Command queue on Linux
+
+The command queue is experimental and available only on Linux. Add jobs from the
+command line, for example with
+`python3 -m quotacore queue add -- codex exec "Review the tests"`.
+**Settings → Queue** shows read-only job status.
+
+Run the worker as the user who added the jobs. It runs each command from the
+directory where it was added, passes its arguments without invoking a shell,
+and inherits that user's environment from the worker process. The worker
+estimates when to start each job from the saved quota snapshot. The estimate
+can be wrong. A job that leaves a background process running blocks later
+jobs until that process exits.
+
+The queue does not store or display job output. Jobs write to the
+`queue run-due` process's stdout and stderr. The supplied systemd service
+discards both streams. The optional timer requires manual installation and
+activation. See the [queue setup instructions](docs/plans/queue.md).
 
 ## How it works
 

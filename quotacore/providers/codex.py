@@ -9,6 +9,7 @@ import subprocess
 import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from ..local_history import HISTORY_DAYS
@@ -18,6 +19,7 @@ from .common import failed_record, http_error_state, kind_for, make_window, numb
 
 MAIN_POOL = {"id": "main", "label": "Codex"}
 META = {"id": "codex", "label": "OpenAI Codex", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://developers.openai.com/codex/"}
+_MAX_EXCHANGE_BYTES = 8 * 1024 * 1024
 
 
 class RateLimitsError(RuntimeError):
@@ -55,27 +57,44 @@ def _command(exe: str) -> list[str] | str:
 
 
 def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
+    deadline = monotonic() + timeout
     process = subprocess.Popen(_command(_executable() or "codex"), stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               text=True, encoding="utf-8", errors="replace", bufsize=1,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    responses: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    # At most one message for each expected ID, plus the end-of-stream marker.
+    responses: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=3)
     malformed_output = False
 
     def reader() -> None:
         nonlocal malformed_output
+        pending = {2, 3}
+        remaining = _MAX_EXCHANGE_BYTES
         try:
-            for line in process.stdout:
-                try:
-                    message = json.loads(line)
-                    if isinstance(message, dict) and message.get("id") in (2, 3):
-                        responses.put(message)
-                except (ValueError, RecursionError):
-                    malformed_output = True
+            with process.stdout as output:
+                while pending and remaining:
+                    line = output.readline(remaining + 1)
+                    if not line or len(line) > remaining:
+                        break
+                    remaining -= len(line)
+                    try:
+                        message = json.loads(line.decode("utf-8", errors="replace"))
+                    except (ValueError, RecursionError):
+                        malformed_output = True
+                        continue
+                    response_id = message.get("id") if isinstance(message, dict) else None
+                    if type(response_id) is int and response_id in pending:
+                        pending.remove(response_id)
+                        responses.put_nowait(message)
         except (OSError, ValueError):
             pass
         finally:
-            responses.put(None)
+            responses.put_nowait(None)
+
+    def receive(until: float) -> dict[str, Any] | None:
+        remaining = until - monotonic()
+        if remaining <= 0:
+            raise queue.Empty
+        return responses.get(timeout=remaining)
 
     thread = threading.Thread(target=reader, daemon=True)
     try:
@@ -86,12 +105,12 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
             {"id": 2, "method": "account/rateLimits/read", "params": None},
             {"id": 3, "method": "account/usage/read", "params": None},
         ]
-        process.stdin.write("".join(json.dumps(item) + "\n" for item in messages))
+        process.stdin.write("".join(json.dumps(item) + "\n" for item in messages).encode("utf-8"))
         process.stdin.flush()
         # app-server may answer the two reads in either order.
         received: dict[int, dict[str, Any]] = {}
         while 2 not in received:
-            message = responses.get(timeout=timeout)
+            message = receive(deadline)
             if message is None:
                 if malformed_output:
                     raise ValueError("Invalid Codex response")
@@ -106,18 +125,19 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
         result = response.get("result")
         if not isinstance(result, dict):
             raise ValueError("Invalid Codex response")
+        usage_deadline = min(deadline, monotonic() + 5)
         try:
-            while 3 not in received:
-                message = responses.get(timeout=5)
-                if message is None:
-                    break
-                received[message["id"]] = message
+            if 3 not in received:
+                history = receive(usage_deadline)
+                if history is not None:
+                    received[3] = history
         except queue.Empty:
             pass
         history_response = received.get(3)
         history_payload = history_response.get("result") if history_response and "error" not in history_response else None
         return result, history_payload
     finally:
+        cleanup_deadline = monotonic() + 2
         try:
             process.kill()
         except OSError:
@@ -131,6 +151,10 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                 process.stdin.close()
             except OSError:
                 pass
+        if thread.ident is None:
+            process.stdout.close()
+        else:
+            thread.join(timeout=max(0, cleanup_deadline - monotonic()))
 
 
 def history_from_usage(payload: Any) -> dict[str, Any] | None:

@@ -156,9 +156,9 @@ System uses a system-ui font stack without bundled theme fonts, 8 px cards and c
 ### Settings pages and screen limits
 
 Navigation is General, Quote, Theme, Colors, Shape & Size, Display, Providers,
-History, Taskbar (Windows only), and About. The last selected category is remembered locally. Up / Down moves
-between categories; below 560 px the menu becomes horizontal tabs, with Left /
-Right also supported. Tab moves from the selected category to its controls.
+History, Queue (Linux only), Taskbar (Windows only), and About. Settings remembers
+the last selected category locally. Up / Down moves between categories. Below
+560 px the menu becomes horizontal tabs, where Left / Right also work. Tab moves from the selected category to its controls.
 History displays daily token totals when a provider supplies them; Claude's local history is optional and reads local Claude Code logs.
 
 Provider order and the featured provider are under Providers, alongside the

@@ -8,11 +8,12 @@ export const settingsCategories = [
   ['display', 'Display', icon('<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>')],
   ['providers', 'Providers', icon('<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>')],
   ['history', 'History', icon('<path d="M3 11a9 9 0 1 1 3 8M3 4v7h7M12 7v5l3 2"/>')],
+  ['queue', 'Queue', icon('<path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/>')],
   ['taskbar', 'Taskbar', icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18M7 18h2M12 18h2"/>')],
   ['about', 'About', icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>')]
 ];
 
-export function mountNavigation(sections) {
+export function mountNavigation(sections, onSelect) {
   const nav = document.querySelector('.settings-shell > nav');
   const tabs = [...nav.querySelectorAll('[data-category]')];
   const narrow = matchMedia('(max-width: 559px)');
@@ -31,6 +32,7 @@ export function mountNavigation(sections) {
     active.scrollIntoView({block:'nearest', inline:'nearest'});
     try { localStorage.setItem('settings-category', selected); }
     catch { /* Navigation still works when local storage is unavailable. */ }
+    onSelect?.(selected);
   }
   for (const tab of tabs) tab.onclick = () => select(tab.dataset.category);
   nav.onkeydown = event => {
@@ -51,11 +53,15 @@ export function mountNavigation(sections) {
   let remembered;
   try { remembered = localStorage.getItem('settings-category'); }
   catch { /* Use General when storage is unavailable. */ }
+  nav.querySelector('[data-category=queue]').hidden = true;
   select(remembered === 'appearance' ? 'theme' : remembered);
+  let firstPlatform = true;
   return {
-    platform(value) {
+    platform(value, queueAvailable) {
       nav.querySelector('[data-category=taskbar]').hidden = value !== 'windows';
-      select(selected);
+      nav.querySelector('[data-category=queue]').hidden = !queueAvailable;
+      select(firstPlatform && remembered === 'queue' ? remembered : selected);
+      firstPlatform = false;
     }
   };
 }
