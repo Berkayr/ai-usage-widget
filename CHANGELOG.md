@@ -59,8 +59,7 @@ Notable changes are recorded here.
 ### Fixed
 
 * The widget keeps its configured shape and displays available quotas while provider settings load. Provider setup opens after the settings confirm it is needed.
-* Legacy migration errors are logged and the desktop app continues to start.
-* Widget sync can process pending and future requests after a worker panic unwinds.
+* Legacy migration errors are skipped and retried on the next start, and the desktop app continues to start.
 * Gemini uses the file modification time to age legacy quota snapshots without a capture timestamp.
 * Status-line hooks forward the original stdin bytes and enforce the input limit before starting the chained command.
 * Status-line hooks close the chained command's stdin even when writing to it fails.
@@ -154,7 +153,6 @@ Notable changes are recorded here.
 * Gemini preserves quota percentages when converting extreme finite remaining fractions.
 * Codex and Gemini preserve measured usage without treating oversized window durations as weekly quotas.
 * HTTP protocol errors in quota providers no longer interrupt collection for other providers.
-
 * Delayed Gemini statusline and manual refresh updates preserve newer saved quota readings.
 * Codex account history uses UTC dates to discard future daily buckets before applying its 180-day limit.
 * Gemini usage history counts a generation when a valid step timestamp follows a future timestamp.
