@@ -57,9 +57,9 @@ export function mountNavigation(sections, onSelect) {
   select(remembered === 'appearance' ? 'theme' : remembered);
   let firstPlatform = true;
   return {
-    platform(value) {
+    platform(value, queueAvailable) {
       nav.querySelector('[data-category=taskbar]').hidden = value !== 'windows';
-      nav.querySelector('[data-category=queue]').hidden = value !== 'linux';
+      nav.querySelector('[data-category=queue]').hidden = !queueAvailable;
       select(firstPlatform && remembered === 'queue' ? remembered : selected);
       firstPlatform = false;
     }

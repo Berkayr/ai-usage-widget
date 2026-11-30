@@ -139,6 +139,52 @@ class QueueTests(unittest.TestCase):
         self.assertEqual([(j["result"], j["exit_code"]) for j in self.jobs()],
                          [("launch-error", None), ("succeeded", 0)])
 
+    def test_rejects_unsafe_working_directory_before_launch(self):
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o777)
+        group_writable = self.root / "group-writable"
+        group_writable.mkdir()
+        group_writable.chmod(0o770)
+        link = self.root / "link"
+        link.symlink_to(self.root, target_is_directory=True)
+        deleted = self.root / "deleted"
+        deleted.mkdir()
+        deleted.rmdir()
+        regular_file = self.root / "file"
+        regular_file.touch()
+        foreign = self.root / "foreign"
+        foreign.mkdir()
+        lstat = os.lstat
+
+        def stat_directory(path):
+            info = lstat(path)
+            if path == foreign:
+                return os.stat_result((*info[:4], os.getuid() + 1, *info[5:]))
+            return info
+
+        self.write_quota(15)
+        private_argument = "synthetic-private-argument"
+        self.add_writer(private_argument)
+        saved = self.jobs()
+        job_id = saved[0]["id"]
+        for cwd in (shared, group_writable, link, f"{link}/", deleted, regular_file, foreign):
+            with self.subTest(cwd=cwd):
+                queue.save_jobs(self.jobs_path.parent, [{**saved[0], "cwd": str(cwd)}])
+                with (mock.patch.dict(os.environ, self.env),
+                      mock.patch.object(os, "lstat", side_effect=stat_directory),
+                      mock.patch.object(queue.subprocess, "run", return_value=mock.Mock(returncode=0)) as launch,
+                      mock.patch.object(sys, "stderr") as stderr):
+                    self.assertEqual(queue.run_due(self.jobs_path.parent), 0)
+                launch.assert_not_called()
+                message = "".join(call.args[0] for call in stderr.write.call_args_list)
+                self.assertIn(job_id, message)
+                self.assertIn("working directory", message)
+                self.assertNotIn(private_argument, message)
+                job = self.jobs()[0]
+                self.assertEqual((job["state"], job["result"], job["exit_code"]),
+                                 ("finished", "launch-error", None))
+
     def test_percent_waits_for_all_windows_and_fresh_snapshot(self):
         self.add_writer()
         self.cli("run-due")

@@ -43,11 +43,14 @@ under the same UID share that trust boundary. Keep the state path under a
 directory you control using a path without symlinks. Add only commands you
 intend to run unattended. The worker passes the stored argument vector directly
 to the executable in the original project directory, with the worker's
-environment and closed stdin.
+environment and closed stdin. Before launching a job, the worker checks that the
+recorded path is a directory owned by the current user, with group and other
+write permissions disabled and no symbolic link at the final path component.
 Use noninteractive foreground commands and an absolute executable path when the
 systemd user manager's PATH differs. Queued commands use their own network and
 credential settings. Arguments can contain sensitive data. Settings displays
-job metadata and exit codes, and the queue does not capture command output.
+job metadata and exit codes. Jobs write to the `queue run-due` process's stdout
+and stderr. The supplied systemd service discards both streams.
 
 Linux ships an opt-in systemd user timer under
 [`packaging/systemd/user/`](../../packaging/systemd/user/). Install quotacore for

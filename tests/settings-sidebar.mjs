@@ -52,7 +52,11 @@ test('Settings sidebar browser behavior', {skip}, async t => {
         if (cmd === 'get_provider_config') return {initialized:true,providers:{claude:{enabled:true,local_history:state.historyPermission},codex:{enabled:true,local_history:state.codexHistory},gemini:{enabled:false,local_history:state.geminiHistory}},disclosures:{claude:'Synthetic quota metadata',codex:'Synthetic quota metadata'},detected:{}};
         if (cmd === 'set_local_history') {state[{claude:'historyPermission',codex:'codexHistory',gemini:'geminiHistory'}[args.provider]]=args.enabled;return;}
         if (cmd === 'get_autostart') return false;
-        if (cmd === 'get_desktop_info') return {platform:'linux',layerShell:true};
+        if (cmd === 'get_desktop_info') {
+          const platform = new URLSearchParams(location.search).get('desktop') ?? 'linux';
+          if (platform === 'error') throw Error('Synthetic desktop lookup failure');
+          return {platform,layerShell:platform === 'linux'};
+        }
         if (cmd === 'get_placement_monitors') return {layerShell:true,monitors:[{name:'Synthetic display',width:1920,height:1080,primary:true}],widgetWidth:340,widgetHeight:600};
         if (cmd === 'get_runtime_diagnostics') return {paths:{python_version:'3.x',runtime_source:'synthetic'}};
         if (cmd === 'preview_settings') {await new Promise(r => setTimeout(r,5)); state.previews.push(structuredClone(args.settings)); return;}
@@ -202,6 +206,20 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     const {data} = await b.cdp('Page.captureScreenshot',{format:'png'});
     await writeFile(join(screenshots, 'queue.png'), Buffer.from(data, 'base64'));
   }
+  for (const platform of ['error','windows','macos','linux']) {
+    await b.evaluate(`localStorage.setItem('settings-category','queue')`);
+    await b.navigate('/?settings&desktop=' + platform, 'window.__SETTINGS_READY__');
+    const state = await b.evaluate(`({
+      queue: document.querySelector('[data-category=queue]').hidden,
+      panel: document.querySelector('#category-queue').hidden,
+      taskbar: document.querySelector('[data-category=taskbar]').hidden,
+      loaded: window.__FAKE_NATIVE__.calls.includes('get_queue')
+    })`);
+    const linux = platform === 'linux';
+    assert.deepEqual(state, {queue:!linux,panel:!linux,taskbar:platform !== 'windows',loaded:linux}, platform);
+  }
+  await b.navigate('/?settings&sample&platform=macos', 'window.__SETTINGS_READY__');
+  assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), true, 'Queue hidden in macOS sample');
   await b.evaluate(`localStorage.setItem('settings-category','appearance')`);
   await b.navigate('/?settings&sample', 'window.__SETTINGS_READY__');
   assert.equal(await b.evaluate(`document.querySelector('[aria-selected=true]').dataset.category`), 'theme', 'Legacy appearance category maps to Theme');
@@ -231,7 +249,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     for (const platform of ['linux','windows']) {
       await b.navigate('/?settings&sample&platform=' + platform, 'window.__SETTINGS_READY__');
       assert.equal(await b.evaluate(`document.querySelector('[data-category=taskbar]').hidden`), platform !== 'windows');
-      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), platform !== 'linux');
+      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), true, 'Queue hidden in sample');
       for (const width of [900,559,400]) {
         await b.cdp('Emulation.setDeviceMetricsOverride',{width,height:width === 900 ? 680 : 480,deviceScaleFactor:1,mobile:false});
         await b.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);

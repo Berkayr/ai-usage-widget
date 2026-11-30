@@ -225,10 +225,21 @@ Stable marks recorded live-source checks; beta adapters still need live-account 
 
 ## Command queue on Linux
 
-Use `python3 -m quotacore queue add --provider codex --when reset -- codex exec "Review the tests"`
-to schedule a command from your project. Check its state in **Settings → Queue**
-or with `python3 -m quotacore queue list`. The queue uses the existing local quota
-snapshot. See [queue usage and optional systemd setup](docs/plans/queue.md).
+The command queue is experimental and available only on Linux. Add jobs from the
+command line, for example with
+`python3 -m quotacore queue add -- codex exec "Review the tests"`.
+**Settings → Queue** shows read-only job status.
+
+Run the worker as the user who added the jobs. It runs each command from the
+directory where it was added, passes its arguments without invoking a shell,
+and inherits that user's environment from the worker process. The worker
+estimates when to start each job from the saved quota snapshot. The estimate
+can be wrong.
+
+The queue does not store or display job output. Jobs write to the
+`queue run-due` process's stdout and stderr. The supplied systemd service
+discards both streams. The optional timer requires manual installation and
+activation. See the [queue setup instructions](docs/plans/queue.md).
 
 ## How it works
 

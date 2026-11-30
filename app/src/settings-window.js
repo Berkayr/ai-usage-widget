@@ -1345,6 +1345,7 @@ async function loadSession() {
   rootDraft = structuredClone(draft);
   saved = structuredClone(rootDraft);
   if (paletteLoadError) error(paletteLoadError);
+  let queueAvailable = false;
   if (!sample) {
     snapshotProviders =
         (await settingsInvoke('get_snapshot')).snapshot?.providers ?? [];
@@ -1371,6 +1372,7 @@ async function loadSession() {
           desktop.platform !== 'linux';
       sections.taskbar.querySelector('#taskbar-settings').hidden =
           desktop.platform !== 'windows';
+      queueAvailable = desktop.platform === 'linux';
     } catch (e) {
       error(e);
     }
@@ -1402,7 +1404,7 @@ async function loadSession() {
   $('#start-at-login').disabled = !autostartAvailable;
   if(sample){ $('#desktop-layer').hidden=false; $('#desktop-layer-unavailable').hidden=true; }
   $('#linux-settings').hidden = desktopPlatform !== 'linux';
-  navigation.platform(desktopPlatform);
+  navigation.platform(desktopPlatform, queueAvailable);
   $('#data-folder').textContent = 'Data folder: ' + (desktopPlatform === 'windows'
       ? '%LOCALAPPDATA%\\quotacore' : '$XDG_STATE_HOME/quotacore (default ~/.local/state/quotacore)') +
       '. QUOTACORE_HOME overrides this location.';

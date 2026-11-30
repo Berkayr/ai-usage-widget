@@ -295,7 +295,26 @@ def finish(root, job, result, exit_code):
         save_jobs(root, jobs)
 
 
+def working_directory_error(cwd):
+    try:
+        info = os.lstat(Path(cwd))
+    except OSError as exc:
+        return f"working directory unavailable (errno {exc.errno})"
+    if not stat.S_ISDIR(info.st_mode):
+        return "working directory is not a directory or is a symbolic link"
+    if info.st_uid != os.getuid():
+        return "working directory belongs to another user"
+    if info.st_mode & 0o022:
+        return "working directory is writable by group or others"
+    return None
+
+
 def execute(root, job, worker_fd):
+    reason = working_directory_error(job["cwd"])
+    if reason:
+        print(f"Queue job {job['id']} could not start: {reason}.", file=sys.stderr)
+        finish(root, job, "launch-error", None)
+        return
     try:
         # The child keeps the worker locked if the dispatching Python process dies.
         completed = subprocess.run(job["argv"], cwd=job["cwd"], stdin=subprocess.DEVNULL,
