@@ -36,6 +36,18 @@ class OpenAIAdminProviderTests(unittest.TestCase):
         self.assertEqual(result["state"], "SCHEMA_CHANGED")
         self.assertEqual(result["meters"], [])
 
+    def test_repeated_cursor_does_not_count_a_replayed_page(self):
+        first = self.costs(2, has_more=True, next_page="next")
+        replayed = self.costs(1, has_more=True, next_page="next")
+        last = self.costs(1, has_more=False)
+        with patch.object(openai_admin, "get_json", side_effect=[
+            (first, None, None, None), (replayed, None, None, None), (last, None, None, None),
+        ]) as http:
+            result = openai_admin.read()
+        self.assertEqual(result["state"], "SOURCE_UNAVAILABLE")
+        self.assertEqual(result["meters"], [])
+        self.assertEqual(http.call_count, 2)
+
     def test_overflowing_month_total_is_rejected(self):
         first = self.costs(1e308, has_more=True, next_page="next")
         final = self.costs(1e308, has_more=False)

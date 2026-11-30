@@ -47,6 +47,23 @@ mod tests {
     }
 
     #[test]
+    fn paired_rename_between_sibling_files_does_not_wake_reader() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(path.with_extension("tmp"))
+            .add_path(path.with_extension("bak"));
+        assert!(!relevant(&event, path));
+    }
+
+    #[test]
+    fn rename_without_a_direction_wakes_reader_only_for_snapshot_path() {
+        let path = Path::new("/fixture/snapshot.json");
+        let kind = EventKind::Modify(ModifyKind::Name(RenameMode::Any));
+        assert!(relevant(&Event::new(kind).add_path(path.into()), path));
+        assert!(!relevant(&Event::new(kind).add_path(path.with_extension("tmp")), path));
+    }
+
+    #[test]
     #[ignore = "A paired rename currently treats its source path as a content update"]
     fn rename_away_from_snapshot_path_does_not_wake_reader() {
         let path = Path::new("/fixture/snapshot.json");

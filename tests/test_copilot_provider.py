@@ -56,7 +56,6 @@ class CopilotProviderTests(unittest.TestCase):
         self.assertIsNone(record["meters"][0]["remaining"])
         json.dumps(record, allow_nan=False)
 
-    @unittest.skip("Overflow originates in the shared number helper, outside this review's edit scope")
     def test_oversize_integer_does_not_prevent_valid_copilot_meter(self):
         record = self.read_payload({"quota_snapshots": {"chat": {
             "percent_remaining": 10**400, "credits_used": 2, "entitlement": 10,

@@ -74,7 +74,8 @@ def _exchange_output(pipe, stopped):
                     if windows:
                         size = PeekNamedPipe(handle)[0]
                         if size:
-                            return pipe.readinto1(memoryview(buffer)[:size])
+                            # Keep bytes that arrive after the peek in the pipe.
+                            return pipe.raw.readinto(memoryview(buffer)[:size])
                         stopped.wait(0.05)
                     elif poller.poll(50):
                         return pipe.readinto1(buffer)
@@ -112,6 +113,12 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                         continue
                     response_id = message.get("id")
                     if type(response_id) is int and response_id in pending:
+                        if b"\\u" in line:
+                            # JSON escapes can decode into unpaired surrogates.
+                            try:
+                                json.dumps(message, ensure_ascii=False).encode("utf-8")
+                            except (ValueError, RecursionError):
+                                continue
                         pending.remove(response_id)
                         responses.put_nowait(message)
         except (OSError, ValueError):

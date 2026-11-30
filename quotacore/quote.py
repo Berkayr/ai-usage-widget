@@ -5,6 +5,7 @@ import json
 import re
 from datetime import date
 from time import monotonic
+from urllib.error import HTTPError
 from urllib.parse import urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from .paths import data_path, atomic_json
@@ -24,8 +25,12 @@ class NoRedirect(HTTPRedirectHandler):
 
 def request(host, params, *, timeout=8):
     req = Request('https://' + host + '/w/api.php?' + urlencode(params), headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'})
-    with build_opener(NoRedirect).open(req, timeout=timeout) as response:
-        raw = response.read(LIMIT + 1)
+    try:
+        with build_opener(NoRedirect).open(req, timeout=timeout) as response:
+            raw = response.read(LIMIT + 1)
+    except HTTPError as exc:
+        exc.close()
+        raise
     if len(raw) > LIMIT:
         raise ValueError('Response exceeds limit')
     data = json.loads(raw)

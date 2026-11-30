@@ -61,12 +61,13 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
             payload = json.loads(read_response(response).decode("utf-8"))
         return payload, None, None, None
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return None, "AUTH_REQUIRED", "Provider rejected credentials", None
-        if exc.code == 429:
-            retry = exc.headers.get("Retry-After") if exc.headers else None
-            return None, "RATE_LIMITED", "Provider rate limited the request", retry
-        return None, "SOURCE_UNAVAILABLE", f"Provider returned HTTP {exc.code}", None
+        with exc:
+            if exc.code in (401, 403):
+                return None, "AUTH_REQUIRED", "Provider rejected credentials", None
+            if exc.code == 429:
+                retry = exc.headers.get("Retry-After") if exc.headers else None
+                return None, "RATE_LIMITED", "Provider rate limited the request", retry
+            return None, "SOURCE_UNAVAILABLE", f"Provider returned HTTP {exc.code}", None
     except (urllib.error.URLError, TimeoutError, OSError):
         return None, "SOURCE_UNAVAILABLE", "Provider request unavailable", None
     except (ValueError, UnicodeError):

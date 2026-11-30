@@ -87,9 +87,11 @@ class JetBrainsProviderTests(unittest.TestCase):
         self.write_quota()
         parse = jetbrains.parse_file
 
-        def parse_then_remove(path):
-            meters = parse(path)
-            path.unlink()
+        def parse_then_remove(source):
+            meters = parse(source)
+            if hasattr(source, "close"):
+                source.close()
+            self.path.unlink()
             return meters
 
         with patch.object(jetbrains, "quota_files", return_value=[self.path]), \
@@ -98,6 +100,26 @@ class JetBrainsProviderTests(unittest.TestCase):
         self.assertEqual(result["meters"][0]["used"], 0.12)
         self.assertEqual(result["captured_at"], result["last_success_at"])
         self.assertIsNotNone(result["captured_at"])
+
+    def test_removal_of_newest_file_before_open_uses_surviving_quota(self):
+        self.write_quota()
+        os.utime(self.path, (1_600_000_000, 1_600_000_000))
+        newest = self.root / "newest.xml"
+        newest.touch()
+        os.utime(newest, (1_700_000_000, 1_700_000_000))
+        original_open = Path.open
+
+        def remove_before_open(path, *args, **kwargs):
+            if path == newest:
+                path.unlink()
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(jetbrains, "quota_files", return_value=[self.path, newest]), \
+                patch.object(Path, "open", remove_before_open):
+            result = jetbrains.read()
+        self.assertEqual(result["state"], "OK")
+        self.assertEqual(result["meters"][0]["used"], 0.12)
+        self.assertEqual(result["captured_at"], "2020-09-13T12:26:40+00:00")
 
     def test_newest_file_preserves_legacy_quota_and_zero_top_up(self):
         self.write_quota(quota={
@@ -113,4 +135,25 @@ class JetBrainsProviderTests(unittest.TestCase):
         monthly, top_up = result["meters"]
         self.assertEqual((monthly["used"], monthly["limit"], monthly["remaining"]), (0.22, 0.2, 0))
         self.assertEqual(top_up["remaining"], 0)
+        self.assertEqual(result["captured_at"], "2023-11-14T22:13:20+00:00")
+
+    def test_atomic_replacement_before_open_uses_the_read_files_timestamp(self):
+        self.write_quota(quota={"current": 22000, "maximum": 30000})
+        replacement = self.root / "replacement.xml"
+        self.path.rename(replacement)
+        os.utime(replacement, (1_700_000_000, 1_700_000_000))
+        self.write_quota()
+        os.utime(self.path, (1_600_000_000, 1_600_000_000))
+        original_stat = Path.stat
+
+        def replace_after_stat(path, *args, **kwargs):
+            status = original_stat(path, *args, **kwargs)
+            if path == self.path:
+                replacement.replace(path)
+            return status
+
+        with patch.object(jetbrains, "quota_files", return_value=[self.path]), \
+                patch.object(Path, "stat", replace_after_stat):
+            result = jetbrains.read()
+        self.assertEqual(result["meters"][0]["used"], 0.22)
         self.assertEqual(result["captured_at"], "2023-11-14T22:13:20+00:00")

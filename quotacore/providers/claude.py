@@ -55,16 +55,17 @@ def _live() -> tuple[dict[str, Any] | None, str | None, str | None]:
             parsed = json.loads(read_response(response).decode("utf-8"))
             return (parsed, None, None) if isinstance(parsed, dict) else (None, "SCHEMA_CHANGED", "Invalid usage response")
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return None, "AUTH_REQUIRED", "Usage endpoint rejected credentials"
-        if exc.code == 429:
-            try:
-                RETRY_AFTER = max(0.0, float(exc.headers.get("Retry-After", "0")))
-            except (TypeError, ValueError):
-                RETRY_AFTER = None
-            detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
-            return None, "RATE_LIMITED", detail
-        return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
+        with exc:
+            if exc.code in (401, 403):
+                return None, "AUTH_REQUIRED", "Usage endpoint rejected credentials"
+            if exc.code == 429:
+                try:
+                    RETRY_AFTER = max(0.0, float(exc.headers.get("Retry-After", "0")))
+                except (TypeError, ValueError):
+                    RETRY_AFTER = None
+                detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
+                return None, "RATE_LIMITED", detail
+            return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return None, "SOURCE_UNAVAILABLE", "Usage endpoint unavailable or returned invalid data"
 

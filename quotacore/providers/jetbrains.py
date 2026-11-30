@@ -57,9 +57,18 @@ def read(prev=None):
             continue
         if S_ISREG(stat.st_mode):
             files.append((path, stat.st_mtime))
-    if not files: return provider_record("jetbrains", META["label"], state="NOT_INSTALLED", error="JetBrains quota file not found", category=META["category"], auth=META["auth"])
-    path, mtime = max(files, key=lambda item: item[1])
-    meters = parse_file(path)
+    for path, _ in sorted(files, key=lambda item: item[1], reverse=True):
+        try:
+            with path.open("rb") as source:
+                stat = os.fstat(source.fileno())
+                meters = parse_file(source) if S_ISREG(stat.st_mode) else None
+        except FileNotFoundError:
+            continue
+        except OSError:
+            meters = None
+        break
+    else:
+        return provider_record("jetbrains", META["label"], state="NOT_INSTALLED", error="JetBrains quota file not found", category=META["category"], auth=META["auth"])
     if not meters: return provider_record("jetbrains", META["label"], state="SCHEMA_CHANGED", error="JetBrains quota file has an unsupported format", category=META["category"], auth=META["auth"])
-    stamp = timestamp(mtime)
+    stamp = timestamp(stat.st_mtime)
     return provider_record("jetbrains", META["label"], state="OK", source="local-file", captured_at=stamp, last_success_at=stamp, meters=meters, category=META["category"], auth=META["auth"])

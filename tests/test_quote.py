@@ -4,7 +4,9 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from io import BytesIO
 from unittest.mock import patch
+from urllib.error import HTTPError
 from quotacore import quote
 
 TODAY = date(2026, 11, 3)
@@ -94,6 +96,16 @@ class QuoteTests(unittest.TestCase):
             response.read.return_value = body
             self.assertEqual(quote.request('en.wikiquote.org', {'action': 'query'}), {})
             response.read.assert_called_once_with(quote.LIMIT + 1)
+
+    def test_http_error_closes_body_and_preserves_failure(self):
+        with BytesIO(b"fixture") as body:
+            failure = HTTPError("https://example.invalid", 429, "limited", {}, body)
+            with patch.object(quote, 'build_opener') as opener:
+                opener.return_value.open.side_effect = failure
+                with self.assertRaises(HTTPError) as raised:
+                    quote.request('en.wikiquote.org', {'action': 'query'})
+            self.assertIs(raised.exception, failure)
+            self.assertTrue(body.closed)
 
     def test_cached_card_with_null_anniversaries_can_still_show_daily_quote(self):
         card = {'quote': 'Fictional quote', 'author': 'Example Author',

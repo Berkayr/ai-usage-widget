@@ -47,6 +47,10 @@ class ExchangeOrder(unittest.TestCase):
         request = {"id": 2, "method": "fixture/request", "params": {}}
         self.assertEqual(self.exchange(request, LIMITS, USAGE), (LIMITS["result"], USAGE["result"]))
 
+    def test_unpaired_surrogate_does_not_consume_response_id(self):
+        invalid = {"id": 2, "result": {"rateLimits": {"planType": "\ud800"}}}
+        self.assertEqual(self.exchange(invalid, LIMITS, USAGE), (LIMITS["result"], USAGE["result"]))
+
     def test_invalid_utf8_does_not_consume_response_id(self):
         invalid = b'{"id":2,"result":{"rateLimits":{"planType":"\xff"}}}\n'
         valid = b"".join(json.dumps(item).encode("utf-8") + b"\n" for item in (LIMITS, USAGE))
@@ -58,6 +62,49 @@ class ExchangeOrder(unittest.TestCase):
             with mock.patch.object(codex, "_executable", return_value="fixture"), \
                  mock.patch.object(codex.subprocess, "Popen", return_value=child):
                 self.assertEqual(codex._exchange(), (LIMITS["result"], USAGE["result"]))
+
+    def test_windows_data_arriving_after_peek_is_read_on_next_poll(self):
+        notice = b'{"method":"fixture"}\n'
+        replies = b"".join(json.dumps(item).encode("utf-8") + b"\n" for item in (LIMITS, USAGE))
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(read_fd, "rb") as output, os.fdopen(write_fd, "wb") as writer:
+            writer.write(notice)
+            writer.flush()
+
+            if os.name == "nt":
+                from _winapi import PeekNamedPipe as native_peek
+                from msvcrt import get_osfhandle
+            else:
+                import array
+                import fcntl
+                import termios
+
+                def native_peek(fd):
+                    available = array.array("i", [0])
+                    fcntl.ioctl(fd, termios.FIONREAD, available, True)
+                    return available[0], 0
+
+                def get_osfhandle(fd):
+                    return fd
+
+            def peek_with_arrival(handle):
+                available = native_peek(handle)
+                if peek_pipe.call_count == 1:
+                    writer.write(replies)
+                    writer.flush()
+                return available
+
+            peek_pipe = mock.Mock(side_effect=peek_with_arrival)
+            modules = {"_winapi": mock.Mock(PeekNamedPipe=peek_pipe),
+                       "msvcrt": mock.Mock(get_osfhandle=get_osfhandle)}
+            child = mock.Mock(stdin=io.BytesIO(), stdout=output)
+            windows_os = mock.Mock(wraps=os)
+            windows_os.name = "nt"
+            with mock.patch.dict(sys.modules, modules), \
+                 mock.patch.object(codex, "os", windows_os), \
+                 mock.patch.object(codex, "_executable", return_value="fixture"), \
+                 mock.patch.object(codex.subprocess, "Popen", return_value=child):
+                self.assertEqual(codex._exchange(timeout=1), (LIMITS["result"], USAGE["result"]))
 
     def test_unrecognized_ids_and_optional_error_do_not_block_limits(self):
         noise = [None, [], {"id": "2", "result": {}}, {"id": 2.0, "result": {}}]

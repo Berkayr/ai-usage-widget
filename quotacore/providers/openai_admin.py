@@ -40,6 +40,7 @@ def read(prev=None):
     )
     total = 0.0
     page = None
+    seen_pages = set()
     max_pages = 5
     for page_number in range(1, max_pages + 1):
         q = {"start_time": int(start), "bucket_width": "1d", "limit": 31}
@@ -58,8 +59,12 @@ def read(prev=None):
                     page = None
                 if not page:
                     s, e = "SCHEMA_CHANGED", "Missing cost report page cursor"
+                elif page in seen_pages:
+                    s, e = "SOURCE_UNAVAILABLE", "Unexpected costs response"
                 elif page_number == max_pages:
                     s, e = "SOURCE_UNAVAILABLE", "Cost report exceeds the page limit"
+                else:
+                    seen_pages.add(page)
         if s:
             if prev and prev.get("meters"):
                 o = dict(prev)

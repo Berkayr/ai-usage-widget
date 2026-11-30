@@ -98,7 +98,8 @@ class ProviderFailures(unittest.TestCase):
                 with self.subTest(provider=provider, case=case):
                     self.http.reset_mock()
                     if isinstance(case, int):
-                        err = HTTPError("https://example.invalid", case, "fixture", {"Retry-After": "30"}, None)
+                        body = io.BytesIO()
+                        err = HTTPError("https://example.invalid", case, "fixture", {"Retry-After": "30"}, body)
                         self.addCleanup(err.close)
                         self.http.side_effect = err
                     elif case == "timeout":
@@ -110,6 +111,8 @@ class ProviderFailures(unittest.TestCase):
                             state = "SOURCE_UNAVAILABLE"
                     self.check_collection(provider, state)
                     self.http.assert_called_once()
+                    if isinstance(case, int):
+                        self.assertTrue(body.closed)
 
     def test_copilot_cli_has_no_usable_login(self):
         for outcome in (subprocess.CompletedProcess([], 1, stdout=""), subprocess.CompletedProcess([], 0, stdout=""),

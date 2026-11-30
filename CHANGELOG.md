@@ -6,7 +6,10 @@ Notable changes are recorded here.
 
 ### Fixed
 
-* OpenAI and Anthropic API spend show a report error when a cost amount is missing or invalid.
+* OpenAI and Anthropic API spend reject incomplete reports with invalid costs or pagination, including repeated page cursors.
+* Codex quota refreshes on Windows keep reading when a reply arrives between pipe checks. Malformed replies are skipped, and a timed-out refresh releases its output pipe.
+* JetBrains AI credit readings use the timestamp of the file that supplied the credits. If the newest file disappears before it opens, the reader tries the next newest file.
+* DeepSeek rejects balance reports with a missing or invalid total instead of showing an empty successful reading.
 
 ## [0.2.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.0...v0.2.1) (2026-11-28)
 
