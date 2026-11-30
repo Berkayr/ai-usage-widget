@@ -234,7 +234,8 @@ Run the worker as the user who added the jobs. It runs each command from the
 directory where it was added, passes its arguments without invoking a shell,
 and inherits that user's environment from the worker process. The worker
 estimates when to start each job from the saved quota snapshot. The estimate
-can be wrong.
+can be wrong. A job that leaves a background process running blocks later
+jobs until that process exits.
 
 The queue does not store or display job output. Jobs write to the
 `queue run-due` process's stdout and stderr. The supplied systemd service
