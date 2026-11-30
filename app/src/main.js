@@ -236,7 +236,8 @@ function draw(snapshot, noData = false) {
           !selectedProviders.some(provider => (provider.baseId || provider.id) === group.provider.id &&
             provider.windows?.some(window => window.id === row.source_window_id &&
               (window.pool?.id || 'main') === pool.id && !window.hidden_by_default))).length, 0), 0);
-      limitsTrigger.textContent = compact || !more ? 'All limits' : `${more} more ${more === 1 ? 'limit' : 'limits'}`;
+      limitsTrigger.textContent = inlineLimitsOpen ? 'Hide limits' : compact || !more
+        ? 'All limits' : `${more} more ${more === 1 ? 'limit' : 'limits'}`;
     }
     const selectedBaseIds = new Set(selectedProviders.map(p => p.baseId || p.id));
     const historyProviders = round ? originalVisible.filter(p => selectedBaseIds.has(p.id)) : originalVisible;
@@ -456,6 +457,7 @@ function closeMenu() {
 }
 $('#widget').addEventListener('contextmenu', event => {
   event.preventDefault();
+  if (limitsPanel?.matches('dialog')) return;
   clearTimeout(menuCloseTimer);
   const opening = menu.hidden;
   menu.hidden = false;

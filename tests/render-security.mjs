@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
 import { escapeHtml, safeState } from '../app/src/themes/shared/safety.js';
+import { visibleLimitMeters } from '../app/src/limits.js';
 const attack = '\" data-probe=\"injected\"><img src=x onerror=alert(1)>';
 assert.equal(safeState(attack), 'SOURCE_UNAVAILABLE');
 assert.equal(safeState('ok'), 'OK');
@@ -49,3 +51,34 @@ assert.ok(!details.includes('<img'));
 assert.match(details, /&lt;img[^\n]+continued/);
 assert.match(details, /Next reported expiry/);
 assert.match(details, /Stale/);
+
+test('All limits shows compact quota labels, bars and relative resets in legacy and projected snapshots', () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const sessionReset = new Date(now + 159 * 60000).toISOString();
+  const weeklyReset = new Date(now + 38 * 3600000).toISOString();
+  const windows = [
+    { id: 'five_hour', label: '5 hour', kind: 'session', used_percent: 0, resets_at: sessionReset },
+    { id: 'seven_day', label: '7 day', kind: 'weekly', used_percent: 61, resets_at: weeklyReset },
+    { id: 'opus', label: 'Opus · weekly', kind: 'weekly', used_percent: 17, estimated: true,
+      hidden_by_default: true, pool: {id: 'opus', label: 'Opus'} },
+    { id: 'extra', label: 'Fable', raw_label: 'New quota', kind: 'other', used_percent: null,
+      resets_at: sessionReset, hidden_by_default: true, pool: {id: 'fable', label: 'Fable'} },
+  ];
+  const limit_meters = windows.map(w => ({id: w.id, unit: '%', label: w.raw_label || w.label,
+    kind: w.kind, used: w.used_percent, limit: 100, primary: !w.hidden_by_default, pool: w.pool,
+    estimated: w.estimated, resets_at: w.resets_at}));
+  for (const measurements of [{windows}, {limit_meters}]) {
+    const provider = {id: 'claude', label: 'Claude Code', state: 'OK', ...measurements};
+    const html = limitsMarkup(visibleLimitMeters([provider], {showExtraWindows: true}), now);
+    assert.equal(html.match(/Claude Code/g).length, 1);
+    assert.doesNotMatch(html, /<h4>Opus<\/h4>|>5 hour<|>7 day</);
+    assert.match(html, /<h4>Fable<\/h4>/);
+    assert.match(html, /<strong>5-hour<\/strong><b [^>]+>0%<\/b><\/div><span [^>]+--used:0%/);
+    assert.match(html, /<strong>Weekly<\/strong><b [^>]+>61%<\/b><\/div><span [^>]+--used:61%/);
+    assert.match(html, /<strong>Opus · weekly<\/strong><b [^>]+>~17%<\/b><\/div><span [^>]+--used:17%/);
+    assert.match(html, /<strong>New quota<\/strong><\/div><span [^>]+data-severity="unknown"[^>]+>.*Usage unavailable/);
+    assert.match(html, /title="Resets [^"]+">2h 39m<\/time>/);
+    assert.match(html, /title="Resets [^"]+">1d 14h<\/time>/);
+    assert.doesNotMatch(html, />Resets /);
+  }
+});
