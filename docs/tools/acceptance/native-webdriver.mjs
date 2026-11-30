@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs';
 import {mkdtemp, mkdir, readFile, realpath, writeFile, rm, rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
+import {checkGeometry, waitForGeometry} from './window-geometry.mjs';
 
 assert.equal(process.env.CI, 'true', 'Native acceptance is restricted to CI');
 const windows = process.platform === 'win32';
@@ -16,7 +17,7 @@ if (windows) {
   }
 }
 const binary = resolve(`app/src-tauri/target/debug/ai-usage${windows ? '.exe' : ''}`);
-const output = resolve('native-artifacts');
+const output = resolve(process.env.AI_USAGE_NATIVE_ARTIFACTS ?? 'native-artifacts');
 await mkdir(output, {recursive:true});
 // Hosted Windows runners expose an 8.3 temp path (RUNNER~1) that Edge does not resolve.
 const root = await realpath(await mkdtemp(join(tmpdir(), 'ai-usage-native-')));
@@ -78,10 +79,10 @@ async function request(method, path, body, timeout = 30000) {
   if (!response.ok || result.value?.error) throw Error(`${method} ${path}: ${JSON.stringify(result)}`);
   return result.value;
 }
-const command = (method, path, body) => request(method, `/session/${session}${path}`, body);
+const command = (method, path, body, timeout) => request(method, `/session/${session}${path}`, body, timeout);
 const execute = script => command('POST', '/execute/sync', {script, args:[]});
-async function asyncScript(expression) {
-  const result = await command('POST', '/execute/async', {script:`const done=arguments[arguments.length-1]; Promise.resolve().then(async()=>(${expression})).then(value=>done({value}),error=>done({error:String(error)}));`,args:[]});
+async function asyncScript(expression, timeout) {
+  const result = await command('POST', '/execute/async', {script:`const done=arguments[arguments.length-1]; Promise.resolve().then(async()=>(${expression})).then(value=>done({value}),error=>done({error:String(error)}));`,args:[]}, timeout);
   assert(!result.error, result.error);
   return result.value;
 }
@@ -122,40 +123,24 @@ async function save() {
   await waitFor(()=>execute("return ['success','clean'].includes(document.querySelector('#status').dataset.state) && document.querySelector('#save').disabled"),'Native Save did not complete');
   return JSON.parse(await readFile(settingsPath,'utf8'));
 }
-async function geometry(name) {
-  await new Promise(r=>setTimeout(r,350));
+async function geometry(name, expected) {
   await selectWindow("document.querySelector('#gear')");
-  // The window manager applies the fitted height asynchronously after a save.
-  for (let tries=0;tries<30;tries++) {
-    if (await execute("return document.querySelector('#widget').getBoundingClientRect().bottom<=innerHeight+1")) break;
-    await new Promise(r=>setTimeout(r,100));
-  }
-  let native, dom;
-  // X11 reports a new size only after the window manager has applied it.
-  for (let tries=0;tries<30;tries++) {
-  native = await asyncScript(`(async()=>{
+  // Native position and size can arrive in separate window-manager events.
+  const {native,dom} = await waitForGeometry(timeout => asyncScript(`(async()=>{
     const invoke=window.__TAURI_INTERNALS__.invoke;
     const size=await invoke('plugin:window|outer_size',{label:'main'});
     const inner=await invoke('plugin:window|inner_size',{label:'main'});
     const position=await invoke('plugin:window|outer_position',{label:'main'});
     const dpi=await invoke('plugin:window|scale_factor',{label:'main'});
-    return {size,inner,position,dpi};
-  })()`);
-  dom = await execute(`const shell=document.querySelector('#widget').getBoundingClientRect();return {marks:document.querySelectorAll('.provider-card,.dial-value').length,shape:document.documentElement.dataset.shape,width:innerWidth,height:innerHeight,shell:shell.toJSON(),overflow:[...document.querySelectorAll('.provider-card')].filter(el=>getComputedStyle(el).visibility!=='hidden').some(el=>{const r=el.getBoundingClientRect();return r.right>shell.right+1||r.bottom>shell.bottom+1||r.left<shell.left-1||r.top<shell.top-1}),screen:{width:screen.width,height:screen.height}};`);
-  if (Math.abs(native.inner.width/native.dpi-dom.width)<3 && Math.abs(native.inner.height/native.dpi-dom.height)<3 && (!['circle','square'].includes(dom.shape) || Math.abs(native.inner.width-native.inner.height)<=3)) break;
-  await new Promise(r=>setTimeout(r,100));
-  }
-  assert(Math.abs(native.inner.width/native.dpi-dom.width)<3, `Native width disagrees with DOM viewport: ${name} ${native.inner.width}/${native.dpi} vs ${dom.width}`);
-  assert(Math.abs(native.inner.height/native.dpi-dom.height)<3, `Native height disagrees with DOM viewport: ${name} ${native.inner.height}/${native.dpi} vs ${dom.height}`);
-  assert(dom.marks>0,'Fictional quota marks missing; empty-window geometry is insufficient');
-  assert.equal(dom.shape, name.split('-')[0]);
-  if(['circle','square'].includes(dom.shape)) assert(Math.abs(native.inner.width-native.inner.height)<=3,`Fixed shape native window is not square: ${native.inner.width}x${native.inner.height}`);
-  assert(!dom.overflow,'Native provider cards clipped');
-  assert(dom.shell.right<=dom.width+1 && dom.shell.bottom<=dom.height+1,`Widget outside real window: ${name} shell ${dom.shell.right}x${dom.shell.bottom} in ${dom.width}x${dom.height}`);
-  assert(native.size.width>0 && native.size.height>0,'Missing outer window size');
-  assert(native.position.x>=-1 && native.position.y>=-1,'Widget outside screen origin');
-  assert(native.position.x+native.size.width<=dom.screen.width*native.dpi+3,'Outer window exceeds screen width');
-  assert(native.position.y+native.size.height<=dom.screen.height*native.dpi+3,'Outer window exceeds screen height');
+    const shell=document.querySelector('#widget').getBoundingClientRect();
+    const overflow=[...document.querySelectorAll('.provider-card')].filter(el=>getComputedStyle(el).visibility!=='hidden').some(el=>{
+      const r=el.getBoundingClientRect();
+      return r.right>shell.right+1||r.bottom>shell.bottom+1||r.left<shell.left-1||r.top<shell.top-1;
+    });
+    return {native:{size,inner,position,dpi},dom:{marks:document.querySelectorAll('.provider-card,.dial-value').length,
+      shape:document.documentElement.dataset.shape,width:innerWidth,height:innerHeight,shell:shell.toJSON(),
+      overflow,screen:{width:screen.width,height:screen.height}}};
+  })()`, timeout), sample => checkGeometry(name, sample, expected));
   await screenshot(name);
   await writeFile(join(output,`${name}.json`),JSON.stringify({native,dom},null,2));
   return native.size;
@@ -188,7 +173,7 @@ try {
   await writeFile(join(state,'config.json'),JSON.stringify({initialized:true,providers:Object.fromEntries(ids.map(id=>[id,{enabled:['claude','codex','gemini'].includes(id)}]))}));
   await writeSnapshotFixture();
   await waitFor(()=>execute("return document.querySelectorAll('.provider-card').length>0"),'Fictional snapshot was not rendered');
-  let medium, small;
+  let small;
   for(const shape of ['portrait','landscape','square','circle','pill']) for(const preset of ['Small','Medium','Large','X-Large','2X-Large']) {
     await openSettings();
     await click('[data-category="shape-size"]');
@@ -203,13 +188,17 @@ try {
     await click(`[data-size="${preset}"]`);
     assert.equal(await execute("return document.querySelector('#fit-screen').disabled"),shape!=='portrait');
     const disk=await save();assert.equal(disk.shape,shape);assert.equal(disk.sizePreset,preset);
-    const size=await geometry(`${shape}-${preset}`);
+    // Xvfb has one full-screen work area. Check that growing the preset preserves its right anchor.
+    const rightInset = !windows && shape==='portrait' && ['Small','Medium'].includes(preset)
+      ? Math.max(8,disk.linux.margin) : undefined;
+    const growing = shape==='portrait' && preset==='Medium';
+    if (growing) assert(small,'Portrait Small geometry is required before Medium');
+    const size=await geometry(`${shape}-${preset}`, {rightInset, previousWidth:growing ? small.width : undefined});
     if(windows && ['circle','pill'].includes(shape)) {
       await new Promise(r=>setTimeout(r,100));
       checkWindowRegion(shape);
     }
     console.log(`PASS: ${shape}/${preset}: outer ${size.width}x${size.height}; disk matches`);
-    if(shape==='portrait' && preset==='Medium') medium=size;
     if(shape==='portrait' && preset==='Small') small=size;
   }
   await openSettings();
@@ -235,7 +224,6 @@ try {
   await click('[data-category="general"]');
   await click('#show-extra-windows');
   assert.equal((await save()).showExtraWindows, false);
-  assert(medium.width>small.width,'Portrait Medium must be wider than Small');
   await openSettings();await click('[data-category="shape-size"]');await click('[data-shape="portrait"]');await click('#fit-screen');
   assert.equal((await save()).sizeMode,'screen');
   for(const fraction of ['1','0.75','0.5',String(1/3)]) {

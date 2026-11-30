@@ -88,20 +88,27 @@ fn window_frame(window: &tauri::WebviewWindow) -> Result<(u32,u32),String> {
 pub fn resize(window: &tauri::WebviewWindow, settings: &Settings, width: u32, height: u32) -> Result<(),String> {
     // Capture the frame before set_size: Windows can still report the previous size afterward.
     #[cfg(windows)] let frame=window_frame(window)?;
-    window.set_size(tauri::PhysicalSize::new(width,height)).map_err(|e|e.to_string())?;
+    let size=tauri::PhysicalSize::new(width,height);
+    #[cfg(target_os="linux")]
+    let logical=size.to_logical::<u32>(window.scale_factor().map_err(|e|e.to_string())?);
+    #[cfg(not(target_os="linux"))]
+    window.set_size(size).map_err(|e|e.to_string())?;
     #[cfg(windows)] { apply_size(window,settings,Some(((width,height),frame))) }
-    #[cfg(not(windows))] { apply(window,settings) }
+    #[cfg(target_os="linux")] { apply_size(window,settings,Some(logical)) }
+    #[cfg(not(any(windows,target_os="linux")))] { apply(window,settings) }
 }
 pub fn apply(window: &tauri::WebviewWindow, settings: &Settings) -> Result<(),String> {
-    apply_size(window,settings,#[cfg(windows)] None)
+    apply_size(window,settings,#[cfg(any(windows,target_os="linux"))] None)
 }
-fn apply_size(window: &tauri::WebviewWindow, settings: &Settings, #[cfg(windows)] requested: Option<((u32,u32),(u32,u32))>) -> Result<(),String> {
+fn apply_size(window: &tauri::WebviewWindow, settings: &Settings, #[cfg(windows)] requested: Option<((u32,u32),(u32,u32))>, #[cfg(target_os="linux")] requested: Option<tauri::LogicalSize<u32>>) -> Result<(),String> {
     let list=configured_monitors(window,settings);
     let p=&settings.placement;
     let Some(monitor)=selected(&list,settings) else { return window.hide().map_err(|e|e.to_string()); };
     #[cfg(target_os="linux")]
     if linux::recreate_layer(window.label(), true) { return Ok(()); }
-    #[cfg(not(windows))] let (width,height)=widget_size(window);
+    #[cfg(target_os="linux")]
+    let (width,height)=requested.map_or_else(||widget_size(window), |size|(size.width.max(1),size.height.max(1)));
+    #[cfg(not(any(windows,target_os="linux")))] let (width,height)=widget_size(window);
     #[cfg(windows)] let ((width,height),frame)=match requested {
         Some((inner,frame))=>((inner.0.saturating_add(frame.0),inner.1.saturating_add(frame.1)),frame),
         None=>(widget_size(window),window_frame(window)?),
@@ -112,9 +119,16 @@ fn apply_size(window: &tauri::WebviewWindow, settings: &Settings, #[cfg(windows)
     #[cfg(not(windows))]
     let clipped=(width.min(monitor.width.saturating_sub(2*margin).max(1)),height.min(monitor.height.saturating_sub(2*margin).max(1)));
     #[cfg(windows)] let (clipped,clipped_inner)=windows_size((width.saturating_sub(frame.0),height.saturating_sub(frame.1)),frame,(monitor.width,monitor.height),margin);
+    // GTK allocation can lag behind a resize. Use the same logical size for sizing and placement.
+    #[cfg(target_os="linux")]
+    if requested.is_some() || clipped!=(width,height) {
+        use gtk::prelude::*;
+        let gtk=window.gtk_window().map_err(|e|e.to_string())?;
+        if linux::layered(window.label()) { gtk.set_size_request(clipped.0 as i32,clipped.1 as i32); }
+        else { gtk.resize(clipped.0 as i32,clipped.1 as i32); }
+    }
+    #[cfg(not(target_os="linux"))]
     if clipped!=(width,height) {
-        // A size request is a minimum: on X11 it would pin the window at this height for good.
-        #[cfg(target_os="linux")] { use gtk::prelude::*;if let Ok(gtk)=window.gtk_window() {if linux::layered(window.label()) {gtk.set_size_request(clipped.0 as i32,clipped.1 as i32);} else {gtk.resize(clipped.0 as i32,clipped.1 as i32);}} }
         #[cfg(windows)] {window.set_size(tauri::PhysicalSize::new(clipped_inner.0,clipped_inner.1)).map_err(|e|e.to_string())?;}
         #[cfg(not(any(target_os="linux",windows)))] {let _=window.set_size(tauri::PhysicalSize::new(clipped.0,clipped.1));}
     }
@@ -132,7 +146,7 @@ fn apply_size(window: &tauri::WebviewWindow, settings: &Settings, #[cfg(windows)
         }
         if linux::layered(window.label()) { linux::place(window,&settings.linux,&monitor.name,monitor.x+x,monitor.y+y); if !window.is_visible().unwrap_or(false) { let _=window.show(); } return Ok(()); }
     }
-    #[cfg(target_os="linux")] { use gtk::prelude::*; if let Ok(gtk)=window.gtk_window() { let desired=(monitor.x+x,monitor.y+y); if gtk.position()!=desired { gtk.move_(desired.0,desired.1); } if !window.is_visible().unwrap_or(false) {let _=window.show();} return Ok(()); } }
+    #[cfg(target_os="linux")] { use gtk::prelude::*; if let Ok(gtk)=window.gtk_window() { let desired=(monitor.x+x,monitor.y+y); if requested.is_some() || gtk.position()!=desired { gtk.move_(desired.0,desired.1); } if !window.is_visible().unwrap_or(false) {let _=window.show();} return Ok(()); } }
     let desired=tauri::PhysicalPosition::new(monitor.x+x,monitor.y+y);
     if window.outer_position().ok()!=Some(desired) { window.set_position(desired).map_err(|e|e.to_string())?; }
     if !window.is_visible().unwrap_or(false) { let _=window.show(); }

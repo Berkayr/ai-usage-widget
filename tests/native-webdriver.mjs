@@ -5,10 +5,37 @@ import {promisify} from 'node:util';
 import {mkdtemp, mkdir, copyFile, writeFile, readFile, stat, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve, dirname, delimiter} from 'node:path';
+import {checkGeometry, waitForGeometry} from '../docs/tools/acceptance/window-geometry.mjs';
 
 const run = promisify(execFile);
 const runner = resolve('docs/tools/acceptance/native-webdriver.mjs');
 const snapshotFixture = new URL('../app/src/sample-snapshot.json', import.meta.url);
+
+function geometryAt(x, width = 480) {
+  const size = {width, height: 640};
+  return {
+    native: {size, inner: size, position: {x, y: 12}, dpi: 1},
+    dom: {...size, shape: 'portrait', marks: 3, overflow: false,
+      shell: {right: width, bottom: 640}, screen: {width: 1920, height: 1080}},
+  };
+}
+
+test('geometry waits for the new native position after the size and viewport already match', async () => {
+  const settled = geometryAt(1428);
+  const old = geometryAt(1578, 330);
+  const samples = [old, old, geometryAt(1578), settled, geometryAt(1427), settled, settled];
+  const result = await waitForGeometry(() => samples.shift(),
+    sample => checkGeometry('portrait-Medium', sample, {rightInset: 12, previousWidth: 330}), {interval: 0});
+  assert.deepEqual(result, settled);
+  assert.equal(samples.length, 0);
+});
+
+test('geometry rejects persistent overflow and a lost right inset', async () => {
+  for (const [x, message] of [[1578, /Outer window exceeds screen width/], [1440, /Right inset changed/]]) {
+    await assert.rejects(waitForGeometry(() => geometryAt(x),
+      sample => checkGeometry('portrait-Medium', sample, {rightInset: 12}), {timeout: 30, interval: 5}), message);
+  }
+});
 
 for (const stage of ['session', 'command']) test(`native ${stage} failures print bounded diagnostics and clean up isolated state`, {skip:process.platform==='win32'}, async () => {
   const root = await mkdtemp(join(tmpdir(), 'ai-usage-driver-test-'));
