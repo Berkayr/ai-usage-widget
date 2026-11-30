@@ -23,7 +23,7 @@ mod window_effects;
 #[cfg(target_os = "linux")]
 mod linux_blur;
 use std::io::Write;
-use std::{fs, path::PathBuf, sync::Mutex, thread, time::{Duration, Instant}};
+use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU64, Ordering}}, thread, time::{Duration, Instant}};
 use tauri::{Emitter, Manager};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -89,8 +89,22 @@ impl Default for TaskbarSettings {
 #[derive(Clone, Serialize)]
 struct SnapshotEvent { snapshot: Option<Value> }
 
+fn expand_home(path: &Path) -> PathBuf {
+    if let Ok(relative) = path.strip_prefix("~") {
+        if let Some(home) = dirs::home_dir() {
+            if relative.as_os_str().is_empty() {
+                return home;
+            }
+            return home.join(relative);
+        }
+    }
+    path.to_path_buf()
+}
+
 fn snapshot_path() -> PathBuf {
-    if let Some(home) = std::env::var_os("QUOTACORE_HOME") { return PathBuf::from(home).join("snapshot.json"); }
+    if let Some(home) = std::env::var_os("QUOTACORE_HOME") {
+        return expand_home(Path::new(&home)).join("snapshot.json");
+    }
     #[cfg(target_os = "windows")] { return std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| dirs::home_dir().unwrap())).join("quotacore").join("snapshot.json"); }
     #[cfg(not(target_os = "windows"))] { std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| dirs::home_dir().unwrap().join(".local").join("state")).join("quotacore").join("snapshot.json") }
 }
@@ -154,34 +168,79 @@ fn refresh(requested: Instant) -> RefreshResult {
         Ok(read_snapshot())
     })
 }
+async fn collect_provider_config(operation: &'static str, args: Vec<String>) -> Result<Value, String> {
+    static PROVIDER_CONFIG_LOCK: Mutex<()> = Mutex::new(());
+    tauri::async_runtime::spawn_blocking(move || {
+        // Serialize the collector's read-modify-write operations on provider config.
+        let _guard = PROVIDER_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        collector(operation, &args)
+    })
+    .await
+    .map_err(|_| "Provider config worker unavailable".to_string())?
+}
+
 #[tauri::command]
-fn get_provider_config() -> Result<Value, String> { collector("provider-config", &[]) }
+async fn get_provider_config() -> Result<Value, String> {
+    collect_provider_config("provider-config", Vec::new()).await
+}
 #[tauri::command]
-fn configure_providers(app: tauri::AppHandle, providers: Vec<String>) -> Result<(), String> {
+async fn configure_providers(app: tauri::AppHandle, providers: Vec<String>) -> Result<(), String> {
     const IDS: &[&str] = &["claude", "codex", "gemini", "copilot", "openrouter", "deepseek", "jetbrains", "zai", "moonshot", "siliconflow", "openai_admin", "anthropic_admin"];
     if providers.iter().any(|id| !IDS.contains(&id.as_str())) { return Err("Unknown provider".into()); }
-    collector("configure", &providers)?;
+    collect_provider_config("configure", providers).await?;
     let _=app.emit("provider-config-changed", ());
     Ok(())
 }
 #[tauri::command]
-fn set_local_history(app: tauri::AppHandle, enabled: bool, provider: Option<String>) -> Result<(), String> {
+async fn set_local_history(app: tauri::AppHandle, enabled: bool, provider: Option<String>) -> Result<(), String> {
     let provider = provider.unwrap_or_else(|| "claude".into());
     if !["claude", "gemini"].contains(&provider.as_str()) { return Err("Unknown history provider".into()); }
-    collector("local-history", &[if enabled {"on".into()} else {"off".into()}, "--provider".into(), provider])?;
+    let mode = if enabled { "on" } else { "off" };
+    collect_provider_config("local-history", vec![mode.into(), "--provider".into(), provider]).await?;
     let _=app.emit("provider-config-changed", ());
     Ok(())
 }
 fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
     use std::fs::OpenOptions;
-    fs::create_dir_all(path.parent().ok_or("Invalid data path")?).map_err(|e| e.to_string())?;
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let parent = path.parent().ok_or("Invalid data path")?;
+    let name = path.file_name().ok_or("Invalid data path")?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+
     let mut options = OpenOptions::new();
-    options.write(true).create(true);
-    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
-    let mut file = options.open(&path).map_err(|e| e.to_string())?;
-    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e|e.to_string())?; }
-    file.set_len(0).map_err(|e|e.to_string())?;
-    file.write_all(&bytes).map_err(|e|e.to_string())
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let (temporary, mut file) = loop {
+        let mut filename = std::ffi::OsString::from(".");
+        filename.push(name);
+        let counter = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        filename.push(format!(".tmp-{}-{counter}", std::process::id()));
+        let temporary = parent.join(filename);
+        match options.open(&temporary) {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    let written = (|| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })();
+    drop(file);
+    let result = written.and_then(|()| fs::rename(&temporary, &path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(|error| error.to_string())
 }
 fn configure_python(app: &tauri::App) {
     if let Ok(root) = app.path().resource_dir() {
@@ -501,6 +560,93 @@ pub fn run() {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    struct WriteTestDir(PathBuf);
+
+    impl WriteTestDir {
+        fn new(case: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("ai-usage-private-write-{case}-{}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+    }
+
+    impl Drop for WriteTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn private_write_replaces_existing_file_without_temp_leftovers() {
+        let root = WriteTestDir::new("replace");
+        let target = root.0.join("settings.json");
+        let previous = root.0.join("previous.json");
+        fs::write(&target, b"old settings").unwrap();
+        fs::hard_link(&target, &previous).unwrap();
+
+        private_write(target.clone(), b"new settings".to_vec()).unwrap();
+
+        assert_eq!(fs::read(&target).unwrap(), b"new settings");
+        assert_eq!(fs::read(previous).unwrap(), b"old settings");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn private_write_preserves_existing_data_on_failure() {
+        let root = WriteTestDir::new("rename-failure");
+        let target = root.0.join("window.json");
+        fs::create_dir(&target).unwrap();
+        let existing = target.join("existing.json");
+        fs::write(&existing, b"old data").unwrap();
+
+        assert!(private_write(target, b"new data".to_vec()).is_err());
+
+        assert_eq!(fs::read(&existing).unwrap(), b"old data");
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let parent = existing.parent().unwrap();
+            let permissions = fs::metadata(parent).unwrap().permissions();
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o500)).unwrap();
+            let probe = parent.join("write-probe");
+            let probe_result = fs::write(&probe, b"");
+            let result = match &probe_result {
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    Some(private_write(existing.clone(), b"new data".to_vec()))
+                }
+                _ => None,
+            };
+            fs::set_permissions(parent, permissions).unwrap();
+            // Privileged runners can write to the directory despite its mode.
+            if probe_result.is_ok() {
+                fs::remove_file(probe).unwrap();
+            }
+            if let Some(result) = result {
+                assert!(result.is_err());
+            }
+            assert_eq!(fs::read(&existing).unwrap(), b"old data");
+            assert_eq!(fs::read_dir(parent).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn expand_home_resolves_only_the_current_users_tilde() {
+        let home = dirs::home_dir().expect("test requires a home directory");
+        assert_eq!(expand_home(Path::new("~/x")), home.join("x"));
+        assert_eq!(expand_home(Path::new("~")), home);
+        for path in ["/abs", "rel", "~someone/x"] {
+            assert_eq!(expand_home(Path::new(path)), Path::new(path));
+        }
+    }
+
     #[test]
     fn refresh_only_reuses_a_run_started_after_the_request() {
         let started = Instant::now();
