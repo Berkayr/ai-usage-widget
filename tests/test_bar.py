@@ -159,6 +159,26 @@ class BarTests(unittest.TestCase):
         self.assertIsInstance(json.loads(render('json'))['providers'], list)
         self.assertEqual(render('plain'), render('polybar'))
 
+    def test_invalid_unicode_in_legacy_snapshot_does_not_block_panel_output(self):
+        self.value['providers'].append({'id': 'other\ud800', 'state': 'OK', 'windows': []})
+        self.value['providers'][0]['windows'][0]['label'] = 'Séance \udfff'
+        path = Path(self.temp.name) / 'snapshot.json'
+        payload = json.dumps(self.value)
+        path.write_text(payload, encoding='utf-8')
+        for output_format in ('plain', 'polybar', 'i3blocks', 'json', 'waybar'):
+            with self.subTest(output_format=output_format):
+                with io.TextIOWrapper(io.BytesIO(), encoding='utf-8') as output:
+                    with redirect_stdout(output):
+                        self.assertEqual(main(['bar', '--format', output_format]), 0)
+                    output.seek(0)
+                    rendered = output.read()
+                self.assertIn('CL 34%', rendered)
+                if output_format in ('json', 'waybar'):
+                    result = json.loads(rendered)
+                    self.assertEqual(result['percentage'], 34)
+                    self.assertIn('Séance \ufffd', result['tooltip'])
+        self.assertEqual(path.read_text(encoding='utf-8'), payload)
+
     def write_settings(self, text):
         path = Path(self.temp.name) / 'ai-usage' / 'settings.json'
         path.parent.mkdir(exist_ok=True)

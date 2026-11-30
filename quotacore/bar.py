@@ -5,6 +5,7 @@ import html
 import json
 import math
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from .paths import data_path
@@ -122,14 +123,15 @@ def render(format="plain", providers=None, window="session"):
     except (OSError, ValueError, RecursionError):
         value = {}
     result = report(value, providers, window, visibility=limit_visibility())
-    if format == "json":
-        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     if format == "waybar":
-        output = {key: result[key] for key in ("text", "tooltip", "class", "percentage")}
-        output["text"] = html.escape(output["text"])
-        output["tooltip"] = html.escape(output["tooltip"])
-        return json.dumps(output, ensure_ascii=False, separators=(",", ":"))
-    text = result["text"].replace("\n", " ")
+        result = {key: result[key] for key in ("text", "tooltip", "class", "percentage")}
+        result["text"] = html.escape(result["text"])
+        result["tooltip"] = html.escape(result["tooltip"])
+    if format in ("json", "waybar"):
+        text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    else:
+        text = result["text"].replace("\n", " ")
+    text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)
     if format == "polybar":
         return text.replace("%{", "%%{")
     if format == "i3blocks":

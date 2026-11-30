@@ -48,6 +48,10 @@ def parse_file(path):
         return meters
     except (OSError, ValueError, ET.ParseError, TypeError, LookupError, RecursionError): return None
 
+def _open_quota(path, flags):
+    # A quota path can become a FIFO after the initial stat.
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
 def read(prev=None):
     files = []
     for path in quota_files():
@@ -59,9 +63,11 @@ def read(prev=None):
             files.append((path, stat.st_mtime))
     for path, _ in sorted(files, key=lambda item: item[1], reverse=True):
         try:
-            with path.open("rb") as source:
+            with open(path, "rb", opener=_open_quota) as source:
                 stat = os.fstat(source.fileno())
-                meters = parse_file(source) if S_ISREG(stat.st_mode) else None
+                if not S_ISREG(stat.st_mode):
+                    continue
+                meters = parse_file(source)
         except FileNotFoundError:
             continue
         except OSError:

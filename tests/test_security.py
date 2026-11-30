@@ -260,6 +260,19 @@ class SecurityTests(unittest.TestCase):
         events = [json.loads(line)["event"] for line in path.read_text().splitlines()]
         self.assertEqual(events, ["initial", "reset"])
 
+    def test_unencodable_history_record_does_not_block_valid_entries(self):
+        path = self.root / "pace-log.jsonl"
+        append_history(path, [{"event": "initial"}])
+        append_history(path, [
+            {"event": "run", "label": "Modèle"},
+            {"event": "reset", "window": "\ud800"},
+            {"event": "reset", "window": "weekly"},
+        ])
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([record["event"] for record in records], ["initial", "run", "reset"])
+        self.assertEqual(records[1]["label"], "Modèle")
+        self.assertEqual(records[2]["window"], "weekly")
+
     def test_corrupt_history_lines_do_not_block_appending(self):
         path = self.root / "pace-log.jsonl"
         append_history(path, [{"event": "first"}, {"event": "second"}])

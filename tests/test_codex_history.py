@@ -130,6 +130,38 @@ class CodexHistoryTests(unittest.TestCase):
         self.assertEqual([row["tokens"] for row in result["daily"]], [30])
         self.assertEqual(sum(result["today_hourly"]), 30)
 
+    def test_oversized_rollout_counter_does_not_hide_valid_usage(self):
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-oversized.jsonl"
+        samples = ((10, "total_token_usage"), (10**400, "total_token_usage"),
+                   (10**400, "last_token_usage"), (30, "total_token_usage"))
+        events = [{"type": "event_msg", "timestamp": NOW.isoformat(), "payload": {
+            "type": "token_count", "info": {field: {"total_tokens": total}},
+        }} for total, field in samples]
+        path.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+        result = codex_local_history(NOW)
+        self.assertEqual([row["tokens"] for row in result["daily"]], [30])
+        self.assertEqual(sum(result["today_hourly"]), 30)
+
+    def test_oversized_account_counter_does_not_hide_valid_quota_and_day(self):
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        today = NOW.astimezone().date().isoformat()
+        usage = {
+            "summary": {"lifetimeTokens": 10**400, "peakDailyTokens": 30},
+            "dailyUsageBuckets": [{"startDate": today, "tokens": 30},
+                                  {"startDate": today, "tokens": 10**400}],
+        }
+        with patch.object(codex, "detect", return_value=True), \
+             patch.object(codex, "_exchange", return_value=(quota, usage)):
+            record = codex.read()
+        self.assertEqual(record["windows"][0]["used_percent"], 4)
+        self.assertEqual(record["history"]["daily"], [{"date": today, "tokens": 30}])
+        self.assertIsNone(record["history"]["summary"]["lifetime_tokens"])
+        self.assertEqual(record["history"]["summary"]["peak_daily_tokens"], 30)
+
     def test_deeply_nested_json_does_not_hide_valid_token_events(self):
         root = self.custom / "sessions"
         root.mkdir(parents=True)

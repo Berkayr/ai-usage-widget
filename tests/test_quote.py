@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from http.client import BadStatusLine, IncompleteRead
 from io import BytesIO
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -78,6 +79,28 @@ class QuoteTests(unittest.TestCase):
             self.assertTrue(result['cards'])
             quote.daily_quote(enabled=True, today=date(2026,11,4))
             self.assertEqual(http.call_count, quote.MAX_PAGES)
+
+    def test_http_protocol_failure_retains_cached_quote(self):
+        tomorrow = date(2026, 11, 4)
+        for failure in (BadStatusLine('bad status'), IncompleteRead(b'{', 1)):
+            with self.subTest(failure=type(failure).__name__):
+                quote.data_path('quote-cache.json').unlink(missing_ok=True)
+                with patch.object(quote, 'request', side_effect=self.response):
+                    saved = quote.daily_quote(enabled=True, today=TODAY)
+                with patch.object(quote, 'build_opener') as opener:
+                    open_response = opener.return_value.open
+                    if isinstance(failure, BadStatusLine):
+                        open_response.side_effect = failure
+                    else:
+                        open_response.return_value.__enter__.return_value.read.side_effect = failure
+                    result = quote.daily_quote(enabled=True, today=tomorrow)
+                    calls = open_response.call_count
+                    self.assertEqual(quote.daily_quote(enabled=True, today=tomorrow), result)
+                    self.assertEqual(open_response.call_count, calls)
+                self.assertEqual(result['status'], 'offline')
+                self.assertEqual(result['date'], TODAY.isoformat())
+                self.assertEqual(result['cards'], saved['cards'])
+
     def test_first_failure_empty_and_cached(self):
         with patch.object(quote, 'request', side_effect=ValueError('Bad JSON')) as http:
             for _ in range(2): self.assertEqual(quote.daily_quote(enabled=True, today=TODAY)['cards'], [])

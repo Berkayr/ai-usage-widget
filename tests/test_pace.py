@@ -140,6 +140,17 @@ class PaceTests(unittest.TestCase):
         self.assertAlmostEqual(window["elapsed"], .1, places=3)
         self.assertEqual(datetime.fromisoformat(window["resets_at"]), NOW + timedelta(minutes=270))
 
+    def test_session_rolls_over_at_the_exact_reset_time(self):
+        snapshot = fixture(87, minutes=300, elapsed=1, wid="session")
+        before = calculate_pace(snapshot, now=NOW - timedelta(microseconds=1))["providers"][0]
+        self.assertEqual(before["profile"], "SAVE")
+        self.assertNotIn("rolled", before["windows"][0])
+        current = self.pace(snapshot)
+        window = current["windows"][0]
+        self.assertEqual((current["profile"], window["used"], window["hours_left"]), ("NORMAL", 0, 5))
+        self.assertTrue(window["rolled"])
+        self.assertEqual(datetime.fromisoformat(window["resets_at"]), NOW + timedelta(hours=5))
+
     def test_rollover_past_last_representable_date_is_unknown(self):
         now = datetime(9999, 12, 30, tzinfo=timezone.utc)
         snapshot = fixture(40)

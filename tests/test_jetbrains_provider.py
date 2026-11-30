@@ -107,15 +107,48 @@ class JetBrainsProviderTests(unittest.TestCase):
         newest = self.root / "newest.xml"
         newest.touch()
         os.utime(newest, (1_700_000_000, 1_700_000_000))
-        original_open = Path.open
+        original_open = os.open
 
         def remove_before_open(path, *args, **kwargs):
-            if path == newest:
-                path.unlink()
+            if Path(path) == newest:
+                newest.unlink()
             return original_open(path, *args, **kwargs)
 
         with patch.object(jetbrains, "quota_files", return_value=[self.path, newest]), \
-                patch.object(Path, "open", remove_before_open):
+                patch.object(os, "open", remove_before_open):
+            result = jetbrains.read()
+        self.assertEqual(result["state"], "OK")
+        self.assertEqual(result["meters"][0]["used"], 0.12)
+        self.assertEqual(result["captured_at"], "2020-09-13T12:26:40+00:00")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "FIFO requires POSIX")
+    def test_fifo_replacing_newest_quota_does_not_block_the_reader(self):
+        self.write_quota()
+        os.utime(self.path, (1_600_000_000, 1_600_000_000))
+        newest = self.root / "newest.xml"
+        newest.touch()
+        os.utime(newest, (1_700_000_000, 1_700_000_000))
+        original_path_open, original_os_open = Path.open, os.open
+
+        def replace_before_open(path):
+            if Path(path) == newest:
+                newest.unlink()
+                os.mkfifo(newest)
+
+        def path_open(path, *args, **kwargs):
+            if path == newest:
+                replace_before_open(path)
+                self.fail("Blocking open would wait for a FIFO writer")
+            return original_path_open(path, *args, **kwargs)
+
+        def os_open(path, flags, *args, **kwargs):
+            if Path(path) == newest:
+                replace_before_open(path)
+                self.assertTrue(flags & os.O_NONBLOCK)
+            return original_os_open(path, flags, *args, **kwargs)
+
+        with patch.object(jetbrains, "quota_files", return_value=[self.path, newest]), \
+                patch.object(Path, "open", path_open), patch.object(os, "open", os_open):
             result = jetbrains.read()
         self.assertEqual(result["state"], "OK")
         self.assertEqual(result["meters"][0]["used"], 0.12)

@@ -32,7 +32,10 @@ def _append_history(path, records):
     retained.extend(json.dumps({"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **r}, ensure_ascii=False, separators=(",", ":")) for r in records)
     output, size = [], 0
     for line in reversed(retained):
-        item = (line + "\n").encode("utf-8")
+        try:
+            item = (line + "\n").encode("utf-8")
+        except UnicodeEncodeError:
+            continue
         if len(item) > MAX_BYTES:
             continue
         if size + len(item) > MAX_BYTES: break

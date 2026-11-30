@@ -6,6 +6,9 @@ Notable changes are recorded here.
 
 ### Fixed
 
+* Quota pace starts a new window at the exact reset time.
+* Panel output preserves usable quota readings when old snapshots contain invalid Unicode.
+* Daily quotes retain the last successful card when Wikiquote sends a malformed or incomplete HTTP response.
 * OpenAI and Anthropic API spend reject incomplete reports with invalid costs or pagination, including repeated page cursors.
 * Codex quota refreshes on Windows keep reading when a reply arrives between pipe checks. Malformed replies are skipped, and a timed-out refresh releases its output pipe.
 * JetBrains AI credit readings use the timestamp of the file that supplied the credits. If the newest file disappears before it opens, the reader tries the next newest file.
@@ -58,6 +61,15 @@ Notable changes are recorded here.
 * Claude quota snapshots retain valid readings when another window contains malformed Unicode.
 * Claude handles very large OAuth expiry timestamps without interrupting quota collection.
 * Quota window normalization preserves usage and reset time when a duration overflows.
+* Pace history saves valid entries when another new entry cannot be encoded as UTF-8.
+* Copilot quota and credit readings can be saved when the plan name or reset text contains malformed Unicode.
+* JetBrains quota collection skips a file replaced by a named pipe during opening and reads the next available quota file.
+* Stale quota records discard fields and rows that would prevent the shared snapshot from being written as valid UTF-8 JSON.
+* Codex usage history ignores out-of-range token counters in rollouts, account replies, and cached readings.
+* Codex quota refreshes keep reading when an app-server reply contains a malformed result.
+* Gemini preserves quota percentages when converting extreme finite remaining fractions.
+* Codex and Gemini preserve measured usage without treating oversized window durations as weekly quotas.
+* HTTP protocol errors in quota providers no longer interrupt collection for other providers.
 
 ## [0.2.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.0...v0.2.1) (2026-11-28)
 

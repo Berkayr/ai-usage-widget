@@ -9,6 +9,7 @@ from pathlib import Path
 from stat import S_ISREG
 
 from .local_history import _window
+from .numbers import is_uint64
 
 
 def _session_roots():
@@ -41,7 +42,7 @@ def _session_files(cutoff):
 def _token_total(info, field):
     usage = info.get(field)
     total = usage.get("total_tokens") if isinstance(usage, dict) else None
-    return total if type(total) is int and total >= 0 else None
+    return total if is_uint64(total) else None
 
 
 def _rollout_events(path, now):

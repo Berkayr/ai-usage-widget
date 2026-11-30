@@ -60,6 +60,8 @@ class CodexProviderTests(unittest.TestCase):
         local = {"computed_at": NOW.astimezone().isoformat(), "today_hourly": None, "daily": []}
         scan = self.enter_patch(codex_history, "codex_local_history", return_value=local)
         for history in ([], ["legacy"], {"local": {**local, "daily": [None]}},
+                        {"local": {**local, "daily": [{"date": NOW.date().isoformat(), "tokens": 10**400}]}},
+                        {"local": {**local, "today_hourly": [10**400] + [0] * 23}},
                         {"local": {**local, "computed_at": "0001-01-01T00:00:00+01:00"}}):
             with self.subTest(history=history):
                 scan.reset_mock()
@@ -72,13 +74,16 @@ class CodexProviderTests(unittest.TestCase):
         self.exchange.side_effect = OSError
         day = {"date": NOW.astimezone().date().isoformat(), "tokens": 9}
         prev = {"windows": [{"id": "primary", "used_percent": 6}], "captured_at": NOW.isoformat(),
-                "history": {"scope": "account", "daily": [day, None, {"date": 10}]}}
+                "history": {"scope": "account", "daily": [day, None, {"date": 10}, dict(day, tokens=10**400)],
+                            "summary": {"lifetime_tokens": 10**400, "peak_daily_tokens": 9}}}
         record = codex.read(prev)
         self.assertEqual(record["state"], "STALE")
         self.assertEqual(record["windows"], prev["windows"])
         self.assertEqual(record["captured_at"], prev["captured_at"])
         self.assertEqual(record["history"]["daily"], [day])
-        self.assertEqual(len(prev["history"]["daily"]), 3)
+        self.assertIsNone(record["history"]["summary"]["lifetime_tokens"])
+        self.assertEqual(record["history"]["summary"]["peak_daily_tokens"], 9)
+        self.assertEqual(len(prev["history"]["daily"]), 4)
 
     def test_fresh_local_cache_avoids_rescan_and_future_cache_is_refreshed(self):
         self.settings["local_history"] = True

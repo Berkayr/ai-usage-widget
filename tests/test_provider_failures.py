@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from http.client import BadStatusLine
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -126,6 +127,36 @@ class ProviderFailures(unittest.TestCase):
                     self.check_collection("deepseek", "OK")
                 request = self.http.call_args.args[0]
                 self.assertEqual(request.get_header("Authorization"), f"Bearer {expected}")
+
+    def test_copilot_malformed_text_does_not_block_snapshot_write(self):
+        (self.root / "config.json").write_text(json.dumps({"providers": {
+            "copilot": {"enabled": True}, "jetbrains": {"enabled": True},
+        }}))
+        self.run_cli.side_effect = None
+        self.run_cli.return_value = subprocess.CompletedProcess([], 0, stdout="fixture-token\n")
+        for fields, expected_plan in (
+            ({"copilot_plan": "bad\ud800", "copilotPlan": "Équipe"}, "Équipe"),
+            ({"copilot_plan": "bad\ud800"}, None),
+            ({"copilot_plan": "Équipe"}, "Équipe"),
+        ):
+            with self.subTest(plan=expected_plan):
+                payload = {**fields, "quota_snapshots": {"chat": {
+                    "percent_remaining": 50, "credits_used": 5, "entitlement": 10,
+                    "quota_reset_date": "2026-10-31\ud80000:00:00Z",
+                }}}
+                self.http.side_effect = [io.BytesIO(json.dumps(payload).encode("ascii"))]
+                write_snapshot()
+                saved = json.loads((self.root / "snapshot.json").read_text(encoding="utf-8"))
+                records = {record["id"]: record for record in saved["providers"]}
+                copilot_record = records["copilot"]
+                self.assertEqual(copilot_record["state"], "OK")
+                self.assertEqual(copilot_record["plan"], expected_plan)
+                self.assertEqual(copilot_record["windows"][0]["used_percent"], 50)
+                self.assertEqual(copilot_record["windows"][0]["resets_at"], "2026-10-31T00:00:00+00:00")
+                self.assertEqual(copilot_record["meters"][0]["remaining"], 5)
+                self.assertEqual(copilot_record["meters"][0]["resets_at"],
+                                 copilot_record["windows"][0]["resets_at"])
+                self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
 
     def test_claude_missing_malformed_and_expired_credentials(self):
         for contents in (None, "{", json.dumps({"claudeAiOauth": {"accessToken": "fixture", "expiresAt": 1}})):
@@ -349,6 +380,21 @@ class ProviderFailures(unittest.TestCase):
             self.check_collection("deepseek", "SCHEMA_CHANGED", "invalid JSON")
         self.assertTrue(response.closed)
 
+    def test_invalid_http_status_does_not_interrupt_snapshot_write(self):
+        self.secrets.write_text('{"moonshot":"fixture"}', encoding="utf-8")
+        self.auth.write_text('{"claudeAiOauth":{"accessToken":"fixture"}}', encoding="utf-8")
+        for provider in ("moonshot", "claude"):
+            with self.subTest(provider=provider):
+                settings = {name: {"enabled": True, "order": index}
+                            for index, name in enumerate((provider, "jetbrains"))}
+                (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
+                self.http.side_effect = BadStatusLine("invalid response")
+                write_snapshot()
+                saved = json.loads((self.root / "snapshot.json").read_text(encoding="utf-8"))
+                records = {record["id"]: record for record in saved["providers"]}
+                self.assertEqual(records[provider]["state"], "SOURCE_UNAVAILABLE")
+                self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
+
     def test_copilot_cli_has_no_usable_login(self):
         for outcome in (subprocess.CompletedProcess([], 1, stdout=""), subprocess.CompletedProcess([], 0, stdout=""),
                         subprocess.TimeoutExpired("fixture", 10)):
@@ -422,6 +468,36 @@ class ProviderFailures(unittest.TestCase):
                 self.assertTrue(record["stale"])
                 self.assertEqual(path.read_text(encoding="utf-8"), saved)
 
+    def test_stale_records_cannot_poison_the_next_snapshot(self):
+        self.cache.unlink()
+        self.secrets.write_text('{"moonshot":"fixture"}', encoding="utf-8")
+        self.http.side_effect = TimeoutError
+        settings = {key: {"enabled": True} for key in ("gemini", "moonshot", "jetbrains")}
+        (self.root / "config.json").write_text(json.dumps({"providers": settings}))
+        path = self.root / "snapshot.json"
+        window = {"id": "weekly", "used_percent": 0}
+        meter = {"id": "balance", "remaining": 0}
+        now = iso_now()
+        path.write_text(json.dumps({"providers": [
+            {"id": "gemini", "plan": "\ud800", "source": "agy-statusline", "captured_at": now,
+             "windows": [dict(window, label="\ud800"), window, dict(window, used_percent=float("inf"))]},
+            {"id": "moonshot", "last_success_at": now,
+             "meters": [None, dict(meter, remaining=float("nan")), meter]},
+        ]}), encoding="utf-8")
+
+        write_snapshot()
+        saved = path.read_text(encoding="utf-8")
+        self.assertNotRegex(saved, r"\b(?:NaN|Infinity)\b")
+        records = {record["id"]: record for record in json.loads(saved)["providers"]}
+        self.assertEqual(records["gemini"]["windows"], [window])
+        self.assertIsNone(records["gemini"].get("plan"))
+        self.assertEqual(records["gemini"]["captured_at"], now)
+        self.assertEqual(records["gemini"]["source"], "agy-statusline")
+        self.assertEqual(records["moonshot"]["meters"], [meter])
+        self.assertTrue(records["moonshot"]["stale"])
+        self.assertEqual(records["moonshot"]["last_success_at"], now)
+        self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
+
     def test_gemini_failed_refresh_preserves_cache(self):
         before = self.cache.read_bytes()
         for outcome in (subprocess.TimeoutExpired("fixture", 1), subprocess.CompletedProcess([], 1, stdout=""),
@@ -469,7 +545,7 @@ class ProviderFailures(unittest.TestCase):
         self.run_cli.assert_not_called()
 
     def test_gemini_unusable_duration_preserves_quota(self):
-        for duration in ("infm", "1e308h", "-5m"):
+        for duration in ("infm", "1e308h", "1e308m", "-5m"):
             with self.subTest(duration=duration):
                 payload = {"command": {"data": {"groups": [{"buckets": [
                     {"id": "opaque", "window": duration, "remaining_fraction": 0.75},

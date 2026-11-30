@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,7 @@ def _live(auth: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, str 
                 detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
                 return None, "RATE_LIMITED", detail
             return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, RecursionError):
+    except (HTTPException, OSError, ValueError, RecursionError):
         return None, "SOURCE_UNAVAILABLE", "Usage endpoint unavailable or returned invalid data"
 
 

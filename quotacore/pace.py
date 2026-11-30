@@ -5,10 +5,9 @@ from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import Any
 
-from .numbers import number
+from .numbers import MAX_WINDOW_MINUTES, number
 
 DEFAULT_CEILINGS = {"codex": 90.0, "gemini": 100.0, "claude": 90.0}
-MAX_WINDOW_MINUTES = (datetime.max - datetime.min) // timedelta(minutes=1)
 
 
 def _date(value: str | None) -> datetime | None:
@@ -74,7 +73,7 @@ def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
                 continue
             used = max(0.0, min(100.0, used))
             length = window_length(source)
-            rolled = bool(reset < now)
+            rolled = reset <= now
             if rolled and length is not None:
                 period = timedelta(minutes=length)
                 try:

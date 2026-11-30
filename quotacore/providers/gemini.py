@@ -11,7 +11,7 @@ from typing import Any
 
 from ..paths import data_path
 from ..schema import iso_now, provider_record
-from .common import history_is_fresh, kind_for, make_window, number, slugify, timestamp
+from .common import history_is_fresh, kind_for, make_window, number, quota_minutes, slugify, timestamp
 
 META = {"id": "gemini", "label": "Google Gemini", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://github.com/google-gemini/gemini-cli"}
 
@@ -49,11 +49,17 @@ def _window_minutes(value: Any) -> int | None:
     scale = {"h": 60, "m": 1, "d": 1440, "w": 10080}.get(text[-1:])
     if scale is None:
         return None
-    try:
-        minutes = int(float(text[:-1]) * scale)
-    except (ValueError, OverflowError):
+    length = number(text[:-1])
+    if length is None:
         return None
-    return minutes if minutes > 0 else None
+    return quota_minutes(length * scale) or None
+
+
+def _used_percent(remaining_fraction: Any) -> float | None:
+    fraction = number(remaining_fraction)
+    if fraction is None:
+        return None
+    return (1.0 - max(0.0, min(1.0, fraction))) * 100
 
 
 def _group_pool(group: dict[str, Any], group_index: int, buckets: list[Any],
@@ -118,8 +124,8 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
         for bucket in buckets:
             if not isinstance(bucket, dict):
                 continue
-            fraction = number(bucket.get("remaining_fraction"))
-            if fraction is None:
+            pct = _used_percent(bucket.get("remaining_fraction"))
+            if pct is None:
                 continue
             win = bucket.get("window")
             minutes = _window_minutes(win)
@@ -127,8 +133,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
             label = f"{group_name} · {window_name}"
             bucket_id = str(bucket.get("id") or label)
             kind = "session" if isinstance(win, str) and win.lower() == "5h" else kind_for(label, minutes)
-            window = make_window(bucket_id, label, (1.0 - fraction) * 100,
-                                 bucket.get("reset_time"), minutes, kind, pool=pool)
+            window = make_window(bucket_id, label, pct, bucket.get("reset_time"), minutes, kind, pool=pool)
             if group_index > 0:
                 window["hidden_by_default"] = True
             windows.append(window)
@@ -166,10 +171,9 @@ def read_snapshot() -> dict[str, Any] | None:
             pct = item.get("used_percent", item.get("usedPercent"))
             minutes = _window_minutes(item.get("window"))
             if minutes is None and isinstance(item.get("window_minutes"), int):
-                minutes = item["window_minutes"]
+                minutes = quota_minutes(item["window_minutes"])
             if pct is None and item.get("remaining_fraction") is not None:
-                remaining = number(item.get("remaining_fraction"))
-                pct = (1 - remaining) * 100 if remaining is not None else None
+                pct = _used_percent(item["remaining_fraction"])
             pool = _pool_from_label(label, item, primary_group)
             window = make_window(str(item.get("id") or item.get("name") or label), label,
                                  pct, item.get("resets_at", item.get("reset_time")), minutes,

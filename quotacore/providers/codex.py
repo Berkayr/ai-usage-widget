@@ -15,9 +15,10 @@ from time import monotonic
 from typing import Any
 
 from ..local_history import HISTORY_DAYS
+from ..numbers import is_uint64
 from ..paths import load_config
 from ..schema import iso_now, provider_record
-from .common import kind_for, make_window, number, safe_error, slugify
+from .common import kind_for, make_window, number, quota_minutes, safe_error, slugify
 
 MAIN_POOL = {"id": "main", "label": "Codex"}
 META = {"id": "codex", "label": "OpenAI Codex", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://developers.openai.com/codex/"}
@@ -113,6 +114,9 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                         continue
                     response_id = message.get("id")
                     if type(response_id) is int and response_id in pending:
+                        body = message.get("error") if "error" in message else message.get("result")
+                        if not isinstance(body, dict):
+                            continue
                         if b"\\u" in line:
                             # JSON escapes can decode into unpaired surrogates.
                             try:
@@ -153,9 +157,7 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
         response = received[2]
         if "error" in response:
             raise RuntimeError("Codex rate limits unavailable")
-        result = response.get("result")
-        if not isinstance(result, dict):
-            raise ValueError("Invalid Codex response")
+        result = response["result"]
         usage_deadline = min(deadline, monotonic() + 5)
         try:
             if 3 not in received:
@@ -203,7 +205,7 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
     if isinstance(raw_summary, dict):
         for key, source in fields.items():
             value = raw_summary.get(source)
-            summary[key] = value if type(value) is int and value >= 0 else None
+            summary[key] = value if is_uint64(value) else None
     else:
         summary = {key: None for key in fields}
 
@@ -219,7 +221,7 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
                     continue
             except ValueError:
                 continue
-            if not isinstance(tokens, int) or isinstance(tokens, bool) or tokens < 0:
+            if not is_uint64(tokens):
                 continue
             daily[day] = {"date": day, "tokens": tokens}
     daily = [daily[day] for day in sorted(daily)[-HISTORY_DAYS:]]
@@ -229,8 +231,8 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
             "summary": summary, "daily": daily}
 
 
-def _has_row_date(row: Any) -> bool:
-    return isinstance(row, dict) and isinstance(row.get("date"), str)
+def _has_usage_bucket(row: Any) -> bool:
+    return isinstance(row, dict) and isinstance(row.get("date"), str) and is_uint64(row.get("tokens"))
 
 
 def _local_history(now, previous_history):
@@ -240,9 +242,12 @@ def _local_history(now, previous_history):
     try:
         computed = datetime.fromisoformat(local["computed_at"]).astimezone()
         # Poll sooner until the first token event for today has been observed.
-        max_age = timedelta(minutes=30 if local["today_hourly"] is not None else 5)
+        hourly = local["today_hourly"]
+        max_age = timedelta(minutes=30 if hourly is not None else 5)
         fresh = (computed.date() == now.date() and timedelta() <= now - computed < max_age
-                 and isinstance(local["daily"], list) and all(map(_has_row_date, local["daily"])))
+                 and isinstance(local["daily"], list) and all(map(_has_usage_bucket, local["daily"]))
+                 and (hourly is None or isinstance(hourly, list) and len(hourly) == 24
+                      and all(map(is_uint64, hourly))))
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         fresh = False
     return local if fresh else codex_local_history(now)
@@ -261,13 +266,16 @@ def _with_history(record, account, previous_history):
         history = {"scope": "local", "source": "codex-session-logs", "unit": "tokens"}
     else:
         # A cached account history can also contain an earlier local summary.
-        history = {key: account[key] for key in ("scope", "source", "unit", "summary") if key in account}
+        history = {key: account[key] for key in ("scope", "source", "unit") if key in account}
+        summary = account.get("summary")
+        if isinstance(summary, dict):
+            history["summary"] = {key: value if is_uint64(value) else None for key, value in summary.items()}
     # A local bucket fills a gap in the account series. Never add it to an account bucket.
     cutoff = (now.date() - timedelta(days=HISTORY_DAYS - 1)).isoformat()
     daily = {row["date"]: row for row in local["daily"]} if local is not None else {}
     account_daily = (account or {}).get("daily")
     account_days = {row["date"]: row for row in account_daily
-                    if _has_row_date(row) and row.get("source") != "local"} if isinstance(account_daily, list) else {}
+                    if _has_usage_bucket(row) and row.get("source") != "local"} if isinstance(account_daily, list) else {}
     daily.update(account_days)
     history["missing_days_unknown"] = True
     history["daily"] = [daily[day] for day in sorted(daily) if cutoff <= day <= today]
@@ -280,14 +288,7 @@ def _with_history(record, account, previous_history):
 
 
 def _parse_duration(entry: dict[str, Any]) -> int | None:
-    duration = entry.get("windowDurationMins", entry.get("window_duration_mins"))
-    if isinstance(duration, bool):
-        return None
-    try:
-        minutes = int(duration) if duration is not None else None
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return minutes if minutes is not None and minutes >= 0 else None
+    return quota_minutes(entry.get("windowDurationMins", entry.get("window_duration_mins")))
 
 
 def _window_label(key: str, entry: dict[str, Any], duration: int | None) -> str:

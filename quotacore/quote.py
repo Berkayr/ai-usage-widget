@@ -4,6 +4,7 @@ import html
 import json
 import re
 from datetime import date
+from http.client import HTTPException
 from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlencode, quote
@@ -33,6 +34,8 @@ def request(host, params, *, timeout=8):
     except HTTPError as exc:
         exc.close()
         raise
+    except HTTPException as exc:
+        raise OSError('Invalid API response') from exc
     if len(raw) > LIMIT:
         raise ValueError('Response exceeds limit')
     try:

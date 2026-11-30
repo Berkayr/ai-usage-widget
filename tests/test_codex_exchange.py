@@ -47,6 +47,11 @@ class ExchangeOrder(unittest.TestCase):
         request = {"id": 2, "method": "fixture/request", "params": {}}
         self.assertEqual(self.exchange(request, LIMITS, USAGE), (LIMITS["result"], USAGE["result"]))
 
+    def test_non_object_results_do_not_consume_response_ids(self):
+        invalid = ({"id": 2, "result": None}, {"id": 2, "result": []},
+                   {"id": 3, "result": "invalid"})
+        self.assertEqual(self.exchange(*invalid, USAGE, LIMITS), (LIMITS["result"], USAGE["result"]))
+
     def test_unpaired_surrogate_does_not_consume_response_id(self):
         invalid = {"id": 2, "result": {"rateLimits": {"planType": "\ud800"}}}
         self.assertEqual(self.exchange(invalid, LIMITS, USAGE), (LIMITS["result"], USAGE["result"]))

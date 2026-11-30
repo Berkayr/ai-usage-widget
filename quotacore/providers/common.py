@@ -7,10 +7,10 @@ import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from http.client import HTTPResponse, IncompleteRead
+from http.client import HTTPException, HTTPResponse, IncompleteRead
 from typing import Any
 
-from ..numbers import number
+from ..numbers import MAX_WINDOW_MINUTES, number
 from ..schema import window_record
 from ..paths import config_dir
 
@@ -68,7 +68,7 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
                 retry = exc.headers.get("Retry-After") if exc.headers else None
                 return None, "RATE_LIMITED", "Provider rate limited the request", retry
             return None, "SOURCE_UNAVAILABLE", f"Provider returned HTTP {exc.code}", None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (HTTPException, OSError):
         return None, "SOURCE_UNAVAILABLE", "Provider request unavailable", None
     except (ValueError, RecursionError):
         return None, "SCHEMA_CHANGED", "Provider returned invalid JSON", None
@@ -109,17 +109,21 @@ def slugify(value: Any, fallback: str = "pool") -> str:
     return text or fallback
 
 
+def quota_minutes(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return minutes if 0 <= minutes <= MAX_WINDOW_MINUTES else None
+
+
 def make_window(key: str, label: str, pct: Any, reset: Any = None, minutes: Any = None,
                 kind: str = "other", *, pool: dict[str, str] | None = None) -> dict[str, Any]:
     n = number(pct)
-    try:
-        mins = int(minutes) if minutes is not None and not isinstance(minutes, bool) else None
-        if mins is not None and mins < 0:
-            mins = None
-    except (TypeError, ValueError, OverflowError):
-        mins = None
     return window_record(key, label, max(0.0, min(100.0, n)) if n is not None else None,
-                         timestamp(reset), mins, kind, pool=pool)
+                         timestamp(reset), quota_minutes(minutes), kind, pool=pool)
 
 
 def kind_for(label: str, minutes: int | None = None) -> str:
@@ -139,17 +143,32 @@ def safe_error(message: str | None) -> str | None:
     return " ".join(str(message).replace("\n", " ").split())[:180]
 
 
+def _can_write_snapshot_value(value: Any) -> bool:
+    try:
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return True
+
+
 def estimate_expired_windows(record: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
-    """Mark expired cached quota windows as estimated zero on stale records."""
+    """Keep writable stale data and mark expired quota windows as estimated zero."""
     now = now or datetime.now(timezone.utc)
-    result = dict(record)
+    result = {key: value for key, value in record.items()
+              if key not in ("meters", "windows") and _can_write_snapshot_value({key: value})}
+    if "meters" in record:
+        meters = record["meters"]
+        if not isinstance(meters, (list, tuple)):
+            meters = []
+        result["meters"] = [meter for meter in meters
+                            if isinstance(meter, dict) and _can_write_snapshot_value(meter)]
     windows = []
     result["windows"] = windows
     previous = record.get("windows")
     if not isinstance(previous, (list, tuple)):
         return result
     for window in previous:
-        if not isinstance(window, dict):
+        if not isinstance(window, dict) or not _can_write_snapshot_value(window):
             continue
         item = dict(window)
         reset = timestamp(item.get("resets_at"))

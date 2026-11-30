@@ -11,6 +11,15 @@ URL = "https://api.github.com/copilot_internal/user"
 def _gh(): return shutil.which("gh")
 def detect(): return _gh() is not None
 
+def _utf8_text(value: object) -> str | None:
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+        return value
+    return None
+
 def read(prev=None):
     exe = _gh()
     if not exe: return provider_record("copilot", META["label"], state="NOT_INSTALLED", error="GitHub CLI not detected", category=META["category"], auth=META["auth"], experimental=True)
@@ -50,9 +59,13 @@ def read(prev=None):
         if used is not None or limit is not None:
             balance = number(limit - used) if used is not None and limit is not None else None
             normalized_reset = timestamp(reset)
-            meter_reset = reset if normalized_reset and isinstance(reset, str) else normalized_reset
+            meter_reset = normalized_reset and (_utf8_text(reset) or normalized_reset)
             meters.append(meter_record(key + "-credits", label + " credits", "credits",
                                        used=used, limit=limit, remaining=balance, resets_at=meter_reset))
     if not windows and not meters:
         return provider_record("copilot", META["label"], state="SCHEMA_CHANGED", error="No recognized Copilot quota values", category=META["category"], auth=META["auth"], experimental=True)
-    return provider_record("copilot", META["label"], plan=next((data[k] for k in ("copilot_plan", "copilotPlan") if isinstance(data.get(k), str)), None), state="OK", source="copilot-usage", captured_at=iso_now(), last_success_at=iso_now(), windows=windows, meters=meters, category="credits", auth=META["auth"], experimental=True)
+    for key in ("copilot_plan", "copilotPlan"):
+        plan = _utf8_text(data.get(key))
+        if plan is not None:
+            break
+    return provider_record("copilot", META["label"], plan=plan, state="OK", source="copilot-usage", captured_at=iso_now(), last_success_at=iso_now(), windows=windows, meters=meters, category="credits", auth=META["auth"], experimental=True)

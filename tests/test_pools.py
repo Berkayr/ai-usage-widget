@@ -86,6 +86,32 @@ class PoolAndLimitsTests(unittest.TestCase):
         self.assertEqual(pool_ids[:3], ["main", "shared", "shared-3"])
         self.assertEqual(len(set(pool_ids)), 4)
 
+    def test_gemini_remaining_fraction_saturates_before_overflow(self):
+        fractions = [-1e308, 1e308, 0.75, 0, 1]
+        expected = [100, 0, 25, 100, 0]
+        buckets = [{"id": str(index), "remaining_fraction": fraction}
+                   for index, fraction in enumerate(fractions)]
+        raw = {"command": {"data": {"groups": [{"buckets": buckets}]}}}
+        for payload in (raw, {"windows": buckets}):
+            with self.subTest(raw=payload is raw):
+                atomic_json(gemini.snapshot_path(), payload)
+                windows = gemini.read_snapshot()["windows"]
+                self.assertEqual({window["id"]: window["used_percent"] for window in windows},
+                                 {str(index): pct for index, pct in enumerate(expected)})
+
+    def test_gemini_cached_duration_cannot_invent_weekly_quota(self):
+        atomic_json(gemini.snapshot_path(), {"windows": [
+            {"id": "opaque", "window_minutes": 10**400, "used_percent": 0},
+            {"id": "regular", "window_minutes": 10080, "used_percent": 42},
+        ]})
+        windows = {window["id"]: window for window in gemini.read_snapshot()["windows"]}
+        self.assertIsNone(windows["opaque"]["window_minutes"])
+        self.assertEqual(windows["opaque"]["kind"], "other")
+        self.assertEqual(windows["opaque"]["used_percent"], 0)
+        self.assertEqual(windows["regular"]["window_minutes"], 10080)
+        self.assertEqual(windows["regular"]["kind"], "weekly")
+        self.assertEqual(windows["regular"]["used_percent"], 42)
+
     def test_gemini_pool_roundtrip_through_snapshot_file(self):
         payload = {
             "command": {
@@ -291,6 +317,24 @@ class PoolAndLimitsTests(unittest.TestCase):
         # Carried-over window is marked stale and keeps previous capture timestamp rather than claiming observation freshness.
         self.assertTrue(by_id["limit-weekly_scoped-nova"]["stale"])
         self.assertEqual(by_id["limit-weekly_scoped-nova"]["captured_at"], prev_captured)
+
+    def test_codex_oversized_duration_keeps_measured_quota(self):
+        reading = {"windowDurationMins": 10**400, "usedPercent": 0, "resetsAt": 1900000000}
+        payload = {
+            "rateLimits": {"primary": reading, "secondary": {"windowDurationMins": 10080, "usedPercent": 42}},
+            "rateLimitsByLimitId": {"nova": {"primary": reading}},
+        }
+        windows, _ = codex.windows_from_response(payload)
+        by_id = {window["id"]: window for window in windows}
+        for window_id in ("primary", "nova-primary"):
+            with self.subTest(window_id=window_id):
+                self.assertIsNone(by_id[window_id]["window_minutes"])
+                self.assertEqual(by_id[window_id]["kind"], "other")
+                self.assertEqual(by_id[window_id]["used_percent"], 0)
+                self.assertEqual(by_id[window_id]["resets_at"], "2030-03-17T17:46:40+00:00")
+        self.assertEqual(by_id["secondary"]["window_minutes"], 10080)
+        self.assertEqual(by_id["secondary"]["kind"], "weekly")
+        self.assertEqual(by_id["secondary"]["used_percent"], 42)
 
     def test_codex_rate_limits_by_limit_id_nova_and_unknown_shapes(self):
         payload = {
