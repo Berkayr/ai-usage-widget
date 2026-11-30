@@ -2,6 +2,46 @@
 
 Notable changes are recorded here.
 
+## [0.3.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.1...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* **history:** fill Codex gaps from opt-in session logs and add 3/6 month ranges ([82a5370](https://github.com/Berkayr/ai-usage-widget/commit/82a5370ddccec53c6eae1b505cd0d853cb116ba6))
+* **queue:** add a local command queue that waits for quota ([2835dc2](https://github.com/Berkayr/ai-usage-widget/commit/2835dc2c07ba32fb8c99e2e7cd37a8b33397bb17))
+* show all limits toggle with per-model Claude and extra Gemini/Codex limits ([a1eb57d](https://github.com/Berkayr/ai-usage-widget/commit/a1eb57daf1c76fb407f4ac434d1df319be8f9502))
+* show Codex reset credits in all limits ([f075800](https://github.com/Berkayr/ai-usage-widget/commit/f075800672ae25f9c1ddbe1eba6ea24a740e4e0b))
+
+
+### Bug Fixes
+
+* **app:** replace settings files atomically and stop blocking on provider config ([9a7973c](https://github.com/Berkayr/ai-usage-widget/commit/9a7973cf32c9b5b679c02b60c906e364326f537a))
+* **cli:** accept an empty provider list for configure on Python 3.10 and 3.11 ([6c2b0d7](https://github.com/Berkayr/ai-usage-widget/commit/6c2b0d7b3a4689f00baf1f578130864451ba515b))
+* close open findings from the 2026-11-30 review round ([423263f](https://github.com/Berkayr/ai-usage-widget/commit/423263f2b7e0f1a1920753c5221de9a28ce5af95))
+* harden provider consent, key storage and profile migration ([df34e99](https://github.com/Berkayr/ai-usage-widget/commit/df34e995aaf5dcc06cb15ac9a79d2dc716308031))
+* harden provider parsers against partial, duplicate and malformed data ([bece04b](https://github.com/Berkayr/ai-usage-widget/commit/bece04b609a61c7ca38b05fa7b04778c3b546b68))
+* harden quota pacing and local usage history ([00da562](https://github.com/Berkayr/ai-usage-widget/commit/00da562cdf9841c2b135a10e3cf68d467212e5e0))
+* keep pre-1.0 releases minor, pin fixture line endings and run diagnostics off the main thread ([0c2ead2](https://github.com/Berkayr/ai-usage-widget/commit/0c2ead241344fc1bdbba48b2b23ae4e538e3b9aa))
+* keep snapshots and settings on partial failures ([5bff4e2](https://github.com/Berkayr/ai-usage-widget/commit/5bff4e26ecf42d75eb34cda9b9e0e52bfe68a92b))
+* **limits:** keep per-shape provider choice, show reset-only Codex windows, mark past resets as due ([2786b00](https://github.com/Berkayr/ai-usage-widget/commit/2786b00b1f365b7382f930c3d55e4627c8a09b90))
+* preserve quota readings through malformed data and I/O errors ([7685065](https://github.com/Berkayr/ai-usage-widget/commit/7685065e1c2ec365d27b30709f0444093744f0ae))
+* preserve quota snapshots and validate provider usage data ([69cfadb](https://github.com/Berkayr/ai-usage-widget/commit/69cfadb20d8e90f37d66c79febac079e145affcf))
+* preserve usage history and validate quota and spend data ([487bf77](https://github.com/Berkayr/ai-usage-widget/commit/487bf77c0d29266e746cf05ead495fb1f6361aa4))
+* preserve valid quotas and daily quotes on malformed input ([7b2d689](https://github.com/Berkayr/ai-usage-widget/commit/7b2d6890f669eb3ca17a715231dcebd70f7cd0d2))
+* **providers:** classify provider errors consistently and document every provider's limits ([a296d92](https://github.com/Berkayr/ai-usage-widget/commit/a296d92daf9ed252cf0954702abb566e10cae963))
+* **queue:** check the working directory and describe the queue's limits ([1503b66](https://github.com/Berkayr/ai-usage-widget/commit/1503b667e02eadd883afb51222d0f38a05022987))
+* **settings:** keep settings clean when only the queue view opens ([665345c](https://github.com/Berkayr/ai-usage-widget/commit/665345cfaf89bd3344f8e5001168c9d22b7a3d8f))
+* **settings:** keep the queue hidden in non-Linux sample previews ([d794200](https://github.com/Berkayr/ai-usage-widget/commit/d794200bc5595358dec05cef592d479700ef542d))
+* **settings:** show the queue category in Linux sample previews ([a8aa2f8](https://github.com/Berkayr/ai-usage-widget/commit/a8aa2f80d2d47e2f6b11c3e636f68b0b27f4160c))
+* **ui:** compact all-limits panel with bars, relative resets and a full overlay on narrow widgets ([517dcf4](https://github.com/Berkayr/ai-usage-widget/commit/517dcf4fcbf24b7b3b661099c5e8905b90dbea7f))
+* validate quota values and preserve statusline input ([0f1904b](https://github.com/Berkayr/ai-usage-widget/commit/0f1904be9ab00f145025932d3afccd001049169b))
+
+
+### Documentation
+
+* lead README with install commands and add AUR package ([4645f3c](https://github.com/Berkayr/ai-usage-widget/commit/4645f3c13e907cff1b4ea7855da75c9efa80ad14))
+* **queue:** note that background processes hold the worker lock ([492852f](https://github.com/Berkayr/ai-usage-widget/commit/492852fdfa5eb557ee1ab859108035d07d31135b))
+
 ## [Unreleased]
 
 ### Added
