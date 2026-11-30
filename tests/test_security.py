@@ -1,5 +1,7 @@
 """Security boundaries tested with fictional inputs and temporary state only."""
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPResponse, IncompleteRead
 import io
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+from threading import Event
 import time
 import unittest
 from unittest import mock
@@ -15,7 +18,8 @@ from quotacore import __main__ as cli
 from quotacore import hooks
 from quotacore.history import append_history, MAX_BYTES
 from quotacore.paths import atomic_json, config_dir, data_path, load_config, normalize_config
-from quotacore.providers import PROVIDERS, common, claude
+from quotacore.providers import PROVIDERS, common, claude, openrouter
+from quotacore.schema import provider_record
 
 
 class SecurityTests(unittest.TestCase):
@@ -77,14 +81,112 @@ class SecurityTests(unittest.TestCase):
         for read in readers.values(): read.assert_not_called()
 
     def test_detection_never_opens_api_key_file(self):
-        # Call original detection function (the fixture patched its public name).
+        keyed = {key for key, meta in cli.METADATA.items() if meta["auth"] == "api-key"}
+        (self.root / "secrets.json").write_text("{}")
         with contextlib.ExitStack() as stack:
-            for key,module in PROVIDERS.items():
-                if key not in ("openrouter", "deepseek"):
+            stack.enter_context(mock.patch.dict(os.environ, {"QUOTACORE_HOME": str(self.root)}, clear=True))
+            for key, module in PROVIDERS.items():
+                if key not in keyed:
                     stack.enter_context(mock.patch.object(module, "detect", return_value=True))
-            stack.enter_context(mock.patch.object(common, "api_key", side_effect=AssertionError("secret read")))
-            stack.enter_context(mock.patch("pathlib.Path.read_text", side_effect=AssertionError("file contents read")))
-            original_detect()
+            stack.enter_context(mock.patch("pathlib.Path.open", side_effect=AssertionError("file contents read")))
+            self.assertTrue(all(PROVIDERS[key].detect() for key in keyed))
+            self.assertTrue(all(original_detect().values()))
+
+    def test_invalid_order_preserves_other_config_and_disk_contents(self):
+        path = config_dir() / "config.json"
+        original = {"initialized": True, "interval": 90, "providers": {
+            "claude": {"enabled": True, "order": "invalid", "local_history": True},
+            "gemini": {"enabled": True, "order": 8, "local_history": True},
+            "unused": {"enabled": True, "order": None},
+        }}
+        path.write_text(json.dumps(original))
+        result = load_config()
+        self.assertEqual(result["providers"]["claude"], {"enabled": True, "order": 0, "local_history": True})
+        self.assertEqual(result["providers"]["gemini"], original["providers"]["gemini"])
+        self.assertTrue(result["providers"]["unused"]["enabled"])
+        self.assertEqual(result["interval"], 90)
+        self.assertEqual(json.loads(path.read_text()), original)
+
+    def test_only_json_true_allows_collection(self):
+        path = config_dir() / "config.json"
+        readers = self.readers()
+        for config in (
+            {"initialized": "false", "providers": {"claude": {"enabled": True}}},
+            {"initialized": True, "providers": {"claude": {"enabled": "false"}}},
+            {"initialized": 1, "providers": {"claude": {"enabled": True}}},
+            {"initialized": True, "providers": {"claude": {"enabled": 1}}},
+        ):
+            with self.subTest(config=config):
+                path.write_text(json.dumps(config))
+                self.assertTrue(all(p["state"] == "DISABLED" for p in cli.collect()["providers"]))
+                readers["claude"].assert_not_called()
+        path.write_text(json.dumps({"providers": {"claude": {"enabled": True}}}))
+        cli.collect()
+        readers["claude"].assert_called_once()
+
+    def test_truncated_response_does_not_abort_snapshot(self):
+        claude_read, openrouter_read = claude.read, openrouter.read
+        readers = self.readers()
+        readers["codex"].return_value = provider_record("codex", "Codex", state="OK")
+        for provider in (claude, openrouter):
+            with self.subTest(provider=provider.META["id"]):
+                key = provider.META["id"]
+                readers["codex"].reset_mock()
+                atomic_json(config_dir() / "config.json", {"initialized": True, "providers": {
+                    key: {"enabled": True, "order": 0}, "codex": {"enabled": True, "order": 1},
+                }})
+                readers[key].side_effect = claude_read if key == "claude" else openrouter_read
+                with mock.patch.object(claude, "detect", return_value=True), \
+                     mock.patch.object(claude, "_oauth", return_value={"accessToken": "fictional"}), \
+                     mock.patch.object(claude, "_read_observation", return_value=(None, None)), \
+                     mock.patch.object(claude, "_read_cache", return_value=(None, None)), \
+                     mock.patch.object(openrouter, "api_key", return_value="fictional"), \
+                     mock.patch("urllib.request.build_opener") as opener:
+                    response = opener.return_value.open.return_value.__enter__.return_value
+                    response.read.side_effect = IncompleteRead(b'{"partial":')
+                    records = cli.write_snapshot()["providers"]
+                enabled = [(p["id"], p["state"]) for p in records if p["state"] != "DISABLED"]
+                self.assertEqual(enabled, [(key, "SOURCE_UNAVAILABLE"), ("codex", "OK")])
+                readers["codex"].assert_called_once()
+                self.assertEqual(json.loads(data_path("snapshot.json").read_text())["providers"], records)
+
+    def test_concurrent_history_appends_preserve_both_records(self):
+        path = self.root / "pace-log.jsonl"
+        append_history(path, [{"event": "initial"}])
+        first_read, second_started, second_done = Event(), Event(), Event()
+        read_text = Path.read_text
+
+        def pause_after_first_read(target, *args, **kwargs):
+            value = read_text(target, *args, **kwargs)
+            if target == path and not first_read.is_set():
+                first_read.set()
+                self.assertTrue(second_started.wait(5))
+                second_done.wait(0.5)
+            return value
+
+        def second_append():
+            second_started.set()
+            append_history(path, [{"event": "second"}])
+            second_done.set()
+
+        with mock.patch.object(Path, "read_text", pause_after_first_read), ThreadPoolExecutor(2) as pool:
+            first = pool.submit(append_history, path, [{"event": "first"}])
+            self.assertTrue(first_read.wait(5))
+            second = pool.submit(second_append)
+            first.result(timeout=5)
+            second.result(timeout=5)
+        events = [json.loads(line)["event"] for line in path.read_text().splitlines()]
+        self.assertCountEqual(events, ["initial", "first", "second"])
+
+    def test_history_publish_failure_preserves_previous_records(self):
+        path = self.root / "pace-log.jsonl"
+        append_history(path, [{"event": "initial"}])
+        previous = path.read_bytes()
+        with mock.patch("os.replace", side_effect=OSError("fixture write failure")):
+            with self.assertRaisesRegex(OSError, "fixture write failure"):
+                append_history(path, [{"event": "next"}])
+        self.assertEqual(path.read_bytes(), previous)
+        self.assertEqual(list(self.root.glob("*.tmp")), [])
 
     def test_private_json_and_history_permissions(self):
         atomic_json(self.root/"private.json", {"fixture":True})
@@ -119,6 +221,15 @@ class SecurityTests(unittest.TestCase):
              mock.patch("urllib.request.build_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value = io.BytesIO(b"x"*(common.MAX_HTTP_BYTES+1))
             self.assertEqual(claude._live()[1],"SOURCE_UNAVAILABLE")
+
+    def test_short_content_length_response_is_unavailable(self):
+        sock = mock.Mock()
+        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{}")
+        with HTTPResponse(sock) as response, mock.patch("urllib.request.build_opener") as opener:
+            response.begin()
+            opener.return_value.open.return_value = response
+            payload, state, _, _ = common.get_json("https://example.invalid", "fictional")
+        self.assertEqual((payload, state), (None, "SOURCE_UNAVAILABLE"))
 
     def test_chain_arguments_are_literal_and_stdin_is_preserved(self):
         attack = "$(echo unsafe); & <tag>"

@@ -1,7 +1,7 @@
 """Moonshot / Kimi API balance reader."""
 
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, get_json, number
+from .common import api_key, detect_api_key, get_json, number
 
 META = {
     "id": "moonshot",
@@ -15,7 +15,7 @@ URL = "https://api.moonshot.ai/v1/users/me/balance"
 
 
 def detect():
-    return bool(api_key("moonshot", "MOONSHOT_API_KEY"))
+    return detect_api_key("MOONSHOT_API_KEY")
 
 
 def read(prev=None):

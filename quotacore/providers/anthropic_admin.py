@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, get_json, number
+from .common import api_key, detect_api_key, get_json, number
 
 META = {
     "id": "anthropic_admin",
@@ -18,7 +18,7 @@ BASE = "https://api.anthropic.com/v1/organizations/cost_report"
 
 
 def detect():
-    return bool(api_key("anthropic_admin", "ANTHROPIC_ADMIN_KEY"))
+    return detect_api_key("ANTHROPIC_ADMIN_KEY")
 
 
 def read(prev=None):
@@ -41,7 +41,8 @@ def read(prev=None):
     )
     total = 0.0
     page = None
-    for _ in range(5):
+    max_pages = 5
+    for page_number in range(1, max_pages + 1):
         q = {"starting_at": start, "bucket_width": "1d", "limit": 31}
         if page:
             q["page"] = page
@@ -50,6 +51,12 @@ def read(prev=None):
             key,
             headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
         )
+        if not s and isinstance(d, dict) and d.get("has_more") is True:
+            page = d.get("next_page")
+            if not isinstance(page, str) or not page.strip():
+                s, e = "SCHEMA_CHANGED", "Missing cost report page cursor"
+            elif page_number == max_pages:
+                s, e = "SOURCE_UNAVAILABLE", "Cost report exceeds the page limit"
         if s:
             if prev and prev.get("meters"):
                 o = dict(prev)
@@ -96,8 +103,7 @@ def read(prev=None):
                 auth=META["auth"],
                 experimental=True,
             )
-        page = d.get("next_page")
-        if d.get("has_more") is not True or not page:
+        if d.get("has_more") is not True:
             break
     return provider_record(
         "anthropic_admin",

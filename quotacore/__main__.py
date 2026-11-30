@@ -20,10 +20,7 @@ from .consent import DISCLOSURES
 
 def detect_all() -> dict[str, bool]:
     # Detection must not open secrets.json or provider credential contents.
-    return {key: (bool(os.environ.get(key.upper() + "_API_KEY")) or
-                   (config_dir() / "secrets.json").is_file())
-            if key in ("openrouter", "deepseek") else module.detect()
-            for key, module in PROVIDERS.items()}
+    return {key: module.detect() for key, module in PROVIDERS.items()}
 
 
 def _config():
@@ -118,10 +115,12 @@ def daemon(interval: int) -> int:
             result = write_snapshot()
             for record in result["providers"]:
                 key = record["id"]
-                if record["state"] in ("OK", "STALE", "DISABLED"):
+                state = record["state"]
+                retry_after = PROVIDERS["claude"].RETRY_AFTER if key == "claude" and state != "DISABLED" else None
+                if retry_after:
+                    backoff[key] = int(min(1800, max(backoff[key], retry_after)))
+                elif state in ("OK", "STALE", "DISABLED"):
                     backoff[key] = 0
-                elif key == "claude" and record["state"] != "DISABLED" and PROVIDERS["claude"].RETRY_AFTER:
-                    backoff[key] = min(1800, max(backoff[key], int(PROVIDERS["claude"].RETRY_AFTER)))
                 else:
                     backoff[key] = min(1800, max(30, backoff[key] * 2 if backoff[key] else 30))
             delay = max([interval, *backoff.values()])

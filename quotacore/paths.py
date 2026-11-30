@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -53,28 +54,40 @@ def load_config(detect: dict[str, bool] | None = None) -> dict[str, Any]:
     return result
 
 
+def _config_int(value: Any, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 def normalize_config(data: dict[str, Any], detect: dict[str, bool] | None = None) -> dict[str, Any]:
     source = data.get("providers") if isinstance(data.get("providers"), dict) else {}
     providers = {}
-    for index, key in enumerate(DEFAULT_ORDER):
-        item = source.get(key) if isinstance(source.get(key), dict) else {}
-        # New providers always require explicit opt-in.
-        default = False
-        providers[key] = {"enabled": bool(item.get("enabled", default)), "order": int(item.get("order", index))}
+    for key in dict.fromkeys([*DEFAULT_ORDER, *source]):
+        item = source.get(key, {})
+        if not isinstance(item, dict):
+            if key not in IDS:
+                continue
+            item = {}
+        providers[key] = {"enabled": item.get("enabled") is True,
+                          "order": _config_int(item.get("order"), len(providers))}
         if key in HISTORY_PROVIDERS and item.get("local_history") is True:
             providers[key]["local_history"] = True
-    try:
-        interval = max(30, int(data.get("interval", 300)))
-    except (TypeError, ValueError):
-        interval = 300
-    for key, item in source.items():
-        if key not in providers and isinstance(item, dict):
-            providers[key] = {"enabled": bool(item.get("enabled", False)), "order": int(item.get("order", len(providers)))}
-    return {"providers": providers, "interval": interval,
-            "initialized": bool(data.get("initialized", bool(source)))}
+    interval = max(30, _config_int(data.get("interval"), 300))
+    # Legacy files omitted initialized; explicit values must be boolean true.
+    initialized = data["initialized"] is True if "initialized" in data else bool(source)
+    return {"providers": providers, "interval": interval, "initialized": initialized}
 
 
 def atomic_json(path: Path, data: Any) -> None:
+    with atomic_file(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+
+
+@contextmanager
+def atomic_file(path: Path, mode: str, **kwargs):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
@@ -84,9 +97,8 @@ def atomic_json(path: Path, data: Any) -> None:
         except Exception:
             os.close(fd)
             raise
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
+        with os.fdopen(fd, mode, **kwargs) as handle:
+            yield handle
             handle.flush()
             os.fsync(handle.fileno())
         for attempt in range(11):

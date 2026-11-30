@@ -1,4 +1,5 @@
 import unittest
+import urllib.error
 from unittest import mock
 from quotacore import __main__ as cli
 
@@ -44,6 +45,26 @@ class DaemonBackoffTests(unittest.TestCase):
         with mock.patch.object(cli, "write_snapshot", side_effect=records), mock.patch.object(cli.PROVIDERS["claude"], "RETRY_AFTER", 75), mock.patch.object(cli.time, "sleep", side_effect=[mock.DEFAULT, KeyboardInterrupt()]) as sleeper:
             cli.daemon(30)
         self.assertEqual([c.args[0] for c in sleeper.call_args_list], [75, 30])
+
+    def test_claude_retry_after_applies_with_local_observation(self):
+        claude = cli.PROVIDERS["claude"]
+        limited = urllib.error.HTTPError("https://example.invalid", 429, "limited", {"Retry-After": "900"}, None)
+        observation = {"captured_at": "2030-01-01T00:00:00Z", "windows": [{"used_percent": 25}]}
+        with mock.patch.object(claude, "RETRY_AFTER", None), \
+             mock.patch.object(claude, "detect", return_value=True), \
+             mock.patch.object(claude, "_oauth", return_value={"accessToken": "fictional"}), \
+             mock.patch.object(claude, "_read_observation", return_value=(observation, None)), \
+             mock.patch("quotacore.paths.load_config", return_value={"providers": {}}), \
+             mock.patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.side_effect = limited
+            with limited:
+                local = claude.read()
+            self.assertEqual((local["state"], local["source"]), ("OK", "statusline"))
+            self.assertEqual(self.run_records([{"providers": [local]}]), [900])
+            with mock.patch.object(claude, "detect", return_value=False):
+                missing = claude.read()
+            self.assertEqual(missing["state"], "NOT_INSTALLED")
+            self.assertEqual(self.run_records([{"providers": [missing]}], interval=30), [30])
 
 
 if __name__ == "__main__":

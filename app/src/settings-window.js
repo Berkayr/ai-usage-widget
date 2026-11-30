@@ -1146,6 +1146,7 @@ async function save() {
     if (!sample) {
       if (JSON.stringify(chosen) !== JSON.stringify(savedProviders)) {
         await settingsInvoke('configure_providers', {providers : chosen});
+        savedProviders = chosen;
         settingsInvoke('refresh_now').catch(error);
       }
       const pendingHistory = Object.keys(historyProviders).filter(
@@ -1167,6 +1168,7 @@ async function save() {
       }
       if (login !== savedAutostart) {
         await settingsInvoke('set_autostart', {enabled : login});
+        savedAutostart = login;
       }
       await settingsInvoke('save_settings', {settings : value});
       const loaded = await settingsInvoke('load_settings');

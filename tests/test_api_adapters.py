@@ -56,6 +56,27 @@ class ImportedProviderTests(unittest.TestCase):
     for state in ('AUTH_REQUIRED','RATE_LIMITED'):
      with mock.patch.object(module,'api_key',return_value='fictional-secret'), mock.patch.object(module,'get_json',return_value=(None,state,'safe provider error',None)):
       r=module.read(); self.assertEqual(r['state'],state); self.assertNotIn('fictional-secret',repr(r))
+ def test_monthly_spend_requires_all_pages(self):
+  for pid, expected in (("openai_admin", 5.0), ("anthropic_admin", 2.5)):
+   module = PROVIDERS[pid]
+   final = FIXTURES[pid]
+   first = dict(final, has_more=True, next_page="second")
+   missing = dict(final, has_more=True)
+   for pages, expected_state in (([first, final], "OK"), ([missing], "SCHEMA_CHANGED"),
+                                 ([first] * 5, "SOURCE_UNAVAILABLE")):
+    with self.subTest(pid=pid, expected_state=expected_state), \
+         mock.patch.object(module, "api_key", return_value="fictional"), \
+         mock.patch.object(module, "get_json", side_effect=[(page, None, None, None) for page in pages]) as http:
+     result = module.read()
+     self.assertEqual(http.call_count, len(pages))
+     if len(pages) > 1:
+      self.assertIn("page=second", http.call_args_list[1].args[0])
+     self.assertEqual(result["state"], expected_state)
+     if expected_state == "OK":
+      self.assertEqual(result["meters"][0]["used"], expected)
+     else:
+      self.assertEqual(result["meters"], [])
+
  def test_bad_schemas(self):
   for pid in FIXTURES:
    with self.subTest(pid=pid), mock.patch.object(PROVIDERS[pid],'api_key',return_value='fictional'), mock.patch.object(PROVIDERS[pid],'get_json',return_value=({},None,None,None)):

@@ -1,11 +1,11 @@
 """DeepSeek API balance reader."""
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, get_json, number
+from .common import api_key, detect_api_key, get_json, number
 
 META = {"id": "deepseek", "label": "DeepSeek API", "category": "api-balance", "auth": "api-key", "experimental": False, "docs_url": "https://api-docs.deepseek.com/api/get-user-balance/"}
 URL = "https://api.deepseek.com/user/balance"
 
-def detect() -> bool: return bool(api_key("deepseek", "DEEPSEEK_API_KEY"))
+def detect() -> bool: return detect_api_key("DEEPSEEK_API_KEY")
 
 def read(prev=None):
     key = api_key("deepseek", "DEEPSEEK_API_KEY")

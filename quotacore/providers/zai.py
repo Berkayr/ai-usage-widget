@@ -1,7 +1,7 @@
 """Z.ai GLM Coding Plan quota reader."""
 
 from ..schema import iso_now, provider_record
-from .common import api_key, get_json, kind_for, make_window, number
+from .common import api_key, detect_api_key, get_json, kind_for, make_window, number
 
 META = {
     "id": "zai",
@@ -16,7 +16,7 @@ URL = "https://api.z.ai/api/monitor/usage/quota/limit"
 
 
 def detect():
-    return bool(api_key("zai", "ZAI_API_KEY"))
+    return detect_api_key("ZAI_API_KEY")
 
 
 def read(prev=None):

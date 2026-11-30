@@ -8,10 +8,15 @@ import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from http.client import HTTPResponse, IncompleteRead
 from typing import Any
 
 from ..schema import window_record
 from ..paths import config_dir
+
+
+def detect_api_key(env_name: str) -> bool:
+    return bool(os.environ.get(env_name, "").strip()) or (config_dir() / "secrets.json").is_file()
 
 
 def api_key(provider_id: str, env_name: str) -> str | None:
@@ -35,9 +40,15 @@ MAX_HTTP_BYTES = 1024 * 1024
 
 
 def read_response(response) -> bytes:
-    value = response.read(MAX_HTTP_BYTES + 1)
+    try:
+        value = response.read(MAX_HTTP_BYTES + 1)
+    except IncompleteRead as exc:
+        raise OSError("Provider response ended prematurely") from exc
     if len(value) > MAX_HTTP_BYTES:
         raise ValueError("Provider response exceeds 1 MiB")
+    # A bounded read can hit EOF without raising IncompleteRead.
+    if isinstance(response, HTTPResponse) and response.length:
+        raise OSError("Provider response ended prematurely")
     return value
 
 

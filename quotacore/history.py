@@ -3,6 +3,7 @@ import json
 import os
 import time
 from datetime import datetime
+from .paths import atomic_file
 from .privacy import restrict_file
 
 MAX_BYTES = 1024 * 1024
@@ -11,6 +12,23 @@ MAX_AGE = 30 * 86400
 
 def append_history(path, records):
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the lock inode stable when the history file is replaced.
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        restrict_file(lock_path)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        _append_history(path, records)
+    finally:
+        os.close(fd)
+
+
+def _append_history(path, records):
     retained = []
     try:
         # Oversize old files are discarded rather than read into memory.
@@ -32,13 +50,5 @@ def append_history(path, records):
         if size + len(item) > MAX_BYTES: break
         output.append(item)
         size += len(item)
-    # Restrict an existing file before opening it, and create new files as 0600.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
-    try:
-        restrict_file(path)
-        with os.fdopen(fd, "wb") as handle:
-            fd = -1
-            handle.truncate(0)
-            handle.write(b"".join(reversed(output)))
-    finally:
-        if fd >= 0: os.close(fd)
+    with atomic_file(path, "wb") as handle:
+        handle.write(b"".join(reversed(output)))

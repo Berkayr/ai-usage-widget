@@ -304,6 +304,7 @@ def _success(source: str, data: dict[str, Any], plan: str | None = None) -> dict
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
+    global RETRY_AFTER
     history_enabled = False
     try:
         from ..paths import load_config
@@ -340,6 +341,7 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         return record
 
     if not detect():
+        RETRY_AFTER = None
         return with_history(provider_record("claude", LABEL, state="NOT_INSTALLED", error="Claude Code not detected"))
     auth = _oauth()
     plan = auth.get("subscriptionType") if isinstance(auth.get("subscriptionType"), str) else None

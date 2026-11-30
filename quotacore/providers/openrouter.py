@@ -1,13 +1,13 @@
 """OpenRouter API key spend cap and balance reader."""
 from __future__ import annotations
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, get_json, number
+from .common import api_key, detect_api_key, get_json, number
 
 META = {"id": "openrouter", "label": "OpenRouter", "category": "api-balance", "auth": "api-key", "experimental": False, "docs_url": "https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key"}
 URL = "https://openrouter.ai/api/v1/key"
 CREDITS_URL = "https://openrouter.ai/api/v1/credits"
 
-def detect() -> bool: return bool(api_key("openrouter", "OPENROUTER_API_KEY"))
+def detect() -> bool: return detect_api_key("OPENROUTER_API_KEY")
 
 def read(prev=None):
     key = api_key("openrouter", "OPENROUTER_API_KEY")

@@ -1,7 +1,7 @@
 """SiliconFlow API balance reader."""
 
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, get_json, number
+from .common import api_key, detect_api_key, get_json, number
 
 META = {
     "id": "siliconflow",
@@ -15,7 +15,7 @@ URL = "https://api.siliconflow.cn/v1/user/info"
 
 
 def detect():
-    return bool(api_key("siliconflow", "SILICONFLOW_API_KEY"))
+    return detect_api_key("SILICONFLOW_API_KEY")
 
 
 def read(prev=None):
