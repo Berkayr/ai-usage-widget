@@ -22,14 +22,28 @@ fn copy_settings(root: &Path) -> io::Result<()> {
         let target = dest.join(name);
         if source.is_file() && !target.exists() {
             let mut input = fs::File::open(source)?;
-            let mut options = fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
-            io::copy(&mut input, &mut options.open(target)?)?;
+            let expected = input.metadata()?.len();
+            publish_new(&target, |file| {
+                if io::copy(&mut input, file)? != expected {
+                    return Err(io::Error::other("Legacy file changed while copying"));
+                }
+                Ok(())
+            })?;
         }
     }
     fs::write(marker, b"1")
 }
+
+fn publish_new(target: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    super::private_publish(target, write, |temporary, path| {
+        // Publish the completed file without replacing a new setting written in parallel.
+        match fs::hard_link(temporary, path) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            other => other,
+        }
+    })
+}
+
 #[cfg(target_os="linux")]
 fn migrate_login(root: &Path) -> io::Result<()> {
     for name in ["ai-quota-widget.desktop", "dev.aiquota.widget.desktop"] {
@@ -53,6 +67,40 @@ pub const OLD_RUN_NAME: &str = "AI Quota Widget";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn interrupted_copy_is_invisible_and_migration_can_retry() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-retry");
+        let source = root.0.join("ai-quota-widget");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("settings.json"), b"complete").unwrap();
+        let target = root.0.join("ai-usage/settings.json");
+
+        let error = publish_new(&target, |file| {
+            file.write_all(b"partial")?;
+            assert!(!target.exists());
+            Err(io::Error::new(io::ErrorKind::Interrupted, "fixture interruption"))
+        }).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(fs::read_dir(target.parent().unwrap()).unwrap().count(), 0);
+        copy_settings(&root.0).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"complete");
+    }
+
+    #[test]
+    fn concurrent_target_is_preserved_at_publication() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-concurrent");
+        let target = root.0.join("settings.json");
+        publish_new(&target, |file| {
+            file.write_all(b"legacy")?;
+            fs::write(&target, b"current")
+        }).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"current");
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
     #[test]
     fn copies_once_preserves_source_and_existing_settings() {
         let root = std::env::temp_dir().join(format!("ai-usage-migration-{}", std::process::id()));

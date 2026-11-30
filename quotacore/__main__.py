@@ -10,7 +10,8 @@ import time
 from datetime import datetime, timezone
 
 from . import __version__
-from .paths import HISTORY_PROVIDERS, atomic_json, config_dir, data_path, load_config
+from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path,
+                    edit_config, file_lock, load_config, read_json_store)
 from .providers import METADATA, PROVIDERS
 from .schema import provider_record, snapshot
 from .pace import calculate_pace, reset_events
@@ -235,7 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     pace_parser.add_argument("--from-file")
     pace_parser.add_argument("--no-log", action="store_true", help="skip history appends; still update pace state")
     pace_parser.add_argument("--purge", action="store_true", help="delete pace history and state without collecting")
+    from . import queue
+    queue_parser = queue.register(sub)
     args = parser.parse_args(argv)
+    if args.command == "queue":
+        return queue.dispatch(args, queue_parser)
     if args.command == "history":
         from .local_history import HISTORY_DAYS, claude_history, gemini_history
         gemini = args.provider == "gemini"
@@ -275,10 +280,6 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps([{"id": key, "detected": detected[key], "auth": module.META["auth"]} for key, module in PROVIDERS.items()], ensure_ascii=False, indent=2))
     elif args.command == "doctor":
         print(json.dumps(doctor(args.live), ensure_ascii=False, indent=2))
-    elif args.command == "local-history":
-        config = load_config()
-        config["providers"][args.provider]["local_history"] = args.mode == "on"
-        atomic_json(config_dir() / "config.json", config)
     elif args.command == "provider-config":
         detected, config = _config()
         for key in HISTORY_PROVIDERS:
@@ -287,34 +288,48 @@ def main(argv: list[str] | None = None) -> int:
                 item["local_history"] = item.get("local_history") is True
         disclosures = {key: DISCLOSURES[key] for key in PROVIDERS}
         print(json.dumps({"detected": detected, "disclosures": disclosures, **config}))
-    elif args.command in ("init", "configure"):
-        detected, config = _config()
+    elif args.command in ("init", "configure", "local-history"):
         selected = args.providers if args.command == "configure" else []
         if args.command == "init":
+            detected = detect_all()
             print("Choose what to track. No provider is enabled until you finish.")
             for key in PROVIDERS:
                 disclosure = DISCLOSURES[key]
                 answer = input(f"{key} ({'detected' if detected[key] else 'not detected'}): {disclosure} Enable? [y/N] ")
                 if answer.strip().lower() in ("y", "yes"): selected.append(key)
-        for key, item in config["providers"].items(): item["enabled"] = key in selected
-        config["initialized"] = True
-        atomic_json(config_dir() / "config.json", config)
+        try:
+            with edit_config() as config:
+                if args.command == "local-history":
+                    config["providers"][args.provider]["local_history"] = args.mode == "on"
+                else:
+                    for key, item in config["providers"].items():
+                        item["enabled"] = key in selected
+                    config["initialized"] = True
+        except (OSError, ValueError):
+            print("Unable to update provider configuration.", file=sys.stderr)
+            return 2
     elif args.command == "refresh-gemini":
         return PROVIDERS["gemini"].refresh_gemini()
     elif args.command == "key":
         path = config_dir() / "secrets.json"
+        value = None
         try:
-            values = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(values, dict): values = {}
-        except (OSError, ValueError): values = {}
-        if args.key_command == "set":
-            value = sys.stdin.read().strip()
-            if not value: return 2
-            values[args.provider] = value
-        else:
-            values.pop(args.provider, None)
-        atomic_json(path, values)
-        if os.name != "nt": path.chmod(0o600)
+            if args.key_command == "set":
+                value = sys.stdin.read().strip()
+                if not value:
+                    return 2
+            with file_lock(path):
+                values = read_json_store(path)
+                if not all(isinstance(item, str) for item in values.values()):
+                    raise ValueError("Expected string keys")
+                if value is None:
+                    values.pop(args.provider, None)
+                else:
+                    values[args.provider] = value
+                atomic_json(path, values)
+        except (OSError, ValueError):
+            print("Unable to update the API key store.", file=sys.stderr)
+            return 2
         return 0
     elif args.command == "daemon":
         config = load_config(detect_all())

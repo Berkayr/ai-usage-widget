@@ -2,7 +2,7 @@
 
 AI Usage runs as the current user. Do not run it elevated. It reads quota
 metadata and, after provider selection, may use existing credentials to retrieve
-usage or balances. It does not request model completions. Optional Claude history opens local
+usage or balances. The collector does not request model completions. Optional Claude history opens local
 Claude Code conversation logs to extract usage metadata after explicit permission;
 message content is not retained or transmitted. There is no application telemetry, analytics, developer upload,
 background update check, or remote webview content in the product code.
@@ -35,6 +35,13 @@ Implementation: [configuration](../quotacore/paths.py),
 [CLI and collection](../quotacore/__main__.py),
 [disclosures](../quotacore/consent.py),
 [shared provider controls](../app/src/themes/shared/providers.js).
+
+The Linux [command queue](plans/queue.md) reads the saved quota snapshot. Its
+opt-in worker executes user-supplied argument vectors with the current user's
+permissions and no shell interpreter. The queue directory and files are private
+to that UID, with ownership checks before use. Processes with the same UID
+share this trust boundary. Settings can request a read-only summary of job
+metadata and exit codes through a fixed command.
 
 ## Credentials and destinations
 
@@ -92,6 +99,7 @@ take ownership, and malware running as the same user can read these files.
 | `snapshot.json` | Plan labels, usage/balances, reset/capture times, source, state, error summaries |
 | `claude-observation.json`, `gemini-kota.json` | Quota fields extracted from explicitly supplied hooks or Gemini refresh |
 | `pace-log.jsonl`, `pace-state.json` | Usage timing, percentages, profiles, reset events and pacing state |
+| `queue/jobs.json` | Linux command arguments, working directories, quota conditions, dispatch state and exit codes in plaintext |
 | `settings.json`, `window.json` | Widget appearance, taskbar preferences and geometry |
 | Webview local storage | Theme/display preferences |
 

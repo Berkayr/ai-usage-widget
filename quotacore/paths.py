@@ -37,21 +37,47 @@ def data_path(name: str) -> Path:
     return home_dir() / name
 
 
+def _read_object(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Expected a JSON object")
+    return data
+
+
 def load_config(detect: dict[str, bool] | None = None) -> dict[str, Any]:
     path = config_dir() / "config.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return normalize_config(data, detect)
+        try:
+            return normalize_config(_read_object(path), detect)
+        except FileNotFoundError:
+            # A writer may initialize the file between the first read and the lock.
+            with file_lock(path):
+                try:
+                    return normalize_config(_read_object(path), detect)
+                except FileNotFoundError:
+                    if not path.is_symlink():
+                        atomic_json(path, normalize_config({}))
     except (OSError, ValueError):
         pass
-    result = {"providers": {key: {"enabled": False, "order": i} for i, key in enumerate(DEFAULT_ORDER)},
-              "interval": 300, "initialized": False}
+    return normalize_config({})
+
+
+@contextmanager
+def edit_config():
+    path = config_dir() / "config.json"
+    with file_lock(path):
+        config = normalize_config(read_json_store(path))
+        yield config
+        atomic_json(path, config)
+
+
+def read_json_store(path: Path) -> dict[str, Any]:
     try:
-        atomic_json(path, result)
-    except OSError:
-        pass
-    return result
+        return _read_object(path)
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise
+        return {}
 
 
 def _config_int(value: Any, default: int) -> int:
@@ -84,6 +110,27 @@ def atomic_json(path: Path, data: Any) -> None:
     with atomic_file(path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
+
+
+@contextmanager
+def file_lock(path: Path):
+    from .privacy import restrict_file
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the lock inode stable when the data file is replaced.
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        restrict_file(lock_path)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 @contextmanager
