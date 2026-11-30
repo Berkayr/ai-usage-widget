@@ -203,7 +203,7 @@ Codex uses **account-wide** daily totals where available. Enable **Read Codex se
 | <img src="app/src/icons/providers/moonshot.svg" width="20" height="20" alt=""> Moonshot / Kimi, <img src="app/src/icons/providers/siliconflow.svg" width="20" height="20" alt=""> SiliconFlow | Experimental | API balance |
 | <img src="app/src/icons/providers/openai_admin.svg" width="20" height="20" alt=""> OpenAI API, <img src="app/src/icons/providers/anthropic_admin.svg" width="20" height="20" alt=""> Anthropic API | Experimental | This month's spend (admin key) |
 
-Stable marks recorded live-source checks; beta adapters still need live-account acceptance; experimental adapters have not been tried with a real account. [Sources, credentials and limitations](docs/providers.md) are documented per provider.
+Stable marks recorded live-source checks; beta adapters still need live-account acceptance; experimental adapters have not been tried with a real account. [Sources, credentials and limitations](docs/providers.md) are documented per provider. See [provider troubleshooting](docs/provider-troubleshooting.md) for error states and recovery steps.
 
 ![Layer, Crisp and Pastel cards show provider logos, quota windows and a Gemini No subscription found explanation; fictional data](docs/screenshots/providers.png)
 

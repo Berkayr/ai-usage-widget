@@ -11,7 +11,7 @@ META = {"id": "jetbrains", "label": "JetBrains AI", "category": "credits", "auth
 
 def quota_files():
     if os.name == "nt":
-        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "JetBrains"
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "JetBrains"
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "JetBrains"
     return [Path(p) for p in glob.glob(str(base / "*" / "options" / "AIAssistantQuotaManager2.xml"))]

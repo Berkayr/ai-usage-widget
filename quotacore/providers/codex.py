@@ -27,7 +27,9 @@ def _executable() -> str | None:
     if found:
         return found
     if os.name == "nt":
-        roots = [Path(os.environ.get("APPDATA", "")) / "npm", Path.home() / "AppData" / "Roaming" / "npm"]
+        roots = [Path.home() / "AppData" / "Roaming" / "npm"]
+        if roaming := os.environ.get("APPDATA"):
+            roots.insert(0, Path(roaming) / "npm")
         for root in roots:
             for name in ("codex.cmd", "codex.exe", "codex"):
                 candidate = root / name

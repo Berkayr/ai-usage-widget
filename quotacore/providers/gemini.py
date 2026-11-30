@@ -21,7 +21,8 @@ def _agy() -> str | None:
     if found:
         return found
     if os.name == "nt":
-        candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        candidate = local / "agy" / "bin" / "agy.exe"
         if candidate.is_file():
             return str(candidate)
     else:
@@ -137,7 +138,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
 
 def read_snapshot() -> dict[str, Any] | None:
     try:
-        data = json.loads(snapshot_path().read_text(encoding="utf-8"))
+        data = json.loads(snapshot_path().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict):

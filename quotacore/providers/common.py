@@ -24,7 +24,7 @@ def api_key(provider_id: str, env_name: str) -> str | None:
     if value:
         return value.strip() or None
     try:
-        data = json.loads((config_dir() / "secrets.json").read_text(encoding="utf-8"))
+        data = json.loads((config_dir() / "secrets.json").read_text(encoding="utf-8-sig"))
         value = data.get(provider_id) if isinstance(data, dict) else None
         return value.strip() if isinstance(value, str) and value.strip() else None
     except (OSError, ValueError):

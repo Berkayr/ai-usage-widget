@@ -29,7 +29,7 @@ def detect() -> bool:
 
 def _oauth() -> dict[str, Any]:
     try:
-        data = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
+        data = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8-sig"))
         value = data.get("claudeAiOauth", {}) if isinstance(data, dict) else {}
         return value if isinstance(value, dict) else {}
     except (OSError, ValueError):
