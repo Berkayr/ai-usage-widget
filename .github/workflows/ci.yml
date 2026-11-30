@@ -48,6 +48,12 @@ jobs:
           if grep -R "SKIP" packaging/aur; then echo "::warning::AUR checksum verification is disabled"; fi
       - run: npm run build
         working-directory: app
+      - name: Settings and history browser tests
+        if: runner.os == 'Linux'
+        run: |
+          test -f app/dist/index.html
+          test -f app/node_modules/vite/dist/node/index.js
+          node --test --test-concurrency=1 tests/settings-sidebar.mjs tests/history-browser.mjs
       - name: Headless controls and behavior acceptance
         if: runner.os == 'Linux'
         run: node docs/tools/acceptance/run.mjs
@@ -55,6 +61,8 @@ jobs:
         if: runner.os == 'Linux'
         run: node --test tests/native-webdriver.mjs
       - run: cargo check --locked
+        working-directory: app/src-tauri
+      - run: cargo test --locked --lib
         working-directory: app/src-tauri
   native-linux:
     runs-on: ubuntu-24.04

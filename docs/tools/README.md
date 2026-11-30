@@ -114,10 +114,13 @@ windows: verify placement on the unused screen before accepting this run. The
 variable is ignored by release builds. Never run native
 soak on the main display.
 
-One warm-up opens at 15s and hides at 19s, before the 30-second baseline. Four
-measured cycles show and hide the same lazy settings webview; each injects 20 monitor notifications into the same debounce
-path used by native monitor events. The output includes creation/reuse/open/close counts, coalesced monitor applications,
-and scope-local `ps` PID/PPID/name/RSS plus WebKit WebProcess counts. No command
+The warm-up opens Settings at 15s and closes it at 19s, before the 30-second
+baseline. Four measured cycles then open and close Settings. Linux destroys
+the webview on close and creates a new one on the next open. Windows hides
+and reuses the same webview. Each measured cycle injects 20 monitor notifications
+into the debounce path used by native monitor events. The output includes
+creation/reuse/open/close counts, coalesced monitor applications, and scope-local
+`ps` PID/PPID/name/RSS plus WebKit WebProcess counts. No command
 lines are collected. At 30/50/70/90/110s it compares settled memory with the warmed
 30s baseline: each later cycle must retain at most **15 MiB total** over that
 baseline (not 15 MiB per cycle). This allows allocator/compositor noise while

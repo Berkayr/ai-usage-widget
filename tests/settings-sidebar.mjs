@@ -1,11 +1,34 @@
 // Synthetic browser coverage; no native app, credentials or user files are read.
 import assert from 'node:assert/strict';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
-import {browser} from '../docs/tools/browser-harness.mjs';
+import {statSync} from 'node:fs';
+import {mkdir, readdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import test from 'node:test';
 import {auditSettings} from '../docs/tools/settings-contrast-audit.mjs';
-const screenshots = process.env.SETTINGS_SCREENSHOTS;
-const b = await browser();
-try {
+
+const app = new URL('../app/', import.meta.url);
+const index = statSync(new URL('dist/index.html', app), {throwIfNoEntry: false});
+const vite = statSync(new URL('node_modules/vite/dist/node/index.js', app), {throwIfNoEntry: false});
+const skip = (!index?.isFile() || !vite?.isFile()) && 'run `npm ci && npm run build` in app/ first';
+
+test('Settings sidebar browser behavior', {skip}, async t => {
+  const inputs = ['vite.config.js', 'package.json', 'package-lock.json', 'scripts/copy-fonts.mjs']
+    .map(path => new URL(path, app));
+  for (const dir of ['src', 'public']) {
+    const entries = await readdir(new URL(dir, app), {recursive: true, withFileTypes: true});
+    for (const entry of entries) {
+        if (entry.isFile()) inputs.push(join(entry.parentPath, entry.name));
+    }
+  }
+  const sources = await Promise.all(inputs.map(path => stat(path)));
+  if (sources.some(source => source.mtimeMs > index.mtimeMs)) {
+    console.warn('app/dist is older than its source files. Run `npm run build` in app/.');
+  }
+  const {browser} = await import('../docs/tools/browser-harness.mjs');
+
+  const screenshots = process.env.SETTINGS_SCREENSHOTS;
+  const b = await browser();
+  t.after(() => b.close());
   await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source:`(() => {
     const callbacks = new Map(), events = new Map();
     let next = 0, disk = {theme:'system', palette:'default'};
@@ -230,4 +253,4 @@ try {
   const contrast = await auditSettings(b);
   assert.deepEqual(contrast.failures, [], 'Chrome text contrast');
   console.log('PASS: ten categories, original bindings, platform visibility, History controls, storage, ' + combinations + ' responsive combinations, light/dark contrast');
-} finally { await b.close(); }
+});

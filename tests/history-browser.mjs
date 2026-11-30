@@ -1,13 +1,36 @@
 // Fictional snapshots only; no user files or native settings are read.
 import assert from 'node:assert/strict';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
-import {browser} from '../docs/tools/browser-harness.mjs';
-const output=process.env.HISTORY_SCREENSHOTS || '/tmp/ai-usage-a3';
-await mkdir(output,{recursive:true});
-const sample=JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json',import.meta.url)));
-const b=await browser();
-const capture=async name=>{const r=await b.cdp('Page.captureScreenshot',{format:'png'});await writeFile(`${output}/${name}.png`,Buffer.from(r.data,'base64'));};
-try {
+import {statSync} from 'node:fs';
+import {mkdir, readdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import test from 'node:test';
+
+const app = new URL('../app/', import.meta.url);
+const index = statSync(new URL('dist/index.html', app), {throwIfNoEntry: false});
+const vite = statSync(new URL('node_modules/vite/dist/node/index.js', app), {throwIfNoEntry: false});
+const skip = (!index?.isFile() || !vite?.isFile()) && 'run `npm ci && npm run build` in app/ first';
+
+test('Usage history browser behavior', {skip}, async t => {
+  const inputs = ['vite.config.js', 'package.json', 'package-lock.json', 'scripts/copy-fonts.mjs']
+    .map(path => new URL(path, app));
+  for (const dir of ['src', 'public']) {
+    const entries = await readdir(new URL(dir, app), {recursive: true, withFileTypes: true});
+    for (const entry of entries) {
+        if (entry.isFile()) inputs.push(join(entry.parentPath, entry.name));
+    }
+  }
+  const sources = await Promise.all(inputs.map(path => stat(path)));
+  if (sources.some(source => source.mtimeMs > index.mtimeMs)) {
+    console.warn('app/dist is older than its source files. Run `npm run build` in app/.');
+  }
+  const {browser} = await import('../docs/tools/browser-harness.mjs');
+
+  const output=process.env.HISTORY_SCREENSHOTS || '/tmp/ai-usage-a3';
+  await mkdir(output,{recursive:true});
+  const sample=JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json',import.meta.url)));
+  const b=await browser();
+  t.after(() => b.close());
+  const capture=async name=>{const r=await b.cdp('Page.captureScreenshot',{format:'png'});await writeFile(`${output}/${name}.png`,Buffer.from(r.data,'base64'));};
   await b.cdp('Emulation.setDeviceMetricsOverride',{width:700,height:900,deviceScaleFactor:1,mobile:false});
   await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
   await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)})`);
@@ -195,4 +218,4 @@ try {
   const previews=await b.evaluate(`(()=>{document.querySelector('[data-category=theme]').click();return ['aurora','crisp','glyph','layer','liquid-glass','pastel','pebble'].map(id=>{const el=document.querySelector('[data-theme='+id+'] .theme-preview');return {id,text:el.textContent,width:el.clientWidth,height:el.clientHeight,gradient:getComputedStyle(el).backgroundImage};});})()`);
   for(const p of previews){assert.ok(p.text.trim() && p.width>0 && p.height>0,p.id);if(p.id==='aurora')assert.notEqual(p.gradient,'none');}
   await capture('theme-previews');console.log('PASS: seven theme previews; Aurora gradient preserved');
-}finally{await b.close();}
+});
