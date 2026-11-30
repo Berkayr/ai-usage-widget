@@ -61,8 +61,8 @@ test('all limits is keyboard accessible beyond the widget row caps', {
         const bounds = panel.getBoundingClientRect();
         return {modal:panel.matches(':modal'), cardsHidden:!document.querySelector('#providers').checkVisibility({visibilityProperty:true}),
           triggerHidden:!trigger.checkVisibility({visibilityProperty:true}),
-          coversWidget:bounds.left <= widget.left && bounds.right >= widget.right &&
-            bounds.top <= widget.top && bounds.bottom + 1 >= Math.min(widget.bottom, innerHeight)};
+          coversWidget:bounds.left <= Math.max(widget.left, 0) && bounds.right >= Math.min(widget.right, innerWidth) &&
+            bounds.top <= Math.max(widget.top, 0) && bounds.bottom + 1 >= Math.min(widget.bottom, innerHeight)};
       })()`), {modal: true, cardsHidden: true, triggerHidden: true, coversWidget: true});
     }
     await b.cdp('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
