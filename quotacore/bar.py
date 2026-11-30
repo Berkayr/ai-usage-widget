@@ -13,12 +13,15 @@ from .providers.common import number, timestamp
 
 SHORT = {"claude": "CL", "codex": "CX", "gemini": "GM", "copilot": "CP"}
 LABELS = {"claude": "Claude", "codex": "Codex", "gemini": "Gemini", "copilot": "Copilot"}
+RESET_DUE = "Reset due"
 
 
 def remaining(value, now):
     try:
-        seconds = max(0, int((datetime.fromisoformat(value.replace("Z", "+00:00")) - now).total_seconds()))
-        minutes = seconds // 60
+        seconds = (datetime.fromisoformat(value.replace("Z", "+00:00")) - now).total_seconds()
+        if seconds <= 0:
+            return RESET_DUE
+        minutes = int(seconds) // 60
         if minutes >= 1440:
             return f"{minutes // 1440}d{minutes % 1440 // 60:02}h"
         return f"{minutes // 60}h{minutes % 60:02}"
@@ -76,14 +79,16 @@ def _limit_details(provider, key, now, visibility, stale):
         if isinstance(row.get("credits"), dict):
             values.append(_amount(row["credits"], "credits"))
         reset = remaining(row.get("resets_at"), now)
-        if reset != "?":
+        if reset == RESET_DUE:
+            values.append(reset)
+        elif reset != "?":
             values.append(f"Resets in {reset}")
         elif unit == "%":
             values.append("Reset time unavailable")
         expiry = timestamp(row.get("expires_at"))
         if expiry and datetime.fromisoformat(expiry) > now:
             values.append(f"Next reported expiry {expiry}")
-        if row.get("stale", stale):
+        if reset == RESET_DUE or row.get("stale", stale):
             captured = timestamp(row.get("captured_at") or provider.get("captured_at"))
             values.append(f"stale · captured {captured}" if captured else "stale")
         pool = row.get("pool")
@@ -140,6 +145,8 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             used = max(0, min(100, used))
             text = ("~" if w.get("estimated") else "") + f"{used:.0f}%" if used is not None else "?"
             reset = remaining(w.get("resets_at"), now)
+            if reset == RESET_DUE:
+                reset += " · stale"
             label = str(w.get("label") or w.get("id") or "Quota").replace("\n", " ")
             line = f"{label}: {text} · {reset}"
             all_windows.append({"label": label, "used_percent": used, "remaining": reset, "text": line, "kind": w.get("kind"), "hidden": bool(w.get("hidden_by_default")), "estimated": bool(w.get("estimated"))})

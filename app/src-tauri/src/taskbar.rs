@@ -103,31 +103,26 @@ fn percent(w: &Value) -> String {
         .map(|v| format!("{v:.0}%"))
         .unwrap_or_else(|| "—".into())
 }
-fn countdown(w: &Value) -> String {
+const RESET_DUE: &str = "Reset due";
+fn countdown(w: &Value, now: i64) -> String {
     // Prefer the absolute reset time. The shell's FILETIME parser is unnecessary: accept
     // the ISO-8601 timestamps emitted by quotacore, including numeric UTC offsets.
-    let minutes = w["resets_at"]
-        .as_str()
-        .and_then(parse_timestamp)
-        .map(|t| {
-            (t - SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64)
-                .max(0)
-                / 60
-        })
-        .or_else(|| {
-            w["resets_in_minutes"]
-                .as_f64()
-                .filter(|v| v.is_finite())
-                .map(|v| v.max(0.) as i64)
-        });
+    let seconds = w["resets_at"].as_str().and_then(parse_timestamp).map(|t| t - now);
+    if seconds.is_some_and(|s| s <= 0) {
+        return RESET_DUE.into();
+    }
+    let minutes = seconds.map(|s| s / 60).or_else(|| {
+        w["resets_in_minutes"].as_f64().filter(|v| v.is_finite()).map(|v| v.max(0.) as i64)
+    });
     match minutes {
         Some(m) if m >= 1440 => format!("{}d{:02}h", m / 1440, m % 1440 / 60),
         Some(m) => format!("{}h{:02}", m / 60, m % 60),
         None => "—".into(),
     }
+}
+fn compact_countdown(w: &Value, now: i64) -> String {
+    let reset = countdown(w, now);
+    if reset == RESET_DUE { format!("{reset} · stale") } else { reset }
 }
 fn parse_timestamp(s: &str) -> Option<i64> {
     // Gregorian civil date -> Unix days (valid ISO dates only).
@@ -215,22 +210,22 @@ fn show_detail(row: &Value, projected: bool, now: i64) -> String {
     } else { label };
     let mut line = format!("{label}: {usage}");
     if row["credits"].is_object() { line += &format!(" · {}", amount_detail(&row["credits"], "credits")); }
-    let reset = countdown(row);
-    if reset != "—" { line += &format!(" · Resets in {reset}"); }
+    let reset = countdown(row, now);
+    if reset == RESET_DUE { line += &format!(" · {reset}"); }
+    else if reset != "—" { line += &format!(" · Resets in {reset}"); }
     else if rate { line += " · Reset time unavailable"; }
     if let Some(expiry) = row["expires_at"].as_str().filter(|s| parse_timestamp(s).is_some_and(|t| t > now)) {
         line += &format!(" · Next reported expiry {}", detail_text(expiry));
     }
-    if row["stale"] == true {
-        line += " · Stale";
+    if reset == RESET_DUE || row["stale"] == true {
+        line += if reset == RESET_DUE { " · stale" } else { " · Stale" };
         if let Some(captured) = row["captured_at"].as_str() {
             line += &format!(" · captured {}", detail_text(captured));
         }
     }
     line
 }
-fn tooltip_details(provider: &Value, id: &str, visibility: &BTreeMap<String, bool>) -> Vec<String> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+fn tooltip_details(provider: &Value, id: &str, visibility: &BTreeMap<String, bool>, now: i64) -> Vec<String> {
     let mut ids = BTreeSet::new();
     if let Some(rows) = provider["limit_meters"].as_array()
         .filter(|rows| !rows.is_empty() && rows.iter().all(|row| valid_meter(row, &mut ids))) {
@@ -241,7 +236,7 @@ fn tooltip_details(provider: &Value, id: &str, visibility: &BTreeMap<String, boo
     ids.clear();
     let windows = provider["windows"].as_array().into_iter().flatten()
         .filter(|row| !(id == "codex" && row["id"] == "credits")
-            && !pool_hidden(visibility, id, row) && (pct(row).is_some() || countdown(row) != "—"));
+            && !pool_hidden(visibility, id, row) && (pct(row).is_some() || countdown(row, now) != "—"));
     let meters = provider["meters"].as_array().into_iter().flatten()
         .filter(|row| !pool_hidden(visibility, id, row) && row["unit"].is_string()
             && ["used", "limit", "remaining"].iter().any(|key| row[*key].is_number()));
@@ -284,6 +279,7 @@ fn bounded_tip(tip: &str) -> Vec<u16> {
     text
 }
 fn content(model: &Model, capacity: usize) -> (Vec<Row>, String) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
     let mut rows = Vec::new();
     let mut tips = Vec::new();
     let providers = model
@@ -315,13 +311,13 @@ fn content(model: &Model, capacity: usize) -> (Vec<Row>, String) {
         let selected_provider = model.settings.providers.iter().any(|v| v == id);
         let name = p["label"].as_str().unwrap_or(id);
         let details = if model.show_all_limits && selected_provider {
-            tooltip_details(p, id, &model.limit_visibility).join("\n  ")
+            tooltip_details(p, id, &model.limit_visibility, now).join("\n  ")
         } else {
             windows.iter().map(|w| format!(
                 "{}: {} · {}",
                 w["label"].as_str().unwrap_or("Quota"),
                 percent(w),
-                countdown(w)
+                compact_countdown(w, now)
             )).collect::<Vec<_>>().join("\n  ")
         };
         if !hidden || !details.is_empty() {
@@ -369,7 +365,7 @@ fn content(model: &Model, capacity: usize) -> (Vec<Row>, String) {
                         ""
                     },
                     percent(w),
-                    countdown(w)
+                    compact_countdown(w, now)
                 )
             })
             .collect::<Vec<_>>();
@@ -1265,6 +1261,29 @@ mod tests {
         assert!(rows[0].text.contains("S 34% · 2h41 | W 91%"));
         let (rows, _) = content(&model("both"), 2);
         assert!(rows[0].text.starts_with("CL"));
+    }
+    #[test]
+    fn elapsed_reset_marks_only_that_window_stale() {
+        let mut m = model("session");
+        m.settings.providers = vec!["claude".into()];
+        m.snapshot.as_mut().unwrap()["providers"][0]["windows"][0]["resets_at"] =
+            json!("2000-01-01T00:00:00Z");
+        for show_all in [false, true] {
+            m.show_all_limits = show_all;
+            let (rows, tip) = content(&m, 3);
+            assert!(tip.contains("Session: 34% · Reset due · stale"), "{tip}");
+            assert!(!tip.contains("Weekly: 91% · Reset due"));
+            assert!(rows[0].text.contains("34% · Reset due · stale"));
+        }
+        m.snapshot.as_mut().unwrap()["providers"][0]["limit_meters"] = json!([
+            {"id":"window/main/session", "label":"Session", "unit":"%", "used":34, "primary":true,
+             "resets_at":"2000-01-01T00:00:00Z", "stale":false}
+        ]);
+        assert!(content(&m, 3).1.contains("Session: 34% · Reset due · stale"));
+
+        let now = parse_timestamp("2030-01-01T00:00:00Z").unwrap();
+        let fresh = json!({"label":"Session", "used_percent":34, "resets_at":"2030-01-01T00:00:01Z"});
+        assert_eq!(show_detail(&fresh, false, now), "Session: 34% · Resets in 0h00");
     }
     #[test]
     fn hidden_pools_leave_rows_and_tooltip() {

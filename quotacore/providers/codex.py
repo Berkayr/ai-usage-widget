@@ -380,7 +380,10 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         account = previous_history if isinstance(previous_history, dict) and previous_history.get("scope") == "account" else None
     else:
         captured_at = iso_now()
-        if any(window["used_percent"] is not None for window in windows):
+        if any(
+            window["used_percent"] is not None or (window["id"] != "credits" and window["resets_at"] is not None)
+            for window in windows
+        ):
             record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
                                      captured_at=captured_at, last_success_at=captured_at, windows=windows)
         else:

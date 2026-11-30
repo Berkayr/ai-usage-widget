@@ -48,6 +48,18 @@ class BarTests(unittest.TestCase):
             self.assertEqual(main(['bar', '--format', 'json']), 0)
         self.assertEqual([p['id'] for p in json.loads(output.getvalue())['providers']], ['claude', 'gemini', 'codex'])
 
+    def test_elapsed_reset_marks_only_that_window_stale(self):
+        windows = self.value['providers'][0]['windows']
+        windows[0]['resets_at'] = '2029-12-31T23:59:59Z'
+        windows[1]['resets_at'] = '2030-01-01T00:00:01Z'
+        for show_all in (False, True):
+            with self.subTest(show_all_limits=show_all):
+                result = report(self.value, ['claude'], now=self.now, show_all_limits=show_all)
+                self.assertIn('Session: 34% · Reset due · stale', result['tooltip'])
+                self.assertIn(f"Weekly: 85% · {'Resets in ' if show_all else ''}0h00", result['tooltip'])
+                self.assertEqual(result['tooltip'].count('stale'), 1)
+                self.assertIn('34% · Reset due · stale', result['text'])
+
     def test_empty_hidden_and_invalid_windows_are_absent(self):
         self.value['providers'][0]['windows'] += [
             {'label': 'Credits', 'used_percent': None},

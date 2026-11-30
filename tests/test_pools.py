@@ -112,6 +112,21 @@ class PoolAndLimitsTests(unittest.TestCase):
         self.assertEqual({w["limit_identity"] for w in record["windows"]},
                          {w["limit_identity"] for w in expected})
 
+    def test_codex_read_keeps_reset_without_usage_on_first_poll(self):
+        reset = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
+        payload = {"rateLimits": {"primary": {
+            "windowDurationMins": 300, "resetsAt": int(reset.timestamp()),
+        }}}
+        with mock.patch.object(codex, "detect", return_value=True), \
+             mock.patch.object(codex, "_exchange", return_value=(payload, None)):
+            record = codex.read()
+
+        self.assertEqual(record["state"], "OK")
+        [row] = project_limit_meters(record)
+        self.assertEqual(row["resets_at"], reset.isoformat())
+        self.assertIsNone(row["used"])
+        self.assertIsNone(row["remaining"])
+
     def test_schema_window_record_optional_pool(self):
         without_pool = window_record("w1", "5 hour", 25.0)
         self.assertNotIn("pool", without_pool)

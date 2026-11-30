@@ -268,9 +268,24 @@ test('all limits reads projected extras once, honors Hide and Show, and falls ba
   assert.deepEqual(labels(projected, {showExtraWindows: true, limitVisibility: {'claude/main': false}}),
     ['Gemini Models · 5h', 'Gemini Models · weekly', 'Claude and GPT models · 5h', 'Claude and GPT models · weekly']);
   assert.deepEqual(labels(projected, {showExtraWindows: false, limitVisibility: {'claude/main': true},
-    widgetProviders: ['claude']}), ['Reset credits']);
-  const settings = {showExtraWindows: true, separatePools: true, widgetProviders: ['claude~fable']};
+    shape: 'circle', widgetProviders: ['claude']}), ['Reset credits']);
+  const settings = {shape: 'pill', showExtraWindows: true, separatePools: true, widgetProviders: ['claude~fable']};
   assert.deepEqual(labels([claude], settings), ['Fable · weekly']);
   assert.deepEqual(labels([claude], {...settings, hiddenProviders: ['claude~fable']}), []);
   assert.equal(visibleLimitMeters(projected, {showExtraWindows: true})[0].pools[0].meters[0].remaining, 0);
+});
+
+test('portrait all limits follows the main cards after switching from circle', () => {
+  const [claude] = makeSnapshot();
+  const providers = [claude, {id: 'codex', state: 'OK', windows: [
+    {id: 'primary', label: '5 hour', kind: 'session', used_percent: 20},
+  ]}];
+  const circle = {shape: 'circle', widgetProviders: ['claude'], showExtraWindows: true};
+  const panelIds = settings => visibleLimitMeters(providers, settings).map(group => group.provider.id);
+  assert.deepEqual(panelIds(circle), ['claude']);
+
+  const portrait = {...circle, shape: 'portrait'};
+  const cards = orderedProviders(applyLimits(providers, {...portrait, showExtraWindows: false}), portrait);
+  assert.deepEqual(cards.map(provider => provider.id), ['claude', 'codex']);
+  assert.deepEqual(panelIds(portrait), cards.map(provider => provider.id));
 });

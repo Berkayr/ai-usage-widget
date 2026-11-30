@@ -192,7 +192,7 @@ function legacyMeters(provider) {
 export function visibleLimitMeters(providers, settings) {
   const visibility = normalizeLimitVisibility(settings.limitVisibility);
   const hidden = settings.hiddenProviders || [];
-  const selection = settings.widgetProviders;
+  const selection = ['circle', 'pill'].includes(settings.shape) ? settings.widgetProviders : undefined;
   return providers.flatMap(provider => {
     const projected = provider.limit_meters;
     const usable = Array.isArray(projected) && projected.length && projected.every(validMeter) &&
