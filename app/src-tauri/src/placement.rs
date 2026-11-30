@@ -138,15 +138,36 @@ fn apply_size(window: &tauri::WebviewWindow, settings: &Settings, #[cfg(windows)
     if !window.is_visible().unwrap_or(false) { let _=window.show(); }
     Ok(())
 }
+fn captured_placement(
+    list: &[Monitor],
+    (x, y): (i32, i32),
+    (width, height): (u32, u32),
+    placement: Placement,
+) -> Result<Placement, &'static str> {
+    let monitor = list.iter().find(|m| {
+        x >= m.x && x < m.x + m.width as i32 && y >= m.y && y < m.y + m.height as i32
+    }).ok_or("Monitor unavailable")?;
+    Ok(Placement {
+        monitor: Some(monitor.name.clone()),
+        x_ratio: ratio(x - monitor.x, monitor.width, width),
+        y_ratio: ratio(y - monitor.y, monitor.height, height),
+        ..placement
+    })
+}
+
 #[tauri::command]
 pub async fn capture_position(window: tauri::WebviewWindow, widget_id: Option<String>) -> Result<Placement,String> {
     let window=widgets::command_window(window, widget_id.as_deref())?;
     let (tx,rx)=std::sync::mpsc::channel(); let target=window.clone();
     window.run_on_main_thread(move || {
         let result=(|| { #[cfg(not(target_os="linux"))] let position=target.outer_position().map_err(|e|e.to_string())?;
-            #[cfg(target_os="linux")] let position={use gtk::prelude::*;let gtk=target.gtk_window().map_err(|e|e.to_string())?;let (x,y)=gtk.position();tauri::PhysicalPosition::new(x,y)}; let size=widget_size(&target); let list=configured_monitors(&target,&settings_window::current_for(target.label()));
-            let monitor=list.iter().find(|m|position.x>=m.x && position.x<m.x+m.width as i32 && position.y>=m.y && position.y<m.y+m.height as i32).ok_or("Monitor unavailable")?;
-            Ok(Placement {monitor:Some(monitor.name.clone()),x_ratio:ratio(position.x-monitor.x,monitor.width,size.0),y_ratio:ratio(position.y-monitor.y,monitor.height,size.1),..settings_window::current_for(target.label()).placement}) })(); let _=tx.send(result);
+            #[cfg(target_os="linux")] let position={use gtk::prelude::*;let gtk=target.gtk_window().map_err(|e|e.to_string())?;let (x,y)=gtk.position();tauri::PhysicalPosition::new(x,y)};
+            let size = widget_size(&target);
+            let settings = settings_window::current_for(target.label());
+            let list = configured_monitors(&target, &settings);
+            captured_placement(&list, (position.x, position.y), size, settings.placement)
+                .map_err(str::to_owned)
+        })(); let _=tx.send(result);
     }).map_err(|e|e.to_string())?;
     rx.recv().map_err(|e|e.to_string())?
 }
@@ -165,6 +186,42 @@ pub fn watch(app: tauri::AppHandle) {
 #[cfg(test)] mod tests {
     use super::*;
     fn monitor(name:&str,primary:bool)->Monitor {Monitor{name:name.into(),x:0,y:0,width:1920,height:1080,primary,scale:1.,..Default::default()}}
+    #[test]
+    fn capture_uses_negative_monitor_origin_and_exclusive_seam() {
+        let list = [
+            Monitor { x: -1200, y: -40, width: 1200, height: 900, ..monitor("Side", false) },
+            monitor("Main", true),
+        ];
+        let previous = Placement {
+            snap: "grid".into(),
+            disconnected: "monitor".into(),
+            fallback_monitor: Some("Main".into()),
+            ..Placement::default()
+        };
+        let captured = captured_placement(&list, (-700, 110), (200, 300), previous.clone()).unwrap();
+        assert_eq!(captured.monitor.as_deref(), Some("Side"));
+        assert_eq!((captured.x_ratio, captured.y_ratio), (0.5, 0.25));
+        assert_eq!(captured.snap, previous.snap);
+        assert_eq!(captured.disconnected, previous.disconnected);
+        assert_eq!(captured.fallback_monitor, previous.fallback_monitor);
+
+        let seam = captured_placement(&list, (0, 110), (200, 300), previous).unwrap();
+        assert_eq!(seam.monitor.as_deref(), Some("Main"));
+        assert_eq!(seam.x_ratio, 0.0);
+    }
+
+    #[test]
+    fn capture_rejects_window_origins_outside_all_work_areas() {
+        let list = [
+            Monitor { x: -1200, y: 32, width: 1200, height: 768, ..monitor("Side", false) },
+            monitor("Main", true),
+        ];
+        for origin in [(-1201, 100), (-1, 31), (-1, 800), (1920, 100), (100, 1080)] {
+            let result = captured_placement(&list, origin, (200, 300), Placement::default());
+            assert_eq!(result.unwrap_err(), "Monitor unavailable");
+        }
+    }
+
     #[test] fn windows_requested_size_includes_frame_and_clips_inner_size() {
         let (outer,inner)=windows_size((474,800),(18,10),(1920,1080),10);
         assert_eq!(outer,(492,810));

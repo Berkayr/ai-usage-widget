@@ -1,4 +1,6 @@
+import io
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -40,6 +42,42 @@ class ExchangeOrder(unittest.TestCase):
     def test_first_usage_result_is_retained(self):
         later = {"id": 3, "result": {"summary": {"lifetimeTokens": 10}}}
         self.assertEqual(self.exchange(USAGE, later, LIMITS), (LIMITS["result"], USAGE["result"]))
+
+    def test_server_requests_do_not_consume_client_response_ids(self):
+        request = {"id": 2, "method": "fixture/request", "params": {}}
+        self.assertEqual(self.exchange(request, LIMITS, USAGE), (LIMITS["result"], USAGE["result"]))
+
+    def test_invalid_utf8_does_not_consume_response_id(self):
+        invalid = b'{"id":2,"result":{"rateLimits":{"planType":"\xff"}}}\n'
+        valid = b"".join(json.dumps(item).encode("utf-8") + b"\n" for item in (LIMITS, USAGE))
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(read_fd, "rb") as output, os.fdopen(write_fd, "wb") as writer:
+            writer.write(invalid + valid)
+            writer.close()
+            child = mock.Mock(stdin=io.BytesIO(), stdout=output)
+            with mock.patch.object(codex, "_executable", return_value="fixture"), \
+                 mock.patch.object(codex.subprocess, "Popen", return_value=child):
+                self.assertEqual(codex._exchange(), (LIMITS["result"], USAGE["result"]))
+
+    def test_unrecognized_ids_and_optional_error_do_not_block_limits(self):
+        noise = [None, [], {"id": "2", "result": {}}, {"id": 2.0, "result": {}}]
+        usage_error = {"id": 3, "error": {"code": -32601}}
+        self.assertEqual(self.exchange(*noise, usage_error, LIMITS), (LIMITS["result"], None))
+
+    def test_inherited_stdout_is_closed_after_the_exchange_times_out(self):
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(read_fd, "rb") as output, os.fdopen(write_fd, "wb") as inherited:
+            child = mock.Mock(stdin=io.BytesIO(), stdout=output)
+            inherited.write(json.dumps(LIMITS).encode("utf-8") + b'\n{"id":3')
+            inherited.flush()
+            with mock.patch.object(codex, "_executable", return_value="fixture"), \
+                 mock.patch.object(codex.subprocess, "Popen", return_value=child):
+                try:
+                    self.assertEqual(codex._exchange(timeout=0.5), (LIMITS["result"], None))
+                    self.assertTrue(output.closed)
+                finally:
+                    inherited.close()
+            child.wait.assert_called_once()
 
     def test_usage_wait_shares_exchange_deadline_and_reaps_child(self):
         server = """

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Any
 
 DEFAULT_CEILINGS = {"codex": 90.0, "gemini": 100.0, "claude": 90.0}
@@ -65,8 +66,11 @@ def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
                 continue
             try:
                 used = float(used)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
+            if not isfinite(used):
+                continue
+            used = max(0.0, min(100.0, used))
             length = window_length(source)
             rolled = bool(reset < now)
             if rolled and length is not None:

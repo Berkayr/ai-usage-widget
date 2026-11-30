@@ -26,6 +26,15 @@ class CoreTests(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
+    def codex_stdout(self, messages):
+        payload = "".join(json.dumps(item) + "\n" for item in messages).encode("utf-8")
+        read_fd, write_fd = os.pipe()
+        output = os.fdopen(read_fd, "rb")
+        self.addCleanup(output.close)
+        with os.fdopen(write_fd, "wb") as writer:
+            writer.write(payload)
+        return output
+
     def test_schema_fields_and_unknown_usage(self):
         record = provider_record("claude", "Claude Code", windows=[{"used_percent": None}])
         value = snapshot([record])
@@ -157,10 +166,12 @@ class CoreTests(unittest.TestCase):
             def close(self):
                 self.close_called = True
 
+        output = self.codex_stdout(response)
+
         class FakeProcess:
             def __init__(self):
                 self.stdin = FakeInput()
-                self.stdout = io.BytesIO("".join(json.dumps(item) + "\n" for item in response).encode("utf-8"))
+                self.stdout = output
                 self.killed = False
 
             def kill(self):
@@ -219,9 +230,11 @@ class CoreTests(unittest.TestCase):
             self.assertNotIn("history", record)
 
     def test_codex_missing_rate_limit_response_still_fails(self):
+        output = self.codex_stdout([{"id": 3, "result": {}}])
+
         class FakeProcess:
             stdin = io.BytesIO()
-            stdout = io.BytesIO((json.dumps({"id": 3, "result": {}}) + "\n").encode("utf-8"))
+            stdout = output
             def kill(self): pass
             def wait(self, timeout=None): return 0
         with mock.patch.object(codex, "_executable", return_value="codex"), \

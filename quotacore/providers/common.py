@@ -95,7 +95,7 @@ def number(value: Any) -> float | None:
             return None
         result = float(value)
         return result if math.isfinite(result) else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

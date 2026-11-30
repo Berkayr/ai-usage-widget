@@ -70,6 +70,33 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn migrated_legacy_settings_load_with_current_defaults() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-legacy-settings");
+        let source = root.0.join("ai-quota-widget");
+        fs::create_dir(&source).unwrap();
+        let legacy = br#"{
+            "position": "Free",
+            "scale": 82,
+            "placement": {"monitor": "Side", "xRatio": 0.25, "yRatio": 0.75}
+        }"#;
+        let geometry = br#"{"x":-1280,"y":48,"width":340,"height":640}"#;
+        fs::write(source.join("settings.json"), legacy).unwrap();
+        fs::write(source.join("window.json"), geometry).unwrap();
+
+        copy_settings(&root.0).unwrap();
+
+        let dest = root.0.join("ai-usage");
+        let settings = crate::parse_settings(&fs::read(dest.join("settings.json")).unwrap());
+        assert_eq!(settings.position, "Free");
+        assert_eq!(settings.scale, 82.0);
+        assert_eq!(settings.placement.monitor.as_deref(), Some("Side"));
+        assert_eq!((settings.placement.x_ratio, settings.placement.y_ratio), (0.25, 0.75));
+        assert_eq!(settings.placement.disconnected, "primary");
+        assert!(settings.user_palettes.is_empty());
+        assert_eq!(fs::read(dest.join("window.json")).unwrap().as_slice(), geometry);
+    }
+
+    #[test]
     fn interrupted_copy_is_invisible_and_migration_can_retry() {
         let root = crate::settings_tests::WriteTestDir::new("migration-retry");
         let source = root.0.join("ai-quota-widget");

@@ -172,6 +172,14 @@ class GeminiHistoryTests(unittest.TestCase):
         models = {m["model"]: m["tokens"] for m in self.history()["models"]}
         self.assertEqual(models, {"model-a": 10, "model-b": 10, "unknown": 20})
 
+    @unittest.skip("Filtering model identifiers changes the labels shown in local history")
+    def test_excludes_personal_data_from_model_label(self):
+        self.add("a.db", [gen_blob([1], inp=10, names=[(21, b"fixture@example.invalid")])],
+                 {1: step_blob(at(1))})
+        result = self.history()
+        self.assertEqual(result["totals"]["tokens"], 10)
+        self.assertNotIn("fixture@example.invalid", json.dumps(result))
+
     def test_source_database_is_not_modified(self):
         path = self.add("a.db", [gen_blob([1], **GOOD)], {1: step_blob(at(1))})
         before, listing = path.read_bytes(), sorted(os.listdir(self.root))

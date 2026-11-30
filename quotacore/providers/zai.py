@@ -79,11 +79,17 @@ def read(prev=None):
         if not isinstance(item, dict):
             continue
         kind = item.get("type", "limit")
+        if not isinstance(kind, str) or not kind.strip():
+            continue
+        try:
+            kind.encode("utf-8")
+        except UnicodeEncodeError:
+            continue
         pct = number(item.get("percentage"))
         if pct is None:
             total, used = number(item.get("usage")), number(item.get("currentValue"))
             if total and used is not None:
-                pct = used / total * 100
+                pct = max(0.0, min(1.0, used / total)) * 100
         if pct is None:
             continue
         label = (
@@ -91,20 +97,18 @@ def read(prev=None):
             if kind == "TOKENS_LIMIT"
             else "Tool calls (monthly)"
             if kind == "TIME_LIMIT"
-            else str(kind)
+            else kind
         )
         minutes = 300 if kind == "TOKENS_LIMIT" else None
-        reset_raw = item.get("nextResetTime")
-        reset = (
-            reset_raw / 1000
-            if isinstance(reset_raw, (int, float))
-            and not isinstance(reset_raw, bool)
-            and reset_raw > 100000000000
-            else reset_raw
-        )
+        reset = item.get("nextResetTime")
+        if isinstance(reset, (int, float)) and reset > 100000000000:
+            try:
+                reset /= 1000
+            except OverflowError:
+                reset = None
         windows.append(
             make_window(
-                "session" if minutes else str(kind).lower(),
+                "session" if minutes else kind.lower(),
                 label,
                 pct,
                 reset,

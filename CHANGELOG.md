@@ -2,6 +2,12 @@
 
 Notable changes are recorded here.
 
+## [Unreleased]
+
+### Fixed
+
+* OpenAI and Anthropic API spend show a report error when a cost amount is missing or invalid.
+
 ## [0.2.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.0...v0.2.1) (2026-11-28)
 
 

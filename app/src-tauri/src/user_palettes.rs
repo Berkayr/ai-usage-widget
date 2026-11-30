@@ -77,6 +77,29 @@ mod tests {
         assert_eq!(serde_json::to_value(recovered).unwrap()["userPalettes"][0],p);
     }
     #[test]
+    fn corrupt_color_reports_an_error_and_preserves_unrelated_settings() {
+        let mut corrupt = palette();
+        corrupt["id"] = json!("user-corrupt");
+        corrupt["light"]["accent"] = json!("#12345g");
+        let data = serde_json::to_vec(&json!({
+            "userPalettes": [palette(), corrupt],
+            "position": "Free",
+            "placement": {"monitor": "Side", "xRatio": 0.25, "yRatio": 0.75},
+            "widgetOpacity": 75
+        })).unwrap();
+
+        let recovered = crate::parse_settings(&data);
+
+        assert!(recovered.user_palettes.is_empty());
+        let error = recovered.palette_load_error.as_deref().unwrap();
+        assert!(error.contains("Invalid palette color accent"), "{error}");
+        assert_eq!(recovered.position, "Free");
+        assert_eq!(recovered.placement.monitor.as_deref(), Some("Side"));
+        assert_eq!((recovered.placement.x_ratio, recovered.placement.y_ratio), (0.25, 0.75));
+        assert_eq!(recovered.widget_opacity, 75);
+    }
+
+    #[test]
     fn rejects_hostile_incomplete_duplicate_and_oversized_palettes() {
         for bad in ["red", "#abcd", "#123456;url(x)", "#１２３", "#12345g"] {
             let mut p = palette(); p["dark"]["accent"] = json!(bad);

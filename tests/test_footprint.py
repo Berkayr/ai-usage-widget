@@ -9,11 +9,31 @@ import unittest
 from unittest.mock import patch
 
 from quotacore import __main__ as cli
+from quotacore import providers
 from quotacore.paths import data_path
 from quotacore.providers import METADATA, PROVIDERS
 
 
 class FootprintTests(unittest.TestCase):
+    def test_registry_membership_and_key_listing_do_not_import_adapters(self):
+        with patch.object(providers, "import_module", side_effect=AssertionError("adapter import")):
+            self.assertEqual(list(PROVIDERS), list(METADATA))
+            self.assertEqual(len(PROVIDERS), len(METADATA))
+            self.assertIn("zai", PROVIDERS)
+            self.assertIn("siliconflow", PROVIDERS.keys())
+            self.assertNotIn("unknown", PROVIDERS)
+
+    def test_registry_resolves_known_adapters_and_rejects_unknown_names(self):
+        adapter = object()
+        with patch.object(providers, "import_module", return_value=adapter) as load:
+            self.assertIs(PROVIDERS["zai"], adapter)
+            self.assertIs(providers.__getattr__("zai"), adapter)
+            with self.assertRaises(KeyError):
+                PROVIDERS["unknown"]
+            with self.assertRaises(AttributeError):
+                getattr(providers, "unknown")
+        self.assertEqual([call.args for call in load.call_args_list], [("quotacore.providers.zai",)] * 2)
+
     def test_registry_metadata_matches_adapters(self):
         for key, module in PROVIDERS.items():
             self.assertEqual(METADATA[key], module.META)

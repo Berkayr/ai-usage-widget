@@ -25,6 +25,20 @@ class PaceTests(unittest.TestCase):
         self.assertEqual(self.pace(fixture(20))["windows"][0]["gap"], 25)
         self.assertEqual(self.pace(fixture(60))["windows"][0]["gap"], -15)
 
+    def test_usage_bounds_apply_before_pacing_math(self):
+        for raw, bounded, profile in ((-5, 0, "SPARE"), (0, 0, "SPARE"),
+                                      (100, 100, "SAVE"), (115, 100, "SAVE")):
+            with self.subTest(raw=raw):
+                result = self.pace(fixture(raw))
+                self.assertEqual(result["profile"], profile)
+                self.assertEqual(result["windows"][0]["used"], bounded)
+                self.assertEqual(result["windows"][0]["gap"], 45 - bounded)
+
+    def test_nonfinite_usage_is_excluded_from_pacing(self):
+        for used in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(used=used):
+                self.assertEqual(calculate_pace(fixture(used), now=NOW)["providers"], [])
+
     def test_inferred_window_length(self):
         self.assertEqual(window_length({"id": "primary", "kind": "session"}), 300)
         self.assertEqual(window_length({"id": "seven_day", "kind": "other"}), 10080)

@@ -22,8 +22,15 @@ def read(prev=None):
         return provider_record("deepseek", META["label"], state="SCHEMA_CHANGED", error="Unexpected balance response", category=META["category"], auth=META["auth"])
     meters = []
     for index, item in enumerate(entries):
-        if not isinstance(item, dict) or not isinstance(item.get("currency"), str) or not any(k in item for k in ("total_balance", "granted_balance", "topped_up_balance")):
+        currency = item.get("currency") if isinstance(item, dict) else None
+        remaining = number(item.get("total_balance")) if isinstance(item, dict) else None
+        try:
+            if not isinstance(currency, str) or not currency.strip() or remaining is None:
+                raise ValueError
+            currency.encode("utf-8")
+        except ValueError:
             return provider_record("deepseek", META["label"], state="SCHEMA_CHANGED", error="Unexpected currency balance response", category=META["category"], auth=META["auth"])
-        remaining = number(item.get("total_balance"))
-        meters.append(meter_record("balance-" + item["currency"].lower() + "-" + str(index), item["currency"] + " balance", item["currency"], remaining=remaining))
+        meters.append(meter_record(
+            "balance-" + currency.lower() + "-" + str(index), currency + " balance", currency, remaining=remaining,
+        ))
     return provider_record("deepseek", META["label"], state="OK", source="api", captured_at=iso_now(), last_success_at=iso_now(), meters=meters, category=META["category"], auth=META["auth"])

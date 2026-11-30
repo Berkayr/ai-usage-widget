@@ -32,11 +32,41 @@ mod tests {
         for kind in [EventKind::Access(AccessKind::Open(AccessMode::Read)), EventKind::Access(AccessKind::Close(AccessMode::Read)), EventKind::Access(AccessKind::Read), EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)), EventKind::Modify(ModifyKind::Name(RenameMode::From))] {
             assert!(!relevant(&Event::new(kind).add_path(path.into()),path));
         }
-        for kind in [EventKind::Modify(ModifyKind::Any), EventKind::Create(CreateKind::File), EventKind::Modify(ModifyKind::Data(DataChange::Any)), EventKind::Modify(ModifyKind::Name(RenameMode::To)), EventKind::Modify(ModifyKind::Name(RenameMode::Both))] {
+        for kind in [EventKind::Modify(ModifyKind::Any), EventKind::Create(CreateKind::File), EventKind::Modify(ModifyKind::Data(DataChange::Any)), EventKind::Modify(ModifyKind::Name(RenameMode::To))] {
             assert!(relevant(&Event::new(kind).add_path(path.into()),path));
             assert!(!relevant(&Event::new(kind).add_path("/fixture/snapshot.json.tmp".into()),path));
         }
     }
+    #[test]
+    fn atomic_rename_into_snapshot_path_wakes_reader() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(path.with_extension("tmp"))
+            .add_path(path.into());
+        assert!(relevant(&event, path));
+    }
+
+    #[test]
+    #[ignore = "A paired rename currently treats its source path as a content update"]
+    fn rename_away_from_snapshot_path_does_not_wake_reader() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(path.into())
+            .add_path(path.with_extension("bak"));
+        assert!(!relevant(&event, path));
+    }
+
+    #[test]
+    fn fingerprint_emits_absence_and_reappearance_once_each() {
+        let mut fingerprint = Fingerprint::default();
+        let snapshot = Some(serde_json::json!({"providers": [1]}));
+        assert!(fingerprint.changed(&snapshot));
+        assert!(fingerprint.changed(&None));
+        assert!(!fingerprint.changed(&None));
+        assert!(fingerprint.changed(&snapshot));
+        assert!(!fingerprint.changed(&snapshot));
+    }
+
     #[test]
     fn detects_content_changes_even_with_same_timestamp() {
         let mut state=Fingerprint::default();

@@ -86,6 +86,27 @@ class QuoteTests(unittest.TestCase):
             with self.assertRaises(ValueError): quote.request('en.wikiquote.org', {'action':'query'})
             self.assertEqual(opener.return_value.open.call_args.kwargs['timeout'], 8)
             self.assertIn('AI-Usage', opener.return_value.open.call_args.args[0].get_header('User-agent'))
+
+    def test_http_accepts_object_at_exact_response_limit(self):
+        body = b'{}' + b' ' * (quote.LIMIT - 2)
+        with patch.object(quote, 'build_opener') as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = body
+            self.assertEqual(quote.request('en.wikiquote.org', {'action': 'query'}), {})
+            response.read.assert_called_once_with(quote.LIMIT + 1)
+
+    def test_cached_card_with_null_anniversaries_can_still_show_daily_quote(self):
+        card = {'quote': 'Fictional quote', 'author': 'Example Author',
+                'reason': 'Daily pick', 'source_url': 'https://example.invalid',
+                'license': 'CC BY-SA 4.0', 'anniversaries': None}
+        quote.atomic_json(quote.data_path('quote-cache.json'), {
+            'attempt_date': TODAY.isoformat(), 'status': 'ok', 'cards': [card],
+        })
+        with patch.object(quote, 'fetch', side_effect=AssertionError('Unexpected fetch')):
+            result = quote.daily_quote(enabled=True, today=TODAY)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['cards'][0]['quote'], 'Fictional quote')
+        self.assertEqual(result['cards'][0]['reason'], 'Daily pick')
     def test_uncertain_anniversary_falls_back(self):
         self.assertIsNone(quote.anniversary({'claims': {'P569': []}}, 'P569', TODAY, 'Born'))
         self.assertEqual(quote.select([{'quote':'Fictional', 'anniversaries':{}}], 'born')[0]['quote'], 'Fictional')

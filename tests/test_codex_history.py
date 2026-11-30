@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import tempfile
@@ -78,6 +79,35 @@ class CodexHistoryTests(unittest.TestCase):
         self.assertEqual(history["scope"], "local")
         self.assertEqual(history["daily"], [])
         self.assertIsNone(history["today_hourly"])
+
+    def test_rollout_summary_keeps_zero_and_excludes_private_fields(self):
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-private.jsonl"
+        stamp = "2026-11-30T12:00:00Z"
+        rows = [
+            {"type": "session_meta", "payload": {"cwd": "/sample/private-workspace"}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": 99},
+            }}},
+            {"type": "event_msg", "timestamp": stamp, "payload": {
+                "type": "token_count", "info": {"total_token_usage": {"total_tokens": -3}},
+            }},
+            {"type": "event_msg", "timestamp": stamp, "payload": {
+                "type": "token_count", "info": {"total_token_usage": {"total_tokens": 0}},
+                "email": "fixture@example.invalid", "prompt": "fixture private prompt",
+            }},
+        ]
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+        result = codex_local_history(NOW)
+        self.assertEqual(result, {
+            "computed_at": NOW.astimezone().isoformat(),
+            "daily": [{"date": NOW.astimezone().date().isoformat(), "tokens": 0,
+                       "source": "local", "partial": True}],
+            "today_hourly": [0] * 24,
+        })
 
     def test_default_off_and_revocation_never_open_rollouts(self):
         from quotacore.__main__ import main

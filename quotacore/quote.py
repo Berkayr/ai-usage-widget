@@ -336,6 +336,8 @@ def read_cache(path):
         if cache:
             cache['cards'] = [c for c in cache['cards'] if isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ('quote', 'author', 'reason', 'source_url', 'license'))]
             for card in cache['cards']:
+                if 'anniversaries' in card and not isinstance(card['anniversaries'], dict):
+                    del card['anniversaries']
                 card['quote'] = clean(card['quote'])
                 # Upgrade today's existing cache without another network round.
                 parts = card['reason'].split('; ')

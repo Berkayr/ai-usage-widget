@@ -46,12 +46,20 @@ def read(prev=None):
         if page:
             q["page"] = page
         d, s, e, _ = get_json(BASE + "?" + urlencode(q), key)
-        if not s and isinstance(d, dict) and d.get("has_more") is True:
-            page = d.get("next_page")
-            if not isinstance(page, str) or not page.strip():
-                s, e = "SCHEMA_CHANGED", "Missing cost report page cursor"
-            elif page_number == max_pages:
-                s, e = "SOURCE_UNAVAILABLE", "Cost report exceeds the page limit"
+        if not s and isinstance(d, dict):
+            has_more = d.get("has_more", False)
+            if not isinstance(has_more, bool):
+                s, e = "SCHEMA_CHANGED", "Unexpected costs response"
+            elif has_more:
+                cursor = d.get("next_page")
+                try:
+                    page = cursor.encode() if isinstance(cursor, str) and cursor.strip() else None
+                except UnicodeEncodeError:
+                    page = None
+                if not page:
+                    s, e = "SCHEMA_CHANGED", "Missing cost report page cursor"
+                elif page_number == max_pages:
+                    s, e = "SOURCE_UNAVAILABLE", "Cost report exceeds the page limit"
         if s:
             if prev and prev.get("meters"):
                 o = dict(prev)
@@ -78,14 +86,20 @@ def read(prev=None):
                 experimental=True,
             )
         try:
-            total += sum(
-                number(row.get("amount", {}).get("value")) or 0
-                for b in buckets
-                if isinstance(b, dict)
-                for row in b.get("results", [])
-                if isinstance(row, dict)
-            )
-        except (AttributeError, TypeError):
+            amounts = []
+            for bucket in buckets:
+                results = bucket.get("results")
+                if not isinstance(results, list):
+                    raise ValueError
+                for row in results:
+                    amount = number(row.get("amount", {}).get("value"))
+                    if amount is None:
+                        raise ValueError
+                    amounts.append(amount)
+            total += sum(amounts)
+            if number(total) is None:
+                raise ValueError
+        except (AttributeError, OverflowError, ValueError):
             return provider_record(
                 "openai_admin",
                 META["label"],

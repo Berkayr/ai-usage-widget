@@ -47,7 +47,8 @@ def read(prev=None):
         )
     x = d.get("data") if isinstance(d, dict) else None
     n = number(x.get("totalBalance", x.get("balance"))) if isinstance(x, dict) else None
-    if isinstance(d, dict) and d.get("code") not in (None, 0, 20000):
+    code = d.get("code") if isinstance(d, dict) else None
+    if isinstance(code, bool) or code not in (None, 0, 20000):
         n = None
     if n is None:
         return provider_record(

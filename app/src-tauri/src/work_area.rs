@@ -101,6 +101,28 @@ pub fn fallback_edges(index: i32) -> ([i32;4], &'static str) {
 #[cfg(test)] mod tests {
     use super::*;
     #[test]
+    fn panels_reserve_the_largest_thickness_per_edge_and_screen() {
+        let applets = concat!(
+            "[Containments][1]\nplugin=org.kde.panel\nlastScreen=0\nlocation=3\n",
+            "[Containments][2]\nplugin=org.kde.panel\nlastScreen=0\nlocation=3\n",
+            "[Containments][3]\nplugin=org.kde.panel\nlastScreen=0\nlocation=5\n",
+            "[Containments][4]\nplugin=org.kde.panel\nlastScreen=1\nlocation=4\n",
+            "[Containments][5]\nplugin=org.kde.panel\nlastScreen=1\nlocation=6\n",
+        );
+        let shell = concat!(
+            "[PlasmaViews][Panel 1][Defaults]\nthickness=36\n",
+            "[PlasmaViews][Panel 2][Defaults]\nthickness=20\n",
+            "[PlasmaViews][Panel 3][Defaults]\nthickness=52\n",
+            "[PlasmaViews][Panel 4][Defaults]\nthickness=28\n",
+            "[PlasmaViews][Panel 5][Defaults]\nthickness=40\n",
+        );
+
+        assert_eq!(panel_edges(applets, shell, 0), [36, 0, 52, 0]);
+        assert_eq!(panel_edges(applets, shell, 1), [0, 28, 0, 40]);
+        assert_eq!(panel_edges(applets, shell, 2), [0; 4]);
+    }
+
+    #[test]
     #[ignore = "Requires a running local KDE session; opens no widget"]
     fn live_desktop_work_area() {
         let areas=query_kwin();eprintln!("KWin: {areas:?}");

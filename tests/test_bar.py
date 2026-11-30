@@ -71,6 +71,16 @@ class BarTests(unittest.TestCase):
             self.value['providers'][0]['windows'][0]['used_percent'] = pct
             self.assertEqual(report(self.value, ['claude'])['class'], severity)
 
+    def test_percentage_bounds_match_panel_text_and_severity(self):
+        for raw, bounded, severity in ((-5, 0, 'ok'), (0, 0, 'ok'),
+                                       (100, 100, 'crit'), (115, 100, 'crit')):
+            with self.subTest(raw=raw):
+                self.value['providers'][0]['windows'][0]['used_percent'] = raw
+                result = report(self.value, ['claude'], now=self.now)
+                self.assertEqual(result['percentage'], bounded)
+                self.assertEqual(result['class'], severity)
+                self.assertIn(f'CL {bounded}%', result['text'])
+
     def test_missing_or_corrupt_snapshot_is_unknown_and_read_only(self):
         path = Path(self.temp.name) / 'snapshot.json'
         self.assertIsNone(json.loads(render('json'))['percentage'])

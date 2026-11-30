@@ -57,6 +57,9 @@ class ProviderRegistry(Mapping):
     def __len__(self):
         return len(METADATA)
 
+    def __contains__(self, key):
+        return key in METADATA
+
     def __getitem__(self, key):
         if key not in METADATA:
             raise KeyError(key)

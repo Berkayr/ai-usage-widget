@@ -62,8 +62,9 @@ class ImportedProviderTests(unittest.TestCase):
    final = FIXTURES[pid]
    first = dict(final, has_more=True, next_page="second")
    missing = dict(final, has_more=True)
+   unfinished = [first, *(dict(first, next_page=f"cursor-{i}") for i in range(2, 6))]
    for pages, expected_state in (([first, final], "OK"), ([missing], "SCHEMA_CHANGED"),
-                                 ([first] * 5, "SOURCE_UNAVAILABLE")):
+                                 (unfinished, "SOURCE_UNAVAILABLE")):
     with self.subTest(pid=pid, expected_state=expected_state), \
          mock.patch.object(module, "api_key", return_value="fictional"), \
          mock.patch.object(module, "get_json", side_effect=[(page, None, None, None) for page in pages]) as http:

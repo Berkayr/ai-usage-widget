@@ -1,6 +1,7 @@
 """Exercise Windows lookup rules with drive-qualified paths on any host."""
+import tempfile
 import unittest
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -28,6 +29,18 @@ class WindowsPaths(unittest.TestCase):
                 p.start()
                 self.addCleanup(p.stop)
 
+    def assert_jetbrains_quota_location(self, roaming):
+        quota = roaming / "JetBrains" / "ExampleIDE" / "options" / "AIAssistantQuotaManager2.xml"
+        with tempfile.TemporaryDirectory() as directory:
+            def host_path(path):
+                return str(Path(directory, path.drive[0], *path.parts[1:]))
+
+            fixture = Path(host_path(quota))
+            fixture.parent.mkdir(parents=True)
+            fixture.touch()
+            with patch.object(WindowsPath, "__fspath__", host_path):
+                self.assertEqual(jetbrains.quota_files(), [quota])
+
     def test_state_config_and_snapshot_locations(self):
         local = WindowsPath(self.env["LOCALAPPDATA"])
         override = WindowsPath(r"D:\Custom State")
@@ -50,9 +63,7 @@ class WindowsPaths(unittest.TestCase):
             self.assertEqual(codex._executable(), str(shim))
             self.assertEqual(gemini._agy(), str(agy))
             self.assertEqual(codex._command(str(shim)), f'"{self.env["COMSPEC"]}" /d /s /c ""{shim}" app-server"')
-        with patch.object(jetbrains.glob, "glob", return_value=[]) as glob:
-            jetbrains.quota_files()
-            glob.assert_called_once_with(r"R:\Roaming Data\JetBrains\*\options\AIAssistantQuotaManager2.xml")
+        self.assert_jetbrains_quota_location(WindowsPath(self.env["APPDATA"]))
 
     def test_claude_credentials_use_profile_directory(self):
         def read_credentials(path, **kwargs):
@@ -74,13 +85,10 @@ class WindowsPaths(unittest.TestCase):
         for env in ({}, {"APPDATA": "", "LOCALAPPDATA": ""}):
             with self.subTest(env=env), patch.dict(self.env, env, clear=True), \
                  patch("shutil.which", return_value=None), \
-                 patch.object(WindowsPath, "is_file", new=installed, create=True), \
-                 patch.object(jetbrains.glob, "glob", return_value=[]) as glob:
+                 patch.object(WindowsPath, "is_file", new=installed, create=True):
                 self.assertEqual(codex._executable(), str(shim))
                 self.assertEqual(gemini._agy(), str(agy))
-                jetbrains.quota_files()
-                glob.assert_called_once_with(str(roaming / "JetBrains" / "*" / "options" /
-                                                 "AIAssistantQuotaManager2.xml"))
+                self.assert_jetbrains_quota_location(roaming)
 
     def test_history_roots(self):
         home = WindowsPath.home()

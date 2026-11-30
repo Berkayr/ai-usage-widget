@@ -1,4 +1,5 @@
 """Fictional OpenRouter balance responses; no credentials or network required."""
+import json
 import unittest
 from unittest.mock import patch
 from quotacore.providers import openrouter
@@ -31,3 +32,26 @@ class OpenRouterEmptyTests(unittest.TestCase):
         self.assertIsNone(result['error'])
         result = self.read({'usage': None}, {'total_credits': 9, 'total_usage': 2})
         self.assertEqual(result['meters'][0]['remaining'], 7)
+
+    def test_overflowing_credit_difference_is_unknown(self):
+        result = self.read({'usage': 2}, {'total_credits': 1e308, 'total_usage': -1e308})
+        key, credits = result['meters']
+        self.assertEqual(key['used'], 2)
+        self.assertEqual(credits['used'], -1e308)
+        self.assertIsNone(credits['remaining'])
+        json.dumps(result, allow_nan=False)
+
+    def test_optional_credit_failure_preserves_key_meter(self):
+        result = self.read({'usage': 2, 'limit': 5, 'limit_remaining': 3},
+                           {'total_credits': 5, 'total_usage': 1}, 'AUTH_REQUIRED')
+        self.assertEqual(result['state'], 'OK')
+        self.assertEqual([meter['id'] for meter in result['meters']], ['key-usage'])
+        self.assertEqual(result['meters'][0]['remaining'], 3)
+        self.assertIsNone(result['error'])
+
+    def test_credits_clamp_overdraw_to_zero_alongside_key_meter(self):
+        result = self.read({'usage': 2}, {'total_credits': 5, 'total_usage': 8})
+        key, credits = result['meters']
+        self.assertEqual(key['used'], 2)
+        self.assertEqual(credits['used'], 8)
+        self.assertEqual(credits['remaining'], 0)

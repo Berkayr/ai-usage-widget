@@ -1,9 +1,11 @@
 """Codex app-server quota reader using JSON-RPC only (no model requests)."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import queue
+import select
 import shutil
 import subprocess
 import threading
@@ -47,9 +49,40 @@ def _command(exe: str) -> list[str] | str:
     # subprocess backslash-escape the inner quotes, which cmd.exe does not
     # understand, so app-server never starts.
     if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
-        comspec = os.environ.get("COMSPEC", "cmd.exe")
+        comspec = os.environ.get("COMSPEC") or "cmd.exe"
         return f'"{comspec}" /d /s /c ""{exe}" app-server"'
     return [exe, "app-server"]
+
+
+def _exchange_output(pipe, stopped):
+    windows = os.name == "nt"
+    if windows:
+        from _winapi import PeekNamedPipe
+        from msvcrt import get_osfhandle
+        handle = get_osfhandle(pipe.fileno())
+    else:
+        poller = select.poll()
+        poller.register(pipe, select.POLLIN)
+
+    class Output(io.RawIOBase):
+        def readable(self):
+            return True
+
+        def readinto(self, buffer):
+            while not stopped.is_set():
+                try:
+                    if windows:
+                        size = PeekNamedPipe(handle)[0]
+                        if size:
+                            return pipe.readinto1(memoryview(buffer)[:size])
+                        stopped.wait(0.05)
+                    elif poller.poll(50):
+                        return pipe.readinto1(buffer)
+                except BrokenPipeError:
+                    return 0
+            return 0
+
+    return io.BufferedReader(Output())
 
 
 def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
@@ -59,22 +92,25 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     # At most one message for each expected ID, plus the end-of-stream marker.
     responses: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=3)
+    stopped = threading.Event()  # Descendants can keep the stdout pipe open.
 
     def reader() -> None:
         pending = {2, 3}
         remaining = _MAX_EXCHANGE_BYTES
         try:
-            with process.stdout as output:
+            with process.stdout as pipe, _exchange_output(pipe, stopped) as output:
                 while pending and remaining:
                     line = output.readline(remaining + 1)
                     if not line or len(line) > remaining:
                         break
                     remaining -= len(line)
                     try:
-                        message = json.loads(line.decode("utf-8", errors="replace"))
+                        message = json.loads(line.decode("utf-8"))
                     except (ValueError, RecursionError):
                         continue
-                    response_id = message.get("id") if isinstance(message, dict) else None
+                    if not isinstance(message, dict) or "method" in message:
+                        continue
+                    response_id = message.get("id")
                     if type(response_id) is int and response_id in pending:
                         pending.remove(response_id)
                         responses.put_nowait(message)
@@ -126,6 +162,7 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
         return result, history_payload
     finally:
         cleanup_deadline = monotonic() + 2
+        stopped.set()
         try:
             process.kill()
         except OSError:
@@ -159,7 +196,7 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
     if isinstance(raw_summary, dict):
         for key, source in fields.items():
             value = raw_summary.get(source)
-            summary[key] = value if isinstance(value, int) and not isinstance(value, bool) else None
+            summary[key] = value if type(value) is int and value >= 0 else None
     else:
         summary = {key: None for key in fields}
 
@@ -185,25 +222,30 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
             "summary": summary, "daily": daily}
 
 
-def _local_history(now, prev):
+def _has_row_date(row: Any) -> bool:
+    return isinstance(row, dict) and isinstance(row.get("date"), str)
+
+
+def _local_history(now, previous_history):
     from ..codex_history import codex_local_history
 
-    local = ((prev or {}).get("history") or {}).get("local")
+    local = previous_history.get("local")
     try:
         computed = datetime.fromisoformat(local["computed_at"]).astimezone()
         # Poll sooner until the first token event for today has been observed.
         max_age = timedelta(minutes=30 if local["today_hourly"] is not None else 5)
-        fresh = isinstance(local["daily"], list) and computed.date() == now.date() and timedelta() <= now - computed < max_age
-    except (KeyError, TypeError, ValueError):
+        fresh = (computed.date() == now.date() and timedelta() <= now - computed < max_age
+                 and isinstance(local["daily"], list) and all(map(_has_row_date, local["daily"])))
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
         fresh = False
     return local if fresh else codex_local_history(now)
 
 
-def _with_history(record, account, prev):
+def _with_history(record, account, previous_history):
     now = datetime.now().astimezone()
     today = now.date().isoformat()
     allowed = load_config()["providers"]["codex"].get("local_history") is True
-    local = _local_history(now, prev) if allowed else None
+    local = _local_history(now, previous_history) if allowed else None
     if account is None and local is None:
         record.pop("history", None)
         return record
@@ -216,7 +258,9 @@ def _with_history(record, account, prev):
     # A local bucket fills a gap in the account series. Never add it to an account bucket.
     cutoff = (now.date() - timedelta(days=HISTORY_DAYS - 1)).isoformat()
     daily = {row["date"]: row for row in local["daily"]} if local is not None else {}
-    account_days = {row["date"]: row for row in (account or {}).get("daily", []) if row.get("source") != "local"}
+    account_daily = (account or {}).get("daily")
+    account_days = {row["date"]: row for row in account_daily
+                    if _has_row_date(row) and row.get("source") != "local"} if isinstance(account_daily, list) else {}
     daily.update(account_days)
     history["missing_days_unknown"] = True
     history["daily"] = [daily[day] for day in sorted(daily) if cutoff <= day <= today]
@@ -233,9 +277,10 @@ def _parse_duration(entry: dict[str, Any]) -> int | None:
     if isinstance(duration, bool):
         return None
     try:
-        return int(duration) if duration is not None else None
-    except (TypeError, ValueError):
+        minutes = int(duration) if duration is not None else None
+    except (TypeError, ValueError, OverflowError):
         return None
+    return minutes if minutes is not None and minutes >= 0 else None
 
 
 def _window_label(key: str, entry: dict[str, Any], duration: int | None) -> str:
@@ -306,6 +351,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     if not detect():
         return provider_record("codex", "OpenAI Codex", state="NOT_INSTALLED", error="Codex CLI not detected")
     account = None
+    previous_history = (prev or {}).get("history")
+    if not isinstance(previous_history, dict):
+        previous_history = {}
     try:
         payload, usage = _exchange()
         windows, plan = windows_from_response(payload)
@@ -321,10 +369,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         if prev and prev.get("windows"):
             record = dict(prev)
             record.update(state="STALE", stale=True, error=error)
-            previous_history = prev.get("history")
-            if (previous_history or {}).get("scope") == "account":
+            if previous_history.get("scope") == "account":
                 account = previous_history
         else:
             record = provider_record("codex", "OpenAI Codex", state="SOURCE_UNAVAILABLE",
                                      source="app-server", error=safe_error(error))
-    return _with_history(record, account, prev)
+    return _with_history(record, account, previous_history)
