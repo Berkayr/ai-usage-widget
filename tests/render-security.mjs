@@ -39,3 +39,13 @@ for (const entry of registered) {
 }
 assert.equal(count, registered.length);
 console.log(`${count} theme renderers escape hostile snapshot fields and restrict states`);
+
+const {limitsMarkup} = await import('../app/src/themes/shared/all-limits.js');
+const details = limitsMarkup([{provider: {label: attack, state: attack}, pools: [{
+  id: 'extra', label: attack, meters: [{label: attack + '\ncontinued', unit: attack, used: 0,
+    expires_at: new Date(Date.now() + 60000).toISOString(), stale: true}],
+}]}]);
+assert.ok(!details.includes('<img'));
+assert.match(details, /&lt;img[^\n]+continued/);
+assert.match(details, /Next reported expiry/);
+assert.match(details, /Stale/);

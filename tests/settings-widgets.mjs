@@ -59,3 +59,13 @@ test('every widget override belongs to exactly one reset category',()=>{
   assert.equal(new Set(assigned).size,assigned.length,'Reset categories must not overlap');
   assert.deepEqual([...assigned].sort(),[...overrideKeys].sort());
 });
+
+test('All limits overrides persist only on the selected widget', () => {
+  const main = {...fixture(), showExtraWindows: false};
+  const side = {...effectiveWidget(main, 'side'), showExtraWindows: true};
+  const saved = splitWidget(main, 'side', side);
+  assert.equal(saved.showExtraWindows, false);
+  assert.equal(saved.widgets[0].overrides.showExtraWindows, true);
+  assert.equal(effectiveWidget(saved, 'side').showExtraWindows, true);
+  assert.equal(effectiveWidget(main, 'side').showExtraWindows, false);
+});

@@ -12,3 +12,49 @@ for(const theme of Object.keys(dialStyles)){
  assert.ok(!root.innerHTML.includes('dial-elapsed'));
 }
 console.log('PASS: expired resets await refresh; all 10 circle themes retain Weekly and omit elapsed ticks');
+
+const {test} = await import('node:test');
+test('all limits is keyboard accessible beyond the widget row caps', {
+  skip: !process.env.AI_USAGE_BROWSER_TESTS && 'enable browser acceptance on i9',
+}, async t => {
+  const {browser} = await import('../docs/tools/browser-harness.mjs');
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');
+  await b.cdp('Page.bringToFront');
+  const fixture = {schema: 1, generated_at: new Date().toISOString(),
+    providers: Array.from({length: 5}, (_, provider) => ({
+      id: 'provider-' + provider, label: 'Provider ' + provider, state: 'OK',
+      windows: Array.from({length: 8}, (_, row) => ({
+        id: 'window-' + row, label: 'Quota ' + provider + ' · ' + row,
+        kind: row === 0 ? 'session' : 'other', used_percent: row * 10, hidden_by_default: row > 0,
+      })),
+    })),
+  };
+  const getProviders = "document.querySelector('#providers').innerHTML";
+  for (const [shape, width, height] of [['portrait', 700, 1600], ['circle', 260, 260], ['pill', 340, 100], ['square', 330, 330]]) {
+    await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    await b.evaluate(`__AI_USAGE_DEMO__.setSettings({shape:'${shape}', showExtraWindows:false, historyEnabled:false, scale:100})`);
+    await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(fixture)})`);
+    const before = await b.evaluate(getProviders);
+    await b.evaluate('__AI_USAGE_DEMO__.setSettings({showExtraWindows:true})');
+    assert.equal(await b.evaluate(getProviders), before, shape + ' summary bytes');
+    await b.evaluate("document.querySelector('.all-limits-trigger').focus()");
+    await b.cdp('Input.dispatchKeyEvent', {type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
+    await b.cdp('Input.dispatchKeyEvent', {type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    assert.deepEqual(await b.evaluate(`(() => {
+      const panel = document.querySelector('.all-limits-panel');
+      const list = panel.querySelector('.all-limits-list');
+      list.scrollTop = list.scrollHeight;
+      const last = list.querySelector('section:last-child li:last-child strong');
+      return {label:last.textContent, rows:list.querySelectorAll('li').length, focused:panel.contains(document.activeElement),
+        reachable:last.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1};
+    })()`), {label: 'Quota 4 · 7', rows: 40, focused: true, reachable: true});
+    await b.cdp('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await b.cdp('Input.dispatchKeyEvent', {type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert.equal(await b.evaluate("!document.querySelector('.all-limits-panel') && document.activeElement.matches('.all-limits-trigger')"), true);
+    await b.evaluate('__AI_USAGE_DEMO__.setSettings({showExtraWindows:false})');
+    assert.equal(await b.evaluate(getProviders), before);
+    assert.equal(await b.evaluate("document.querySelectorAll('.all-limits-trigger, #menu-all-limits').length"), 0);
+  }
+});

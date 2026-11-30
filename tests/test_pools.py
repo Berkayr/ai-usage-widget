@@ -6,12 +6,14 @@ import os
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from quotacore import bar, pace
 from quotacore.hooks import run_hook
+from quotacore.limit_meters import project_limit_meters, read_limit_meters
 from quotacore.paths import atomic_json, data_path
 from quotacore.providers import claude, codex, copilot, gemini, zai
 from quotacore.schema import provider_record, snapshot, window_record
@@ -24,6 +26,91 @@ class PoolAndLimitsTests(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"QUOTACORE_HOME": self.temp.name}, clear=False)
         self.env.start()
         self.addCleanup(self.env.stop)
+
+    def test_claude_projection_keeps_four_scopes_and_raw_unknowns(self):
+        payload = {
+            "five_hour": {"utilization": 0},
+            "fiveHour": {"utilization": 0},
+            "seven_day_opus": {"utilization": 40},
+            "opaque_key": {"utilization": 5},
+            "metadata": {"description": "Not a quota"},
+            "invalid": {"utilization": True},
+            "limits": [
+                {"kind": "weekly_scoped", "group": "weekly", "scope": name, "percent": pct}
+                for pct, name in enumerate(["Opus", "Sonnet", "Fable", "Nova"], 10)
+            ] + [
+                {"kind": "raw_NEW/type", "percent": 7},
+                {"kind": "weekly_scoped", "group": "weekly", "scope": "Nóva", "percent": 17},
+                {"kind": "weekly_scoped", "group": "weekly", "scope": "N-va", "percent": 18},
+            ],
+        }
+        windows = claude._usage_windows(payload)
+        provider = provider_record("claude", "Claude Code", windows=windows, state="OK")
+        rows = project_limit_meters(provider)
+        by_label = {row["label"]: row for row in rows}
+        self.assertEqual([row["label"] for row in rows if row["primary"]], ["5 hour"])
+        for label in ("Opus", "Sonnet", "Fable", "Nova"):
+            self.assertIn(f"{label} · weekly", by_label)
+        self.assertEqual(by_label["5 hour"]["remaining"], 100)
+        self.assertFalse(by_label["opaque_key"]["primary"])
+        self.assertIn("raw_NEW/type", by_label)
+        self.assertNotIn("invalid", by_label)
+        self.assertNotIn("metadata", by_label)
+        self.assertNotIn("seven_day_opus", {w["id"] for w in windows})
+        self.assertNotEqual(by_label["Nóva · weekly"]["id"], by_label["N-va · weekly"]["id"])
+        payload["limits"].reverse()
+        reversed_provider = {**provider, "windows": claude._usage_windows(payload)}
+        self.assertEqual({row["label"]: row["id"] for row in rows},
+                         {row["label"]: row["id"] for row in project_limit_meters(reversed_provider)})
+        self.assertEqual(provider["windows"], windows)
+
+    def test_legacy_projection_falls_back_and_combines_copilot_counts(self):
+        provider = provider_record("copilot", "Copilot", state="STALE",
+            windows=[window_record("chat", "Chat", 0)],
+            meters=[{"id": "chat-credits", "used": 0, "limit": 10, "unit": "credits"}])
+        provider["limit_meters"] = [{"id": "broken", "used": "zero"}]
+        rows = read_limit_meters(provider)
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["stale"])
+        self.assertEqual(rows[0]["pool"]["id"], "main")
+        self.assertEqual(rows[0]["used"], 0)
+        self.assertEqual(rows[0]["credits"], {"used": 0, "limit": 10, "remaining": None})
+        self.assertEqual(rows[0]["source_meter_id"], "chat-credits")
+
+    def test_captured_unknown_gemini_and_codex_labels(self):
+        windows, _ = gemini.windows_from_usage({"command": {"data": {"groups": [{"buckets": [
+            {"id": "day", "window": "1d", "name": "New\nBucket", "remaining_fraction": 1},
+            {"id": "bad", "name": "Invalid", "remaining_fraction": 1.5},
+        ]}]}}})
+        [row] = project_limit_meters(provider_record("gemini", "Gemini", windows=windows))
+        self.assertEqual((row["label"], row["used"], row["primary"]), ("New Bucket", 0, False))
+        windows, _ = codex.windows_from_response({
+            "rateLimits": {"rollover_counter": {"usedPercent": 13},
+                           "metadata": {"usedPercent": False},
+                           "secondary": {"resetsAt": 1900000000}},
+            "rateLimitsByLimitId": {"mystery": {"limitName": "Mixed CASE pool",
+                "new_window": {"name": "Raw WINDOW", "usedPercent": 17}}},
+        })
+        rows = project_limit_meters(provider_record("codex", "Codex", windows=windows))
+        self.assertEqual([r["label"] for r in rows], ["rollover_counter", "Secondary", "Raw WINDOW"])
+        self.assertIsNone(rows[1]["used"])
+        self.assertEqual(rows[2]["pool"]["label"], "Mixed CASE pool")
+
+    def test_gemini_hook_roundtrip_preserves_unknown_name_and_source_identity(self):
+        payload = {"command": {"data": {"groups": [{"buckets": [
+            {"id": "shared", "name": "Raw CASE test", "window": "1d", "remaining_fraction": 1},
+            {"id": "shared", "window": "5h", "remaining_fraction": .75},
+        ]}]}}}
+        expected, _ = gemini.windows_from_usage(payload)
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), redirect_stdout(io.StringIO()):
+            self.assertEqual(run_hook("agy"), 0)
+        record = gemini.read_snapshot()
+        rows = project_limit_meters(record)
+        self.assertEqual({row["source_window_id"] for row in rows}, {"shared"})
+        self.assertEqual(len({row["id"] for row in rows}), 2)
+        self.assertEqual({row["label"] for row in rows}, {"Raw CASE test", "Gemini · 5h"})
+        self.assertEqual({w["limit_identity"] for w in record["windows"]},
+                         {w["limit_identity"] for w in expected})
 
     def test_schema_window_record_optional_pool(self):
         without_pool = window_record("w1", "5 hour", 25.0)

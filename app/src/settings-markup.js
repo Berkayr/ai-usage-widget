@@ -80,7 +80,7 @@ export const settingsMarkup = `
     </label>
     <label class="toggle-setting">Fit height to content<input id="fit-height" type="checkbox">
     </label>
-    <label class="toggle-setting">Show extra windows<input id="show-extra-windows" type="checkbox">
+    <label class="toggle-setting">Show all limits<input id="show-extra-windows" type="checkbox">
     </label>
     <label class="toggle-setting">Start at login<input id="start-at-login" type="checkbox" disabled>
     </label>

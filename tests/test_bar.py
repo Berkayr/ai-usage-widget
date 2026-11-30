@@ -113,6 +113,29 @@ class BarTests(unittest.TestCase):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding='utf-8')
 
+    def test_all_limits_tooltip_keeps_compact_values_and_respects_hides(self):
+        self.value["providers"][0]["windows"].append({
+            "id": "extra-nova", "label": "<Nova>\nweekly", "used_percent": 99,
+            "hidden_by_default": True, "pool": {"id": "nova", "label": "Nova"},
+        })
+        self.value["providers"].append({"id": "openrouter", "state": "OK",
+            "meters": [{"id": "balance", "label": "Account credits", "unit": "USD", "remaining": 0}]})
+        (Path(self.temp.name) / "snapshot.json").write_text(json.dumps(self.value))
+        before = json.loads(render("json"))
+        self.write_settings(json.dumps({"showExtraWindows": True}))
+        enabled = json.loads(render("json"))
+        self.assertEqual({k: enabled[k] for k in enabled if k != "tooltip"},
+                         {k: before[k] for k in before if k != "tooltip"})
+        self.assertIn("<Nova> weekly: 99%", enabled["tooltip"])
+        self.assertIn("&lt;Nova&gt;", json.loads(render("waybar"))["tooltip"])
+        self.assertIn("Account credits: 0 USD remaining", enabled["tooltip"])
+        self.write_settings(json.dumps({"showExtraWindows": True, "limitVisibility": {
+            "claude/nova": False, "openrouter/main": False}}))
+        hidden = json.loads(render("json"))
+        self.assertEqual(hidden["text"], before["text"])
+        self.assertNotIn("Nova", hidden["tooltip"])
+        self.assertNotIn("Account credits", hidden["tooltip"])
+
     def test_hidden_pool_is_absent_from_every_format(self):
         self.value['providers'][0]['windows'].append(
             {'kind': 'session', 'label': 'Nova', 'used_percent': 97, 'pool': {'id': ' nova ', 'label': 'Nova'}})

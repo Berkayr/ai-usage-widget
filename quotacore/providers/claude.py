@@ -108,6 +108,7 @@ def _parse_limits(raw_limits: Any) -> tuple[dict[str, Any] | None, dict[str, Any
     covered_scoped: set[tuple[str, str]] = set()
     if not isinstance(raw_limits, list):
         return fallback_session, fallback_weekly, scoped_windows, covered_scoped
+    source_keys = {}
     for entry in raw_limits:
         if not isinstance(entry, dict):
             continue
@@ -153,9 +154,18 @@ def _parse_limits(raw_limits: Any) -> tuple[dict[str, Any] | None, dict[str, Any
             pool={"id": scope_slug, "label": display_name},
         )
         window["hidden_by_default"] = True
+        if entry_kind and (extracted is None or entry_kind not in ("weekly_scoped", "session_scoped", "session_surface")):
+            window["limit_label"] = entry_kind
+        source_key = (entry_kind, group, extracted or entry_kind)
+        source_keys.setdefault(window["id"], set()).add(source_key)
+        window["limit_source"] = source_key
         scoped_windows.append(window)
         if group in ("weekly", "session"):
             covered_scoped.add((group, scope_slug))
+    for window in scoped_windows:
+        source_key = window.pop("limit_source")
+        if len(source_keys[window["id"]]) > 1:
+            window["limit_identity"] = json.dumps([window["id"], *source_key], ensure_ascii=False)
     return fallback_session, fallback_weekly, scoped_windows, covered_scoped
 
 
@@ -206,7 +216,7 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
         raw_label = key.replace("_", " ").title()
         window = make_window(key, "Extra window", pct, entry.get("resets_at"), None,
                              kind_for("Extra window", None), pool=MAIN_POOL)
-        window.update(hidden_by_default=True, raw_label=raw_label)
+        window.update(hidden_by_default=True, raw_label=raw_label, limit_label=key)
         windows.append(window)
     missing_main = []
     if not has_five and fallback_session is not None:

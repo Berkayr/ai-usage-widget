@@ -23,6 +23,8 @@ Antigravity (agy) has recorded live-account checks. Beta and experimental adapte
 
 When a source fails after a successful reading, the previous measurements keep their capture time and receive a stale marker. Depending on the source, the record can also surface `AUTH_REQUIRED` (HTTP 401 or 403), `RATE_LIMITED` (HTTP 429), `SOURCE_UNAVAILABLE` (a failed request or unreadable source), or `SCHEMA_CHANGED` (invalid JSON or unsupported data). Codex surfaces credential rejection and rate limiting when the app-server returns those status codes. Antigravity manages upstream errors during explicit refresh. A failed refresh preserves its local snapshot.
 
+**Settings → General → Widget content → Show all limits** lists measurements already returned by enabled providers, including scoped windows, balances and spend. For Codex it can also display available reset credits and the earliest future expiry among the available credit details supplied by the existing `account/rateLimits/read` response. Its count comes directly from the server. Collection sources and schedules stay the same.
+
 After a known stale quota window passes its recorded reset time, the widget can display the estimated usage as `~0%`. A window with no measurement stays unknown. OpenRouter can show a no-data explanation after an empty response. A numeric zero balance or an explicitly empty, complete monthly cost report can be displayed as zero. The desktop renderer hides `DISABLED` and `NOT_INSTALLED` providers. Enabled `NO_SUBSCRIPTION` providers remain visible with setup instructions.
 
 Every quota window includes a `pool` with an ID and label. Secondary model or group pools and extra windows stay hidden by default and can be enabled in settings.

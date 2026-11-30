@@ -13,8 +13,8 @@ from typing import Any
 
 from ..local_history import HISTORY_DAYS
 from ..paths import load_config
-from ..schema import iso_now, provider_record
-from .common import failed_record, http_error_state, kind_for, make_window, number, slugify
+from ..schema import iso_now, meter_record, provider_record
+from .common import failed_record, http_error_state, kind_for, make_window, number, slugify, timestamp
 
 MAIN_POOL = {"id": "main", "label": "Codex"}
 META = {"id": "codex", "label": "OpenAI Codex", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://developers.openai.com/codex/"}
@@ -249,7 +249,9 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                              entry.get("resetsAt", entry.get("resets_at")), duration,
                              kind_for(label, duration), pool=MAIN_POOL)
         if key not in ("primary", "secondary", "credits"):
-            window.update(hidden_by_default=True, label="Extra window", raw_label=label)
+            name = entry.get("name")
+            window.update(hidden_by_default=True, label="Extra window", raw_label=label,
+                          limit_label=name if isinstance(name, str) and name.strip() else key)
         windows.append(window)
 
     raw_main_id = limits.get("limitId") or limits.get("limit_id")
@@ -257,6 +259,7 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     by_id = payload.get("rateLimitsByLimitId")
     if by_id is None:
         by_id = payload.get("rate_limits_by_limit_id")
+    pool_sources = {}
     if isinstance(by_id, dict):
         for limit_key, group in by_id.items():
             if not isinstance(group, dict):
@@ -277,7 +280,9 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                 if key == "credits" or not isinstance(entry, dict):
                     continue
                 used_pct = entry.get("usedPercent", entry.get("used_percent"))
-                if number(used_pct) is None:
+                if number(used_pct) is None and not (
+                    key in ("primary", "secondary") and timestamp(entry.get("resetsAt", entry.get("resets_at")))
+                ):
                     continue
                 duration = _parse_duration(entry)
                 suffix = _window_label(str(key), entry, duration)
@@ -285,10 +290,41 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                                      entry.get("resetsAt", entry.get("resets_at")), duration,
                                      kind_for(suffix, duration), pool=pool)
                 window["hidden_by_default"] = True
+                if key not in ("primary", "secondary"):
+                    name = entry.get("name")
+                    window["limit_label"] = name if isinstance(name, str) and name.strip() else key
+                if effective_id != str(limit_key):
+                    window["limit_source"] = str(limit_key)
+                pool_sources.setdefault((pool_id, window["id"]), []).append(window)
                 windows.append(window)
 
+    for duplicates in pool_sources.values():
+        for window in duplicates:
+            source = window.pop("limit_source", None)
+            if source is not None and len(duplicates) > 1:
+                window["limit_identity"] = json.dumps([window["id"], source], ensure_ascii=False)
     plan = limits.get("planType", limits.get("plan_type"))
     return windows, plan if isinstance(plan, str) else None
+
+
+def reset_credit_meter(payload, captured_at):
+    summary = payload.get("rateLimitResetCredits")
+    if not isinstance(summary, dict):
+        return None
+    count = summary.get("availableCount")
+    if type(count) is not int or count < 0:
+        return None
+    row = meter_record("meter/main/reset-credits", "Reset credits", "credits", remaining=count)
+    row.update(primary=False, pool=MAIN_POOL, captured_at=captured_at, stale=False)
+    details = summary.get("credits")
+    if count and isinstance(details, list):
+        expiries = (timestamp(detail.get("expiresAt")) for detail in details
+                    if isinstance(detail, dict) and detail.get("status") == "available"
+                    and type(detail.get("expiresAt")) is int)
+        next_expiry = min((expiry for expiry in expiries if expiry and expiry > captured_at), default=None)
+        if next_expiry:
+            row["expires_at"] = next_expiry
+    return row
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -310,13 +346,22 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         elif prev and prev.get("windows"):
             state = "STALE"
         record = failed_record(META, prev, state, error, source="app-server")
+        previous_meters = (prev or {}).get("limit_meters")
+        if isinstance(previous_meters, list):
+            credit = next((row for row in previous_meters if isinstance(row, dict)
+                           and row.get("id") == "meter/main/reset-credits"), None)
+            if credit is not None:
+                record["limit_meters"] = [dict(credit, stale=True)]
         previous_history = (prev or {}).get("history")
         account = previous_history if isinstance(previous_history, dict) and previous_history.get("scope") == "account" else None
     else:
+        captured_at = iso_now()
         if any(window["used_percent"] is not None for window in windows):
             record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
-                                     captured_at=iso_now(), last_success_at=iso_now(), windows=windows)
+                                     captured_at=captured_at, last_success_at=captured_at, windows=windows)
         else:
             record = failed_record(META, prev, "SCHEMA_CHANGED", "No quota measurements in app-server response",
                                    source="app-server")
+        credit = reset_credit_meter(payload, captured_at)
+        record["limit_meters"] = [credit] if credit is not None else []
     return _with_history(record, account, prev)

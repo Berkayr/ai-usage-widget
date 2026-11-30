@@ -3,7 +3,9 @@
 Snapshots contain a generation timestamp and ordered provider records. A
 provider describes where and when its quota was measured, its freshness and
 availability state, and every quota window returned by that provider. Unknown
-usage percentages stay null; they are never represented as zero.
+usage percentages stay null; they are never represented as zero. The collector
+may attach a provider-level ``limit_meters`` projection alongside the legacy
+windows and meters.
 
 Quota windows may include ``hidden_by_default: true`` when the value is not
 useful by default (for example, empty credits, provider-specific extra windows,

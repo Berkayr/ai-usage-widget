@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +16,8 @@ from quotacore.hooks import run_hook
 from quotacore.paths import home_dir, config_dir, load_config, atomic_json, data_path
 from quotacore.providers import claude, codex, gemini, copilot, openrouter, deepseek, jetbrains, PROVIDERS
 from quotacore.schema import provider_record, snapshot
+from quotacore.limit_meters import project_limit_meters
+from quotacore.providers.common import estimate_expired_windows
 
 
 class CoreTests(unittest.TestCase):
@@ -216,6 +218,76 @@ class CoreTests(unittest.TestCase):
                 record = codex.read()
             self.assertEqual(record["state"], "OK")
             self.assertNotIn("history", record)
+
+    def test_codex_reset_credits_preserve_zero_validate_details_and_clear_on_success(self):
+        captured = "2030-01-01T00:00:00+00:00"
+        config = {"providers": {"codex": {}}}
+        quota = {"rateLimits": {"primary": {"usedPercent": 4, "resetsAt": 1893455999}}}
+        credit = {"availableCount": 5, "credits": [
+            {"status": "available", "expiresAt": 1893456002, "id": "private-fixture"},
+            {"status": "available", "expiresAt": 1893456001},
+            {"status": "redeemed", "expiresAt": 1893456000},
+            {"status": "available", "expiresAt": None},
+            {"status": "available", "expiresAt": "1893456001"},
+            {"status": "available", "expiresAt": 10**30},
+            None,
+        ]}
+        with mock.patch.object(codex, "detect", return_value=True), \
+             mock.patch.object(codex, "load_config", return_value=config), \
+             mock.patch.object(codex, "iso_now", return_value=captured), \
+             mock.patch.object(codex, "_exchange") as exchange:
+            exchange.return_value = ({**quota, "rateLimitResetCredits": credit}, None)
+            result = codex.read()
+            result["limit_meters"] = project_limit_meters(result, now=captured)
+            row = result["limit_meters"][-1]
+            self.assertEqual(row["remaining"], 5)
+            self.assertEqual(row["expires_at"], "2030-01-01T00:00:01+00:00")
+            self.assertNotIn("private-fixture", json.dumps(result))
+
+            exchange.side_effect = OSError()
+            stale = estimate_expired_windows(codex.read(result), datetime.fromisoformat(captured))
+            window, row = project_limit_meters(stale, now="2030-01-01T00:00:02+00:00")
+            self.assertTrue(window["estimated"])
+            self.assertEqual(window["used"], 0)
+            self.assertTrue(row["stale"])
+            self.assertEqual(row["captured_at"], captured)
+            self.assertNotIn("expires_at", row)
+
+            exchange.side_effect = None
+            exchange.return_value = (quota, None)
+            self.assertEqual(codex.read(stale)["limit_meters"], [])
+            for invalid in (None, -1, False, 2.0, "2"):
+                exchange.return_value = ({**quota, "rateLimitResetCredits": {"availableCount": invalid}}, None)
+                self.assertEqual(codex.read()["limit_meters"], [])
+            for count, details in [(0, credit["credits"]), (3, None), (3, [])]:
+                exchange.return_value = ({"rateLimitResetCredits": {"availableCount": count, "credits": details}}, None)
+                record = codex.read()
+                self.assertEqual(record["state"], "SCHEMA_CHANGED")
+                [row] = project_limit_meters(record, now=captured)
+                self.assertEqual(row["remaining"], count)
+                self.assertNotIn("expires_at", row)
+            exchange.side_effect = OSError()
+            failed = codex.read(record)
+            self.assertEqual(failed["state"], "SOURCE_UNAVAILABLE")
+            [row] = project_limit_meters(failed, now=captured)
+            self.assertTrue(row["stale"])
+            self.assertEqual(row["remaining"], count)
+
+    def test_collect_rebuilds_projection_after_stale_window_estimate(self):
+        window = {"id": "primary", "kind": "session", "label": "5 hour",
+                  "used_percent": 91, "resets_at": "2000-01-01T00:00:00+00:00"}
+        record = provider_record("codex", "OpenAI Codex", state="STALE", stale=True, windows=[window])
+        record["limit_meters"] = project_limit_meters(record)
+        config = {"initialized": True, "providers": {key: {"enabled": key == "codex"} for key in PROVIDERS}}
+        with mock.patch.object(__main__, "load_config", return_value=config), \
+             mock.patch.object(codex, "read", return_value=record):
+            result = __main__.collect()
+        quota = next(row for row in result["providers"] if row["id"] == "codex")
+        self.assertEqual(quota["windows"][0]["used_percent"], 0)
+        [meter] = quota["limit_meters"]
+        self.assertEqual(meter["used"], 0)
+        self.assertTrue(meter["estimated"])
+        self.assertEqual(record["limit_meters"][0]["used"], 91)
 
     def test_codex_missing_rate_limit_response_still_fails(self):
         class FakeProcess:

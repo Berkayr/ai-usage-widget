@@ -215,7 +215,7 @@
     "id": "limits-show-all",
     "where": "providers",
     "setting": "limitVisibility, showExtraWindows",
-    "effect": "Clears hidden pools and turns on Show extra windows so every limit appears",
+    "effect": "Clears hidden pools and turns on Show all limits so every limit appears",
     "modes": "all",
     "disabledWhen": "never",
     "selector": "button#limits-show-all"
@@ -224,7 +224,7 @@
     "id": "limits-reset-auto",
     "where": "providers",
     "setting": "limitVisibility, showExtraWindows",
-    "effect": "Clears every pool choice and turns Show extra windows off",
+    "effect": "Clears every pool choice and turns Show all limits off",
     "modes": "all",
     "disabledWhen": "never",
     "selector": "button#limits-reset-auto"
@@ -1129,9 +1129,9 @@
   },
   {
     "id": "show-extra-windows",
-    "where": "about",
+    "where": "general",
     "setting": "showExtraWindows",
-    "effect": "Reveals secondary/model-specific quota windows hidden by default",
+    "effect": "Enables the widget details view for additional provider quotas and credits",
     "modes": "all",
     "disabledWhen": "never",
     "selector": "input#show-extra-windows"
@@ -1207,6 +1207,33 @@
     "modes": "all",
     "disabledWhen": "Hidden unless widget context menu is invoked",
     "selector": "nav#context-menu button#menu-settings"
+  },
+  {
+    "id": "widget-all-limits",
+    "where": "widget",
+    "setting": null,
+    "effect": "Opens or closes the full list of visible measurements",
+    "modes": "all",
+    "disabledWhen": "Hidden when Show all limits is off",
+    "selector": "button.all-limits-trigger"
+  },
+  {
+    "id": "widget-menu-all-limits",
+    "where": "widget",
+    "setting": null,
+    "effect": "Opens All limits from the widget context menu",
+    "modes": "all",
+    "disabledWhen": "Hidden when the menu is closed or Show all limits is off",
+    "selector": "nav#context-menu button#menu-all-limits"
+  },
+  {
+    "id": "widget-close-all-limits",
+    "where": "widget",
+    "setting": null,
+    "effect": "Closes All limits and restores focus to its disclosure",
+    "modes": "all",
+    "disabledWhen": "Hidden when All limits is closed",
+    "selector": ".all-limits-panel header button"
   },
   {
     "id": "widget-quote-toggle",

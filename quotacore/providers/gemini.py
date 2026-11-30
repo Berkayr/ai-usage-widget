@@ -114,6 +114,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
             continue
         buckets = group.get("buckets") if isinstance(group.get("buckets"), list) else []
         group_name, pool = _group_pool(group, group_index, buckets, seen_pools)
+        bucket_windows = {}
         for bucket in buckets:
             if not isinstance(bucket, dict):
                 continue
@@ -128,9 +129,21 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
             kind = "session" if isinstance(win, str) and win.lower() == "5h" else kind_for(label, minutes)
             window = make_window(bucket_id, label, (1.0 - fraction) * 100,
                                  bucket.get("reset_time"), minutes, kind, pool=pool)
+            if minutes not in (300, 10080) and str(win).lower() not in ("weekly", "session"):
+                raw_label = bucket.get("name") or bucket.get("id")
+                if isinstance(raw_label, str) and raw_label.strip():
+                    window["limit_label"] = raw_label
+                window["limit_extra"] = True
             if group_index > 0:
                 window["hidden_by_default"] = True
+            bucket_windows.setdefault(bucket_id, []).append((window, win))
             windows.append(window)
+        for duplicates in bucket_windows.values():
+            if len(duplicates) < 2:
+                continue
+            for window, duration in duplicates:
+                if isinstance(duration, str):
+                    window["limit_identity"] = json.dumps([window["id"], duration], ensure_ascii=False)
     plan = data.get("plan_tier") or data.get("plan")
     return windows, plan if isinstance(plan, str) else None
 
@@ -186,6 +199,11 @@ def _snapshot_record() -> dict[str, Any] | None:
                                  item.get("resets_at", item.get("reset_time")), minutes,
                                  item.get("kind") if item.get("kind") in ("session", "weekly", "model", "other") else kind_for(label, minutes),
                                  pool=pool)
+            for key in ("limit_label", "limit_identity"):
+                if isinstance(item.get(key), str) and item[key].strip():
+                    window[key] = item[key]
+            if item.get("limit_extra") is True:
+                window["limit_extra"] = True
             # Keep visibility metadata when re-reading a normalized record.
             if item.get("hidden_by_default"):
                 window["hidden_by_default"] = True

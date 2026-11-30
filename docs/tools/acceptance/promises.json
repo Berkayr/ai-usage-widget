@@ -338,7 +338,7 @@
   {
     "id": "p-config-16",
     "source": "docs/configuration.md:90",
-    "claim": "limitVisibility stores per-pool booleans (<provider>/<pool>), ignoring non-boolean values; explicit choices override automatic and Show extra windows.",
+    "claim": "limitVisibility stores per-pool booleans (<provider>/<pool>), ignoring non-boolean values; explicit choices override automatic and Show all limits.",
     "verify": "unit",
     "test": "tests/limits.mjs and app/src-tauri/src/lib.rs:settings_tests::limit_visibility_and_separate_pools_round_trip",
     "reason": null

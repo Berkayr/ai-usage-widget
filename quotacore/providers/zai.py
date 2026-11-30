@@ -56,17 +56,18 @@ def read(prev=None):
         reset_raw = item.get("nextResetTime")
         reset_seconds = number(reset_raw) if isinstance(reset_raw, (int, float)) else None
         reset = reset_seconds / 1000 if reset_seconds is not None and reset_seconds > 100000000000 else reset_raw
-        windows.append(
-            make_window(
-                "session" if minutes else str(kind).lower(),
-                label,
-                pct,
-                reset,
-                minutes,
-                kind_for(label, minutes),
-                pool=MAIN_POOL,
-            )
+        quota_window = make_window(
+            "session" if minutes else str(kind).lower(),
+            label,
+            pct,
+            reset,
+            minutes,
+            kind_for(label, minutes),
+            pool=MAIN_POOL,
         )
+        if kind not in ("TOKENS_LIMIT", "TIME_LIMIT"):
+            quota_window["limit_extra"] = True
+        windows.append(quota_window)
     if not windows:
         return failed_record(META, prev, "SCHEMA_CHANGED", "No recognized quota windows")
     return provider_record(
