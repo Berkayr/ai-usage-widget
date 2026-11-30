@@ -25,6 +25,24 @@ test('account gaps stay unknown while local log gaps are zero',()=>{
   assert.deepEqual(mixed.map(r=>r.tokens),[0,null,12]);
   assert.match(bars({scope:'account',daily:[]},7),/No data/);
 });
+test('daily chart and details use the same local calendar dates across the autumn clock change', () => {
+  const originalTimezone = process.env.TZ;
+  const dates = ['2026-10-24', '2026-10-25', '2026-10-26'];
+  const history = {scope:'account', daily:dates.map((date, i) => ({date, tokens:i + 10}))};
+  try {
+    for (const timezone of ['UTC', 'Europe/Warsaw', 'America/New_York']) {
+      process.env.TZ = timezone;
+      const now = new Date(2026, 9, 26, 0, 5);
+      assert.deepEqual(dailySeries(history, 3, now), history.daily, timezone);
+      const chart = bars(history, 3, false, now, true);
+      assert.deepEqual([...chart.matchAll(/data-day="([^"]+)"/g)].map(match => match[1]), dates, timezone);
+      assert.match(dayDetails([{id:'codex', history}], dates[1]), /datetime="2026-10-25".*Total · 11 tokens/, timezone);
+    }
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+  }
+});
 test('stacked chart preserves totals and escapes labels',()=>{
   const h={machines:[{id:'a'},{id:'b'}],daily:[{date:'2026-11-01',tokens:100,by_machine:{a:20,b:60}}]};
   assert.match(bars(h,1,true,new Date(2026,10,1)),/flex:20/);

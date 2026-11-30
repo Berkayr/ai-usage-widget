@@ -30,6 +30,15 @@ test('Usage history browser behavior', {skip}, async t => {
   const sample=JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json',import.meta.url)));
   const b=await browser();
   t.after(() => b.close());
+  // Keep the sample's priced days in range and use the browser's local calendar.
+  const sampleDay=sample.providers.find(p=>p.id==='claude').history.daily.at(-1).date;
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
+    const NativeDate=Date, now=new NativeDate(${JSON.stringify(sampleDay+'T12:00:00')}).getTime();
+    window.Date=class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    };
+  })()`});
   const capture=async name=>{const r=await b.cdp('Page.captureScreenshot',{format:'png'});await writeFile(`${output}/${name}.png`,Buffer.from(r.data,'base64'));};
   await b.cdp('Emulation.setDeviceMetricsOverride',{width:700,height:900,deviceScaleFactor:1,mobile:false});
   await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
@@ -178,7 +187,9 @@ test('Usage history browser behavior', {skip}, async t => {
     await __AI_USAGE_DEMO__.setSettings({theme:'system',historyPanelLayout:'stacked',historyMode:'panel',historyPanelOpen:true});
     [...document.querySelectorAll('.history-controls button')].find(b=>b.textContent==='7 days').click();await wait();
     for(const section of document.querySelectorAll('.history-section'))if(section.querySelectorAll('.history-bar').length!==7)throw Error('Shared stacked range');
-    if(!document.querySelector('[data-history-provider=claude] .history-heat') || !document.querySelector('[data-history-provider=claude] .history-price'))throw Error('Stacked local extras');
+    const claude=document.querySelector('[data-history-provider=claude]');
+    if(!claude.querySelector('.history-heat'))throw Error('Stacked Claude heatmap');
+    if(!claude.querySelector('.history-price'))throw Error('Stacked Claude price for the selected 7 days');
     if(document.querySelector('[data-history-provider=codex] .history-heat,[data-history-provider=codex] .history-price'))throw Error('Stacked account restrictions');
     const body=document.querySelector('.history-body');body.scrollTop=body.scrollHeight;await wait();
     const last=document.querySelector('.history-section:last-child').getBoundingClientRect(),viewport=body.getBoundingClientRect();
@@ -235,7 +246,8 @@ test('Usage history browser behavior', {skip}, async t => {
       body.scrollTop=scrollTop;await wait();
     }
   })()`);
-  for (const [label,days,filename] of [['Today',new Date().getHours()+1,'gecmis-codex-today'],
+  const elapsedHours=await b.evaluate('new Date().getHours()+1');
+  for (const [label,days,filename] of [['Today',elapsedHours,'gecmis-codex-today'],
     ['3 months',90,'gecmis-3-months'],['6 months',180,'gecmis-6-months']]) {
     await checkCodexRange(label,days);
     await capture(filename);
@@ -288,17 +300,22 @@ test('Usage history browser behavior', {skip}, async t => {
   assert.equal(before.hidden,true);
   assert.equal(before.count,180);
   assert.equal(before.tabStops,1);
+  await b.cdp('Page.bringToFront');
   const point=await b.evaluate(`(()=>{
     const bar=document.querySelector('.history-day-chart').children[1],r=bar.getBoundingClientRect();
-    return {x:r.x+r.width/2,y:r.y+r.height/2};
+    if (bar.dataset.day!==${JSON.stringify(dates[1])}) throw Error('Second bar has the wrong date: '+bar.dataset.day);
+    // Fractional pointer coordinates can snap to a neighboring bar in the dense chart.
+    const center=r.x+r.width/2,y=Math.round(r.y+r.height/2);
+    const x=[Math.floor(center),Math.ceil(center)].find(x=>document.elementFromPoint(x,y)===bar);
+    if (x===undefined) throw Error('Second bar has no mouse target: '+bar.dataset.day);
+    return {x,y};
   })()`);
-  await b.cdp('Page.bringToFront');
   for (const type of ['mousePressed','mouseReleased']) {
     await b.cdp('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
   }
   const selected=await readDay();
   assert.equal(selected.hidden,false);
-  assert.equal(selected.date,dates[1]);
+  assert.equal(selected.date,dates[1],'Click selects the second day');
   assert.equal(selected.pressed,dates[1]);
   assert.equal(selected.tabStops,1);
   assert.equal(selected.total,'Total · 20,000 tokens · partial');
