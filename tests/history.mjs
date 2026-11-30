@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatTokens,formatMoney,hasHistory,splitMachines,dailySeries,bars,panelOnLeft,historyGeometry} from '../app/src/history.js';
+import {formatTokens,formatMoney,hasHistory,splitMachines,dailySeries,bars,dayDetails,panelOnLeft,historyGeometry} from '../app/src/history.js';
 test('history number and price formatting',()=>{
   assert.equal(formatTokens(72000000),'72M'); assert.equal(formatTokens(2500000000),'2.50B');
   assert.equal(formatTokens(0),'0'); assert.equal(formatTokens(NaN),'0');
@@ -30,6 +30,34 @@ test('stacked chart preserves totals and escapes labels',()=>{
   assert.match(bars(h,1,true,new Date(2026,10,1)),/flex:20/);
   assert.match(bars(h,1,true,new Date(2026,10,1)),/flex:60/);
   assert.match(bars({scope:'local',daily:[]},7),/height:0%/);
+});
+test('day details sum reported tokens and distinguish an absent account day from measured zero',()=>{
+  const date = '2026-11-01', previous = '2026-10-31';
+  const tools = [
+    {id:'claude',label:'Claude Code',history:{scope:'local',missing_days_unknown:true,daily:[
+      {date,tokens:12000},{date:previous,tokens:1},
+    ]}},
+    {id:'gemini',label:'Google Gemini',history:{scope:'local',missing_days_unknown:true,daily:[
+      {date,tokens:8000},{date:previous,tokens:0},
+    ]}},
+    {id:'codex',label:'OpenAI Codex',history:{scope:'account',daily:[{date:previous,tokens:0}]}},
+  ];
+  const html = dayDetails(tools,date);
+  assert.match(html, /<time datetime="2026-11-01">2026-11-01<\/time>/);
+  assert.match(html, /Total · 20,000 tokens · partial/);
+  assert.match(html, /<dt>Claude Code<\/dt><dd>12,000 tokens<\/dd>/);
+  assert.match(html, /<dt>Google Gemini<\/dt><dd>8,000 tokens<\/dd>/);
+  assert.match(html, /<dt>OpenAI Codex<\/dt><dd>No data<\/dd>/);
+
+  const complete = dayDetails(tools,previous);
+  assert.match(complete, /Total · 1 token<\/p>/);
+  assert.match(complete, /<dt>OpenAI Codex<\/dt><dd>0 tokens<\/dd>/);
+  assert.match(dayDetails(tools,'2026-10-30'), /Total · No data<\/p>/);
+
+  tools[2].history.daily.push({date,tokens:101,source:'local',partial:true});
+  const fallback = dayDetails(tools,date);
+  assert.match(fallback, /Total · 20,101 tokens · partial/);
+  assert.match(fallback, /<dt>OpenAI Codex<\/dt><dd>101 tokens · local only<\/dd>/);
 });
 test('panel opens inward at either edge and follows free placement',()=>{
   assert.equal(panelOnLeft({position:'Top right'}),true);assert.equal(panelOnLeft({position:'Bottom left'}),false);

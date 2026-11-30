@@ -21,15 +21,17 @@ export function dailySeries(history, days = 30, now = new Date()) {
   return Array.from({length:days}, (_,i)=>{
     const date = new Date(end); date.setDate(date.getDate() - days + i + 1);
     const key = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
-    const entry = entries.get(key);
-    const missing = history?.scope === 'account' || history?.missing_days_unknown;
-    return {date:key, tokens:missing ? null : 0, ...entry};
+    return dailyRow(history,key,entries.get(key));
   });
+}
+function dailyRow(history, date, entry) {
+  const missing = history?.scope === 'account' || history?.missing_days_unknown;
+  return {date, tokens:missing ? null : 0, ...entry};
 }
 const sum = rows => rows.reduce((total,row)=>total + number(row.tokens),0);
 const partial = rows => rows.some(row=>row.tokens == null || row.partial);
-const totalLabel = rows => rows.every(row=>row.tokens == null) ? 'No data' :
-  `${formatTokens(sum(rows))}${partial(rows) ? ' · partial' : ''}`;
+const totalLabel = (rows, format = formatTokens) => rows.every(row=>row.tokens == null) ? 'No data' :
+  `${format(sum(rows))}${partial(rows) ? ' · partial' : ''}`;
 const todayLabel = (history, rows) => {
   if (rows[0]?.source === 'local') return `${formatTokens(sum(rows))} · local only`;
   if (rows[0]?.tokens == null) return history.local ? 'No local records today' :
@@ -72,18 +74,85 @@ function combinedLine(history, now = new Date()) {
   return `All tools · Today ${totalLabel(rows.slice(-1))} · 7d ${totalLabel(rows)}`;
 }
 const color = i => `var(--provider-${i % 12}, var(--accent))`;
-export function bars(history, days, machines = false, now) {
+export function bars(history, days, machines = false, now, selectable = false) {
   const rows = dailySeries(history,days,now), max = Math.max(1,...rows.map(r=>number(r.tokens)));
   const tools=history.tools || [];
   const ids = tools.length ? tools.map(p=>p.id) : splitMachines(history,machines) ? history.machines.map(m=>m.id) : [];
-  return `<div class="history-bars${days > 30 ? ' history-bars-dense' : ''}" role="img" aria-label="Daily tokens for the last ${days} days${rows.some(row=>row.tokens == null) ? '; No data: '+rows.filter(row=>row.tokens == null).map(row=>row.date).join(', ') : ''}">${rows.map(row=>{
+  const chartLabel = `Daily tokens for the last ${days} days` +
+    (selectable ? '. Use Left and Right arrow keys to select a day.' : '');
+  const missing = selectable ? [] : rows.filter(row=>row.tokens == null);
+  return `<div class="history-bars${days > 30 ? ' history-bars-dense' : ''}${selectable ? ' history-day-chart' : ''}" role="${selectable ? 'group' : 'img'}" aria-label="${chartLabel}${missing.length ? '; No data: '+missing.map(row=>row.date).join(', ') : ''}">${rows.map(row=>{
     const values = ids.length ? ids.map(id=>number((tools.length ? row.by_provider : row.by_machine)?.[id])) : [number(row.tokens)];
     const rest = Math.max(0,number(row.tokens)-values.reduce((a,b)=>a+b,0));
     if (ids.length && rest) values.push(rest);
     const label = row.tokens == null ? 'No data' : formatTokens(row.tokens) +
       (row.source === 'local' ? ' · local only' : row.partial ? ' · partial' : '');
-    return `<div class="history-bar" title="${esc(row.date)} · ${label}" aria-label="${esc(row.date)} · ${label}" style="height:${100*number(row.tokens)/max}%">${values.map((v,i)=>`<i style="flex:${v};background:${ids.length ? color(tools.length ? providerIndex(tools[i],i) : i) : 'var(--provider-identity, var(--accent))'}"></i>`).join('')}</div>`;
+    const title = `${esc(row.date)} · ${label}`, height = 100*number(row.tokens)/max;
+    const segments = values.map((v,i)=>`<i style="flex:${v};background:${ids.length ? color(tools.length ? providerIndex(tools[i],i) : i) : 'var(--provider-identity, var(--accent))'}"></i>`).join('');
+    if (selectable) return `<button type="button" class="history-bar" data-day="${esc(row.date)}" title="${title}" aria-label="${title}" aria-pressed="false" tabindex="${row === rows.at(-1) ? 0 : -1}"><span aria-hidden="true" style="height:${height}%">${segments}</span></button>`;
+    return `<div class="history-bar" title="${title}" aria-label="${title}" style="height:${height}%">${segments}</div>`;
   }).join('')}</div><div class="history-axis"><span>${rows[0].date.slice(5)}</span><span>${rows.at(-1).date.slice(5)}</span></div>`;
+}
+export function dayDetails(tools, date) {
+  const rows = tools.map(({history})=>dailyRow(history,date,history.daily.find(row=>row.date === date)));
+  const format = value => `${value.toLocaleString('en-US')} ${value === 1 ? 'token' : 'tokens'}`;
+  return `<h3>Day details · <time datetime="${esc(date)}">${esc(date)}</time></h3><p class="history-day-total">Total · ${totalLabel(rows,format)}</p><dl>${tools.map((tool,i)=>{
+    const row = rows[i];
+    const value = row.tokens != null && row.source === 'local'
+      ? `${format(number(row.tokens))} · local only` : totalLabel([row],format);
+    return `<div><dt>${esc(tool.label || tool.id)}</dt><dd>${value}</dd></div>`;
+  }).join('')}</dl>`;
+}
+
+function bindDayDetails(body, tools, state, active) {
+  const chart = body.querySelector('.history-day-chart');
+  if (!chart) return;
+  const days = [...chart.querySelectorAll('button')];
+  const details = body.querySelector('.history-day-details');
+  const summary = details.querySelector('.history-day-summary');
+  const previous = details.querySelector('[data-day-step="-1"]');
+  const next = details.querySelector('[data-day-step="1"]');
+  let selected = -1;
+  let tabStop = days.at(-1);
+  const select = index => {
+    if (index < 0 || index >= days.length) return;
+    tabStop.tabIndex = -1;
+    days[selected]?.setAttribute('aria-pressed','false');
+    selected = index;
+    tabStop = days[index];
+    tabStop.tabIndex = 0;
+    tabStop.setAttribute('aria-pressed','true');
+    state.day = tabStop.dataset.day;
+    details.hidden = false;
+    summary.innerHTML = dayDetails(tools,state.day);
+    previous.disabled = index === 0;
+    next.disabled = index === days.length - 1;
+  };
+  const move = (step, button, other) => {
+    const focused = document.activeElement === button;
+    select(selected + step);
+    if (focused && button.disabled) other.focus();
+  };
+  select(days.findIndex(day=>day.dataset.day === state.day));
+  chart.onclick = event => select(days.indexOf(event.target.closest('button')));
+  chart.onkeydown = event => {
+    const index = days.indexOf(event.target);
+    if (index < 0) return;
+    const target = {ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:days.length - 1}[event.key];
+    if (!Number.isInteger(target)) return;
+    event.preventDefault();
+    if (target >= 0 && target < days.length) {
+      select(target);
+      days[target].focus();
+    }
+  };
+  previous.onclick = () => move(-1,previous,next);
+  next.onclick = () => move(1,next,previous);
+  if (active?.dataset.day) tabStop.focus({preventScroll:true});
+  if (!details.hidden && active?.dataset.dayStep) {
+    const button = active.dataset.dayStep === '-1' ? previous : next;
+    (button.disabled ? tabStop : button).focus({preventScroll:true});
+  }
 }
 function price(value, history) {
   return `<p class="history-price" title="Estimated API price equivalent, not your actual bill. Prices as of ${esc(history.prices_as_of || 'unknown')}; unpriced tokens may be excluded.">≈ ${formatMoney(value)} at API prices</p>`;
@@ -99,13 +168,21 @@ function details(history, settings, days, panel, now) {
   const dayTotal=todayLabel(history,today);
   const rangeTotals=[['7d',rows.slice(-7)],['30d',rows.slice(-30)]];
   if (days > 30) rangeTotals.push([historyRanges.get(days),rows]);
+  const selectable = panel && days > 1 && Boolean(history.tools);
   let chart;
   if (days === 1 && history.tools && todayHourly(history,now)) chart=allHourlyBars(history,now);
   else if (days === 1 && todayHourly(history,now)) chart=hourlyBars(history,now);
   else if (days === 1 && (history.local || history.scope === 'account')) {
     chart=`<p class="history-today">${today[0].tokens == null ? dayTotal : formatTokens(sum(today))+' tokens today'}</p>`;
   } else if (days === 1 && history.scope === 'local') chart=hourlyBars(history,now);
-  else chart=bars(history,days,settings.historyMachines,now);
+  else chart=bars(history,days,settings.historyMachines,now,selectable);
+  if (selectable) chart += `<div class="history-day-details" hidden>
+    <div class="history-day-summary" aria-live="polite"></div>
+    <div class="history-day-nav">
+      <button type="button" data-day-step="-1">Previous day</button>
+      <button type="button" data-day-step="1">Next day</button>
+    </div>
+  </div>`;
   const scope = history.scope === 'all' ? 'All tools · local + account' :
     history.scope === 'local' ? localLabel(history) + ' · LOCAL' :
     history.local ? 'All devices · ACCOUNT with local fallback' : 'All devices · ACCOUNT';
@@ -144,8 +221,12 @@ export function historyGeometry(baseWidth, availableWidth, scale = 100) {
 export function panelOnLeft(settings) {
   return settings.position === 'Free' ? (settings.placement?.xRatio ?? settings.placement?.x_ratio ?? 1) >= .5 : !settings.position?.endsWith('left');
 }
-export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now, scopeProviders = providers) {
+export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers) {
   const settings = {...historyDefaults,...value};
+  const oldChart = widget.querySelector('.history-day-chart');
+  const oldBody = oldChart?.closest('.history-body');
+  const active = oldBody?.contains(document.activeElement) ? document.activeElement : null;
+  const scrollTop = oldBody?.scrollTop ?? 0;
   widget.querySelectorAll('.history-panel, .history-toggle, :scope > .history-total').forEach(el=>el.remove());
   // Panel and aggregate totals use the unpaged list while card mapping uses the current page.
   const available = (scopeProviders ?? providers).filter(hasHistory);
@@ -195,10 +276,14 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   for(const [days,label] of historyRanges) {const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',String((state.days || 30)===days));b.onclick=()=>{state.days=days;redraw();};controls.append(b);}
   panel.append(controls);
   const body=document.createElement('div'); body.className='history-body';
+  const days = state.days || 30;
+  const allHistory = stacked ? (combined || aggregateHistory(available,maxHistoryDays,now)) : combined;
   if (stacked) {
-    const sections=[{id:'all',label:'All tools',history:combined || aggregateHistory(available,maxHistoryDays,now)},...available];
-    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id)}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${details(p.history,settings,state.days || 30,true,now)}</section>`).join('');
-  } else body.innerHTML=details(provider.history,settings,state.days || 30,true,now);
+    const sections=[{id:'all',label:'All tools',history:allHistory},...available];
+    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id)}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${details(p.history,settings,days,true,now)}</section>`).join('');
+  } else body.innerHTML=details(provider.history,settings,days,true,now);
   panel.append(body); widget.append(panel);
+  bindDayDetails(body,allHistory?.tools,state,active);
+  if (oldChart && oldChart.children.length === days && body.querySelector('.history-day-chart')) body.scrollTop = scrollTop;
   return true;
 }
