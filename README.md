@@ -94,6 +94,10 @@ Choose a quiet Calm look, colorful Vivid palettes or pure black and white Mono. 
 ![Pink, custom violet, blue glass and acid palette examples](docs/screenshots/palettes.png)
 <sub>Dot Matrix / Sakura Pink, Light · Terminal / Studio (custom) · Frosted Glass / Acrylic · Brutalist / Acid. Vivid, fictional data.</sub>
 
+### Show all limits
+
+In **Settings → General → Widget content**, turn on **Show all limits** to inspect additional provider quotas, balances and credits. Open **All limits** or the **more limits** disclosure on the widget. The setting defaults to off and carries forward your previous **Show extra windows** choice. Pool choices under **Settings → Providers → Limits and pools** still apply.
+
 ### Know when data needs attention
 
 Cached data stays marked, sign-in failures ask for attention, and unavailable quotas never become zero. Enabled providers without quota data keep an explanatory card, such as **No subscription found**, with setup guidance. Provider logos identify each source; Portrait cards keep equal heights.
@@ -192,22 +196,25 @@ Codex uses **account-wide** daily totals where available. Enable **Read Codex se
 
 | Tool | Status | What is shown |
 | --- | --- | --- |
-| <img src="app/src/icons/providers/claude.svg" width="20" height="20" alt=""> Claude Code | Beta | OAuth usage windows; observation/cache fallback |
-| <img src="app/src/icons/providers/codex.svg" width="20" height="20" alt=""> Codex | Beta | CLI app-server quota windows |
-| <img src="app/src/icons/providers/gemini.svg" width="20" height="20" alt=""> Gemini CLI / Antigravity | Stable Antigravity adapter; direct Gemini CLI planned | agy quota snapshot and explicit refresh |
-| <img src="app/src/icons/providers/copilot.svg" width="20" height="20" alt=""> GitHub Copilot | Beta | Internal usage endpoint |
-| <img src="app/src/icons/providers/openrouter.svg" width="20" height="20" alt=""> OpenRouter | Beta | API key usage and account credits |
-| <img src="app/src/icons/providers/deepseek.svg" width="20" height="20" alt=""> DeepSeek API | Beta | Currency balances |
-| <img src="app/src/icons/providers/jetbrains.svg" width="20" height="20" alt=""> JetBrains AI | Beta | Local IDE quota/credit cache |
-| <img src="app/src/icons/providers/zai.svg" width="20" height="20" alt=""> Z.ai GLM Coding Plan | Experimental | 5-hour and monthly quota windows |
-| <img src="app/src/icons/providers/moonshot.svg" width="20" height="20" alt=""> Moonshot / Kimi, <img src="app/src/icons/providers/siliconflow.svg" width="20" height="20" alt=""> SiliconFlow | Experimental | API balance |
-| <img src="app/src/icons/providers/openai_admin.svg" width="20" height="20" alt=""> OpenAI API, <img src="app/src/icons/providers/anthropic_admin.svg" width="20" height="20" alt=""> Anthropic API | Experimental | This month's spend (admin key) |
+| <img src="app/src/icons/providers/claude.svg" width="20" height="20" alt=""> Claude Code | Beta · fixture-tested only | 5-hour and 7-day quota with optional model windows |
+| <img src="app/src/icons/providers/codex.svg" width="20" height="20" alt=""> Codex | Beta · fixture-tested only | CLI app-server quota windows and account token history |
+| <img src="app/src/icons/providers/gemini.svg" width="20" height="20" alt=""> Antigravity (Gemini) | Recorded live checks for agy | Local agy quota snapshot and explicit refresh |
+| <img src="app/src/icons/providers/copilot.svg" width="20" height="20" alt=""> GitHub Copilot | Beta · fixture-tested only | Premium interactions and chat through an internal endpoint |
+| <img src="app/src/icons/providers/openrouter.svg" width="20" height="20" alt=""> OpenRouter | Beta · fixture-tested only | API key usage and optional account credits |
+| <img src="app/src/icons/providers/deepseek.svg" width="20" height="20" alt=""> DeepSeek API | Beta · fixture-tested only | Currency balances |
+| <img src="app/src/icons/providers/jetbrains.svg" width="20" height="20" alt=""> JetBrains AI | Beta · fixture-tested only | Monthly AI credits and top-ups from the local IDE cache |
+| <img src="app/src/icons/providers/zai.svg" width="20" height="20" alt=""> Z.ai GLM Coding Plan | Experimental · fixture-tested only | 5-hour token and monthly tool-call windows |
+| <img src="app/src/icons/providers/moonshot.svg" width="20" height="20" alt=""> Moonshot / Kimi | Experimental · fixture-tested only | USD API balance |
+| <img src="app/src/icons/providers/siliconflow.svg" width="20" height="20" alt=""> SiliconFlow | Experimental · fixture-tested only | CNY API balance |
+| <img src="app/src/icons/providers/openai_admin.svg" width="20" height="20" alt=""> OpenAI API spend | Experimental · fixture-tested only | This month’s organization spend via admin key |
+| <img src="app/src/icons/providers/anthropic_admin.svg" width="20" height="20" alt=""> Anthropic API spend | Experimental · fixture-tested only | This month’s organization spend via admin key |
 
 Stable marks recorded live-source checks; beta adapters still need live-account acceptance; experimental adapters have not been tried with a real account. [Sources, credentials and limitations](docs/providers.md) are documented per provider. See [provider troubleshooting](docs/provider-troubleshooting.md) for error states and recovery steps.
+Gemini quota support requires Antigravity. Direct Gemini CLI quota collection is pending a documented local quota source. See [provider setup and limitations](docs/providers.md).
 
 ![Layer, Crisp and Pastel cards show provider logos, quota windows and a Gemini No subscription found explanation; fictional data](docs/screenshots/providers.png)
 
-**Provider states:** OK shows current data; STALE marks cached data; AUTH_REQUIRED asks you to sign in; RATE_LIMITED asks you to wait. NO_SUBSCRIPTION, NOT_INSTALLED and SOURCE_UNAVAILABLE keep a setup or availability explanation for enabled providers. Missing data never means zero usage; disabled providers are excluded.
+The widget marks cached readings as stale and can show sign-in, rate-limit, subscription, source or response-format errors on an enabled provider’s card. Missing measurements appear as unknown. The widget hides disabled providers and providers whose required source is absent at setup.
 
 ## Platforms
 

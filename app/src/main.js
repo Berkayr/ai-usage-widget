@@ -3,7 +3,7 @@ import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
 import { applyAppearance } from './appearance.js';
-import { applyLimits, normalizeLimitVisibility } from './limits.js';
+import { applyLimits, normalizeLimitVisibility, visibleLimitMeters } from './limits.js';
 import { orderedProviders, arrangeCards } from './provider-layout.js';
 import { loadQuote, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
@@ -18,6 +18,7 @@ import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountProviders } from './themes/shared/providers.js';
 import './themes/shared/chrome.css';
+import { limitsMarkup } from './themes/shared/all-limits.js';
 import { loadTheme, allThemes } from './themes/registry.js';
 import defaultSample from './sample-snapshot.json';
 import providerSample from './sample-providers-a1.json';
@@ -108,7 +109,7 @@ function updateLayoutScale(count) {
   if (!$('#provider-onboarding').hidden) count=3;
   const monitor=layoutMonitor();
   const unit=desktopInfo?.platform==='windows' ? monitor.scale || 1 : 1;
-  const extra=inlineHistoryExtra();
+  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0);
   const geometry = placementMonitors.length ? fittedGeometry(renderSettings(),count,{...monitor,height:Math.max(1,monitor.height-extra*unit)},desktopInfo?.platform || 'linux') : null;
   layoutScale=geometry ? geometry.scale : settings.scale;
   const effective=layoutScale/(settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
@@ -116,7 +117,7 @@ function updateLayoutScale(count) {
   const baseHeight = widgetHeight(renderSettings(),count)*effective/100;
   const fitted=historyHeight(baseHeight,extra,availableLayout().height);
   const heightLimit=document.querySelector('.history-panel') ? historyHeight(baseHeight,Math.max(0,560-baseHeight),availableLayout().height).height : fitted.height;
-  $('#widget').style.setProperty('--history-extra-height', `${fitted.history}px`);
+  $('#widget').style.setProperty('--history-extra-height', `${Math.max(0, fitted.history - (inlineLimitsOpen ? 180 : 0))}px`);
   $('#widget').classList.toggle('has-inline-history',extra>0);
   const cards=[...$('#providers').querySelectorAll('.provider-card')];
   $('#widget').style.setProperty('--history-rows',cards.map(card=>`minmax(0,${card.querySelector('.usage-history') ? (settings.historyMode==='under'?1.35:2) : 1}fr)`).join(' '));
@@ -219,18 +220,31 @@ function draw(snapshot, noData = false) {
     const visible = snapshotOld(snapshot) ? { ...snapshot, providers: (snapshot.providers || []).map(p => ({ ...p, stale: true, state: ['OK', 'STALE'].includes(p.state) ? 'STALE' : p.state })) } : filtered;
     if (settings.providerPreview && visible?.providers) visible.providers=visible.providers.filter(p=>settings.providerPreview.includes(p.id));
     const activeProviders = (visible?.providers || []).filter(p => !hiddenStates.has(String(p.state).toUpperCase()));
-    const allProviders = orderedProviders(applyLimits(activeProviders, settings), settings);
+    updateAllLimits(orderedProviders(activeProviders, settings));
+    const poolSettings = settings.showExtraWindows === true && !settings.separatePools
+      ? {...settings, showExtraWindows: false} : settings;
+    const allProviders = orderedProviders(applyLimits(activeProviders, poolSettings), settings);
     const originalVisible = orderedProviders(activeProviders, settings);
     const pages = settings.shape === 'square' ? Math.ceil(allProviders.length / 4) : 1;
     shapePage = Math.min(shapePage, Math.max(0, pages - 1));
     const round = ['circle','pill'].includes(settings.shape);
     const selectedProviders = round ? widgetProviders(allProviders, settings.widgetProviders) : allProviders;
+    if (limitsTrigger) {
+      const compact = settings.shape !== 'portrait' || availableLayout().width < 340;
+      const more = limitGroups.reduce((total, group) => total + group.pools.reduce((count, pool) =>
+        count + pool.meters.filter(row => !row.primary &&
+          !selectedProviders.some(provider => (provider.baseId || provider.id) === group.provider.id &&
+            provider.windows?.some(window => window.id === row.source_window_id &&
+              (window.pool?.id || 'main') === pool.id && !window.hidden_by_default))).length, 0), 0);
+      limitsTrigger.textContent = inlineLimitsOpen ? 'Hide limits' : compact || !more
+        ? 'All limits' : `${more} more ${more === 1 ? 'limit' : 'limits'}`;
+    }
     const selectedBaseIds = new Set(selectedProviders.map(p => p.baseId || p.id));
     const historyProviders = round ? originalVisible.filter(p => selectedBaseIds.has(p.id)) : originalVisible;
     const paged = round ? {...visible,providers:selectedProviders} : pages > 1 ? {...visible, providers:allProviders.slice(shapePage*4, shapePage*4+4)} : {...visible,providers:allProviders};
     const pageNav = $('.shape-pages'); pageNav.hidden = pages <= 1; pageNav.replaceChildren();
     for (let page=0;page<pages && pages>1;page++) { const button=document.createElement('button'); button.textContent=`${page+1}`; button.setAttribute('aria-label', `Provider page ${page+1} of ${pages}`); button.setAttribute('aria-current', String(page===shapePage)); button.onclick=()=>{shapePage=page;draw(currentSnapshot,currentNoData);}; pageNav.append(button); }
-    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings) : renderSnapshot)($('#providers'), paged, { noData, showExtraWindows: settings.showExtraWindows });
+    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);
       card.style.setProperty('--provider-identity',`var(--provider-${index})`);
@@ -286,7 +300,7 @@ async function requestFit() {
   if (disposed) return;
   const count = $('#providers').querySelectorAll('.provider-card').length;
   const contentHeight = widgetHeight(renderSettings(),$('#provider-onboarding').hidden ? count : 3) * layoutScale / 100 / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
-  const extra=inlineHistoryExtra();
+  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0);
   const height = historyHeight(contentHeight,document.querySelector('.history-panel') ? Math.max(0,560-contentHeight) : extra,availableLayout().height).height;
   document.documentElement.style.setProperty('--widget-height', `${height}px`);
   document.documentElement.style.setProperty('--portrait-height-limit', `${height}px`);
@@ -349,6 +363,86 @@ systemAppearance.addEventListener('change', appearanceChanged);
 const openSettings = () => isSample ? window.open('/?settings&sample', 'settings', 'width=900,height=680') : invoke('open_settings').catch(error => showToast(String(error)));
 $('#gear').onclick = openSettings;
 const menu = $('#context-menu');
+let limitsTrigger, limitsMenu, limitsPanel;
+let limitGroups = [];
+let inlineLimitsOpen = false;
+
+function updateAllLimits(providers) {
+  if (settings.showExtraWindows !== true || !$('#provider-onboarding').hidden) {
+    if (limitsPanel) closeAllLimits();
+    limitsTrigger?.remove();
+    limitsMenu?.remove();
+    limitsTrigger = limitsMenu = undefined;
+    return;
+  }
+  if (inlineLimitsOpen && (settings.shape !== 'portrait' || availableLayout().width < 300)) {
+    closeAllLimits();
+    openAllLimits();
+  }
+  if (!limitsTrigger) {
+    limitsTrigger = document.createElement('button');
+    limitsTrigger.className = 'all-limits-trigger';
+    limitsTrigger.setAttribute('aria-expanded', 'false');
+    limitsTrigger.onclick = () => openAllLimits(true);
+    $('#widget').append(limitsTrigger);
+    limitsMenu = document.createElement('button');
+    limitsMenu.id = 'menu-all-limits';
+    limitsMenu.textContent = 'All limits';
+    menu.append(limitsMenu);
+  }
+  limitGroups = visibleLimitMeters(providers, settings);
+  if (limitsPanel) {
+    const list = limitsPanel.querySelector('.all-limits-list');
+    const markup = limitsMarkup(limitGroups);
+    if (list.innerHTML !== markup) {
+      const scroll = list.scrollTop;
+      list.innerHTML = markup;
+      list.scrollTop = scroll;
+    }
+  }
+}
+
+function openAllLimits(allowInline = false) {
+  if (!limitsTrigger) return;
+  if (limitsPanel) {
+    if (allowInline && inlineLimitsOpen) closeAllLimits();
+    else limitsPanel.querySelector('button').focus();
+    return;
+  }
+  inlineLimitsOpen = allowInline && settings.shape === 'portrait' &&
+    $('#widget').getBoundingClientRect().width >= 300 &&
+    $('#widget').getBoundingClientRect().height + 180 <= availableLayout().height &&
+    !document.querySelector('.history-panel');
+  limitsPanel = document.createElement(inlineLimitsOpen ? 'section' : 'dialog');
+  limitsPanel.className = 'all-limits-panel';
+  limitsPanel.id = 'all-limits-panel';
+  limitsPanel.setAttribute('aria-labelledby', 'all-limits-title');
+  limitsPanel.innerHTML = `<header><h2 id="all-limits-title">All limits</h2><button type="button">Close</button></header>
+    <div class="all-limits-list" tabindex="0">${limitsMarkup(limitGroups)}</div>`;
+  limitsPanel.querySelector('button').onclick = closeAllLimits;
+  limitsPanel.addEventListener('cancel', event => { event.preventDefault(); closeAllLimits(); });
+  $('#widget').append(limitsPanel);
+  limitsTrigger.setAttribute('aria-controls', limitsPanel.id);
+  limitsTrigger.setAttribute('aria-expanded', 'true');
+  setMenuFocus(true);
+  if (inlineLimitsOpen) draw(currentSnapshot, currentNoData);
+  else limitsPanel.showModal();
+  limitsPanel.querySelector('button').focus();
+}
+
+function closeAllLimits() {
+  limitsPanel?.remove();
+  limitsPanel = undefined;
+  if (inlineLimitsOpen) {
+    inlineLimitsOpen = false;
+    draw(currentSnapshot, currentNoData);
+  }
+  limitsTrigger?.removeAttribute('aria-controls');
+  limitsTrigger?.setAttribute('aria-expanded', 'false');
+  limitsTrigger?.focus({preventScroll: true});
+  // Keep keyboard focus on the disclosure until the user leaves the widget.
+  if (!limitsTrigger || settings.showExtraWindows !== true) setMenuFocus(false);
+}
 function setMenuFocus(open) {
   // Passive Linux widgets accept keyboard focus only while a control needs it.
   if (!isSample && desktopInfo?.platform === 'linux' && $('#provider-onboarding').hidden) {
@@ -363,6 +457,7 @@ function closeMenu() {
 }
 $('#widget').addEventListener('contextmenu', event => {
   event.preventDefault();
+  if (limitsPanel?.matches('dialog')) return;
   clearTimeout(menuCloseTimer);
   const opening = menu.hidden;
   menu.hidden = false;
@@ -391,14 +486,20 @@ menu.addEventListener('click', event => {
   closeMenu();
   if (item.id === 'refresh') void refreshFeedback.run();
   if (item.id === 'menu-settings') openSettings();
+  if (item.id === 'menu-all-limits') openAllLimits();
 }, { signal: domEvents.signal });
 document.addEventListener('pointerdown', event => {
   if (!menu.contains(event.target)) closeMenu();
 }, { capture: true, signal: domEvents.signal });
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape') closeMenu();
+  if (event.key !== 'Escape') return;
+  if (limitsPanel) { event.preventDefault(); closeAllLimits(); }
+  else closeMenu();
 }, { signal: domEvents.signal });
-window.addEventListener('blur', closeMenu, { signal: domEvents.signal });
+window.addEventListener('blur', () => {
+  closeMenu();
+  if (!limitsPanel && limitsTrigger) setMenuFocus(false);
+}, { signal: domEvents.signal });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) closeMenu();
 }, { signal: domEvents.signal });
@@ -460,6 +561,7 @@ else {
     document.addEventListener('visibilitychange', updateVisibility, { signal: domEvents.signal });
     updateVisibility();
     await subscribe('open-settings', openSettings);
+    await subscribe('open-all-limits', () => openAllLimits());
     await subscribe('settings-preview', async event => {
       const next = event.payload; const overrides = { accent: next.accent, background: next.background };
       settings = { ...settings, ...next }; await activateTheme(settings.theme); Object.assign(settings, overrides); applySettings();

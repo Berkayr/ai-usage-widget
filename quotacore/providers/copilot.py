@@ -2,7 +2,7 @@
 import shutil
 import subprocess
 from ..schema import iso_now, meter_record, provider_record
-from .common import get_json, number, make_window, timestamp
+from .common import failed_record, get_json, number, make_window, timestamp
 
 META = {"id": "copilot", "label": "GitHub Copilot", "category": "credits", "auth": "cli-login", "experimental": True, "docs_url": "https://github.com/settings/copilot"}
 MAIN_POOL = {"id": "main", "label": "Copilot"}
@@ -26,24 +26,26 @@ def read(prev=None):
     try:
         token_result = subprocess.run([exe, "auth", "token", "--hostname", "github.com"], capture_output=True, text=True, encoding="utf-8", timeout=10, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         token = token_result.stdout.strip() if token_result.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError, UnicodeDecodeError): token = ""
-    if not token: return provider_record("copilot", META["label"], state="AUTH_REQUIRED", error="GitHub CLI login to github.com required", category=META["category"], auth=META["auth"], experimental=True)
+    except (OSError, subprocess.SubprocessError):
+        return failed_record(META, prev, "SOURCE_UNAVAILABLE", "GitHub CLI unavailable")
+    except UnicodeError:
+        return failed_record(META, prev, "SCHEMA_CHANGED", "GitHub CLI returned invalid text")
+    if not token:
+        return failed_record(META, prev, "AUTH_REQUIRED", "GitHub CLI login to github.com required")
     data, state, error, retry = get_json(URL, token)
     if state == "RATE_LIMITED" and retry:
         error = error + "; Retry-After: " + str(retry)[:40]
     if state:
-        if prev and (prev.get("windows") or prev.get("meters")):
-            out = dict(prev); out.update(state=state, stale=True, error=error); return out
-        return provider_record("copilot", META["label"], state=state, error=error, category=META["category"], auth=META["auth"], experimental=True)
+        return failed_record(META, prev, state, error)
     if not isinstance(data, dict):
-        return provider_record("copilot", META["label"], state="SCHEMA_CHANGED", error="Unexpected Copilot quota response", category=META["category"], auth=META["auth"], experimental=True)
+        return failed_record(META, prev, "SCHEMA_CHANGED", "Unexpected Copilot quota response")
     # The live API uses snake_case; some clients document camelCase. Accept both.
     quota = data.get("quota_snapshots", data.get("quotaSnapshots"))
     if not isinstance(quota, dict):
         if quota is None and any(key in data for key in ("copilot_plan", "copilotPlan", "login")):
             # A valid account response without quota snapshots: no active Copilot plan.
             return provider_record("copilot", META["label"], state="NO_SUBSCRIPTION", source="copilot-usage", error="No Copilot quota on this account", category=META["category"], auth=META["auth"], experimental=True)
-        return provider_record("copilot", META["label"], state="SCHEMA_CHANGED", error="Unexpected Copilot quota response", category=META["category"], auth=META["auth"], experimental=True)
+        return failed_record(META, prev, "SCHEMA_CHANGED", "Unexpected Copilot quota response")
     account_reset = data.get("quota_reset_date", data.get("quotaResetDate"))
     normalized_account_reset = timestamp(account_reset)
     windows, meters = [], []
@@ -51,13 +53,12 @@ def read(prev=None):
         key = keys[0]
         item = next((quota[k] for k in keys if isinstance(quota.get(k), dict)), None)
         if not isinstance(item, dict): continue
-        remaining = number(item.get("percent_remaining"))
-        if remaining is None and isinstance(item.get("percentRemaining"), (int, float)): remaining = number(item["percentRemaining"])
+        remaining = number(item.get("percent_remaining", item.get("percentRemaining")))
         reset = item.get("quota_reset_date", item.get("quotaResetDate"))
         normalized_reset = timestamp(reset)
         if normalized_reset is None:
             reset, normalized_reset = account_reset, normalized_account_reset
-        if remaining is not None:
+        if remaining is not None and 0 <= remaining <= 100:
             windows.append(make_window(key, label, 100 - remaining, normalized_reset, None, "other", pool=MAIN_POOL))
         used = number(item.get("credits_used", item.get("creditsUsed")))
         limit = number(item.get("entitlement", item.get("limit")))
@@ -67,7 +68,7 @@ def read(prev=None):
             meters.append(meter_record(key + "-credits", label + " credits", "credits",
                                        used=used, limit=limit, remaining=balance, resets_at=meter_reset))
     if not windows and not meters:
-        return provider_record("copilot", META["label"], state="SCHEMA_CHANGED", error="No recognized Copilot quota values", category=META["category"], auth=META["auth"], experimental=True)
+        return failed_record(META, prev, "SCHEMA_CHANGED", "No recognized Copilot quota values")
     for key in ("copilot_plan", "copilotPlan"):
         plan = _utf8_text(data.get(key))
         if plan is not None:

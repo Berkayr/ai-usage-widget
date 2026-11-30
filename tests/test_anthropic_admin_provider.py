@@ -105,7 +105,7 @@ class AnthropicAdminProviderTests(unittest.TestCase):
             (first, None, None, None), (second, None, None, None), (final, None, None, None),
         ]) as http:
             result = anthropic_admin.read()
-        self.assertEqual(result["state"], "SOURCE_UNAVAILABLE")
+        self.assertEqual(result["state"], "SCHEMA_CHANGED")
         self.assertEqual(result["meters"], [])
         self.assertEqual(http.call_count, 2)
 
@@ -133,7 +133,7 @@ class AnthropicAdminProviderTests(unittest.TestCase):
     def test_utc_month_start_and_encoded_cursor_are_preserved_across_pages(self):
         cursor = "next &=+/ż"
         first = self.costs("125", 0, has_more=True, next_page=cursor)
-        final = self.costs("-25")
+        final = self.costs("-25", has_more=False)
         with patch.object(anthropic_admin, "datetime") as clock, patch.object(
             anthropic_admin, "get_json",
             side_effect=[(first, None, None, None), (final, None, None, None)],

@@ -11,7 +11,7 @@ from http.client import HTTPException, HTTPResponse, IncompleteRead
 from typing import Any
 
 from ..numbers import MAX_WINDOW_MINUTES, number
-from ..schema import window_record
+from ..schema import provider_record, window_record
 from ..paths import config_dir
 
 
@@ -37,6 +37,29 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 MAX_HTTP_BYTES = 1024 * 1024
+
+
+def failed_record(meta, prev, state, error, *, source=None):
+    if prev and (prev.get("windows") or prev.get("meters")):
+        return dict(prev, state=state, stale=True, error=error)
+    return provider_record(meta["id"], meta["label"], state=state, error=error, source=source,
+                           category=meta["category"], auth=meta["auth"], experimental=meta["experimental"])
+
+
+def close_error(exc):
+    # Release the error response's socket; a fixture response may already be closed.
+    try:
+        exc.close()
+    except (OSError, ValueError):
+        pass
+
+
+def http_error_state(code):
+    if code in (401, 403):
+        return "AUTH_REQUIRED"
+    if code == 429:
+        return "RATE_LIMITED"
+    return "SOURCE_UNAVAILABLE"
 
 
 def read_response(response) -> bytes:
@@ -67,13 +90,16 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
             payload = json.loads(read_response(response).decode("utf-8"))
         return payload, None, None, None
     except urllib.error.HTTPError as exc:
-        with exc:
-            if exc.code in (401, 403):
+        try:
+            state = http_error_state(exc.code)
+            if state == "AUTH_REQUIRED":
                 return None, "AUTH_REQUIRED", "Provider rejected credentials", None
-            if exc.code == 429:
+            if state == "RATE_LIMITED":
                 retry = exc.headers.get("Retry-After") if exc.headers else None
                 return None, "RATE_LIMITED", "Provider rate limited the request", retry
             return None, "SOURCE_UNAVAILABLE", f"Provider returned HTTP {exc.code}", None
+        finally:
+            close_error(exc)
     except (HTTPException, OSError):
         return None, "SOURCE_UNAVAILABLE", "Provider request unavailable", None
     except (ValueError, RecursionError):
@@ -128,7 +154,8 @@ def quota_minutes(value: Any) -> int | None:
 
 def make_window(key: str, label: str, pct: Any, reset: Any = None, minutes: Any = None,
                 kind: str = "other", *, pool: dict[str, str] | None = None) -> dict[str, Any]:
-    return window_record(key, label, pct,
+    percent = number(pct)
+    return window_record(key, label, percent if percent is not None and percent >= 0 else None,
                          timestamp(reset), quota_minutes(minutes), kind, pool=pool)
 
 
@@ -194,7 +221,7 @@ def estimate_expired_windows(record: dict[str, Any], now: datetime | None = None
             continue
         item = dict(window)
         reset = timestamp(item.get("resets_at"))
-        if reset:
+        if reset and number(item.get("used_percent")) is not None:
             parsed = datetime.fromisoformat(reset)
             if parsed < now:
                 item["used_percent"] = 0.0

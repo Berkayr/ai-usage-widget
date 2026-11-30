@@ -1345,7 +1345,8 @@ async function loadSession() {
   rootDraft = structuredClone(draft);
   saved = structuredClone(rootDraft);
   if (paletteLoadError) error(paletteLoadError);
-  let queueAvailable = false;
+  // Sample previews have no native side; they follow the platform query parameter.
+  let queueAvailable = sample && (new URLSearchParams(location.search).get('platform') ?? 'linux') === 'linux';
   if (!sample) {
     snapshotProviders =
         (await settingsInvoke('get_snapshot')).snapshot?.providers ?? [];

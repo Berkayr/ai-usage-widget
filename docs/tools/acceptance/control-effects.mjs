@@ -842,13 +842,14 @@ try {
       results.testedCount += 4;
     }
 
-    // 10. General / About
-    await navCategory('about');
+    // 10. General
+    await navCategory('general');
     const extraWinCheck = $s('input#show-extra-windows');
     if (extraWinCheck) {
       extraWinCheck.click();
       await settle();
-      expect(bus.previews.at(-1)?.showExtraWindows===extraWinCheck.checked,'show-extra-windows','Additional quota windows toggled');
+      expect(bus.previews.at(-1)?.showExtraWindows===extraWinCheck.checked,'show-extra-windows','All limits toggled');
+      expect(Boolean($w('.all-limits-trigger')) === extraWinCheck.checked, 'widget-all-limits', 'Widget disclosure follows the preview');
       results.testedCount++;
     }
 

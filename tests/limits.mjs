@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limitKey, applyLimits, normalizeLimitVisibility } from '../app/src/limits.js';
+import { limitKey, applyLimits, normalizeLimitVisibility, visibleLimitMeters } from '../app/src/limits.js';
 import { orderedProviders, featuredProvider } from '../app/src/provider-layout.js';
 import { widgetProviders } from '../app/src/sizing.js';
 import { providerIndex } from '../app/src/themes/shared/identity.js';
@@ -236,4 +236,56 @@ test('normalizeLimitVisibility ignores non-booleans and ring/round renderers lis
   renderRound(circleRoot, { providers: fiveWindows }, { shape: 'circle', theme: 'circular-rings', featuredProvider: 'gemini', colorMode: 'calm' });
   assert.equal((circleRoot.innerHTML.match(/class="dial-track"/g) || []).length, 4);
   assert.match(circleRoot.innerHTML, /class="dial-weekly">Weekly 20%</);
+});
+
+test('disabled all limits renders identical bytes with legacy or projected snapshots', () => {
+  globalThis.document ??= {documentElement: {dataset: {dotCount: '20'}}, querySelector: () => ({clientWidth: 340})};
+  globalThis.getComputedStyle ??= () => ({fontSize: '16px'});
+  const providers = makeSnapshot();
+  const projected = providers.map(provider => ({
+    ...provider,
+    limit_meters: [{id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits', remaining: 0, primary: false}],
+  }));
+  for (const shape of ['portrait', 'landscape', 'square', 'strip', 'circle', 'pill']) {
+    document.documentElement.dataset.shape = shape;
+    const markup = (records, settings) => {
+      const root = {innerHTML: ''};
+      const snapshot = {providers: applyLimits(records, settings)};
+      if (shape === 'circle' || shape === 'pill') renderRound(root, snapshot, {shape, theme: 'system'});
+      else createRenderer('system')(root, snapshot, settings);
+      return Buffer.from(root.innerHTML);
+    };
+    assert.deepEqual(markup(projected, {showExtraWindows: false}), markup(providers, {}), shape);
+  }
+});
+
+test('all limits reads projected extras once, honors Hide and Show, and falls back to v1 arrays', () => {
+  const [claude, gemini] = makeSnapshot();
+  const credits = {id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits', remaining: 0, primary: false};
+  const projected = [{...claude, limit_meters: [credits]}, {...gemini, limit_meters: [null]}];
+  const labels = (providers, settings) => visibleLimitMeters(providers, settings)
+    .flatMap(g => g.pools.flatMap(p => p.meters.map(m => m.label)));
+  assert.deepEqual(labels(projected, {showExtraWindows: true, limitVisibility: {'claude/main': false}}),
+    ['Gemini Models · 5h', 'Gemini Models · weekly', 'Claude and GPT models · 5h', 'Claude and GPT models · weekly']);
+  assert.deepEqual(labels(projected, {showExtraWindows: false, limitVisibility: {'claude/main': true},
+    shape: 'circle', widgetProviders: ['claude']}), ['Reset credits']);
+  const settings = {shape: 'pill', showExtraWindows: true, separatePools: true, widgetProviders: ['claude~fable']};
+  assert.deepEqual(labels([claude], settings), ['Fable · weekly']);
+  assert.deepEqual(labels([claude], {...settings, hiddenProviders: ['claude~fable']}), []);
+  assert.equal(visibleLimitMeters(projected, {showExtraWindows: true})[0].pools[0].meters[0].remaining, 0);
+});
+
+test('portrait all limits follows the main cards after switching from circle', () => {
+  const [claude] = makeSnapshot();
+  const providers = [claude, {id: 'codex', state: 'OK', windows: [
+    {id: 'primary', label: '5 hour', kind: 'session', used_percent: 20},
+  ]}];
+  const circle = {shape: 'circle', widgetProviders: ['claude'], showExtraWindows: true};
+  const panelIds = settings => visibleLimitMeters(providers, settings).map(group => group.provider.id);
+  assert.deepEqual(panelIds(circle), ['claude']);
+
+  const portrait = {...circle, shape: 'portrait'};
+  const cards = orderedProviders(applyLimits(providers, {...portrait, showExtraWindows: false}), portrait);
+  assert.deepEqual(cards.map(provider => provider.id), ['claude', 'codex']);
+  assert.deepEqual(panelIds(portrait), cards.map(provider => provider.id));
 });

@@ -477,7 +477,7 @@ class ProviderFailures(unittest.TestCase):
             ("credentials", malformed, None, None, observation, cache, "OK", "statusline", 42),
             ("HTTP", auth, malformed, None, observation, cache, "OK", "statusline", 42),
             ("observation override", "{}", None, malformed, observation, cache, "OK", "statusline", 42),
-            ("default observation", "{}", None, None, malformed, cache, "OK", "cache", 31),
+            ("default observation", "{}", None, None, malformed, cache, "AUTH_REQUIRED", "cache", 31),
             ("cache", "{}", None, None, None, malformed, "AUTH_REQUIRED", None, 20),
         )
         for name, credentials, live, override, local, cached, state, source, percent in cases:
@@ -496,7 +496,7 @@ class ProviderFailures(unittest.TestCase):
                 record = self.check_collection("claude", state)
                 self.assertEqual(record.get("source"), source)
                 self.assertEqual(record["windows"][0]["used_percent"], percent)
-                self.assertEqual(record["stale"], source is None)
+                self.assertEqual(record["stale"], source in (None, "cache"))
                 if response is not None:
                     self.http.assert_called_once()
                     self.assertTrue(response.closed)
@@ -524,8 +524,6 @@ class ProviderFailures(unittest.TestCase):
                     else:
                         self.http.side_effect = None
                         self.http.return_value = io.BytesIO(b"" if case == "empty" else b"{")
-                        if provider == "claude":
-                            state = "SOURCE_UNAVAILABLE"
                     self.check_collection(provider, state)
                     self.http.assert_called_once()
                     if isinstance(case, int):
@@ -559,11 +557,13 @@ class ProviderFailures(unittest.TestCase):
                 self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
 
     def test_copilot_cli_has_no_usable_login(self):
-        for outcome in (subprocess.CompletedProcess([], 1, stdout=""), subprocess.CompletedProcess([], 0, stdout=""),
-                        subprocess.TimeoutExpired("fixture", 10)):
+        for outcome in (subprocess.CompletedProcess([], 1, stdout=""), subprocess.CompletedProcess([], 0, stdout="")):
             with self.subTest(outcome=outcome):
                 self.run_cli.side_effect = [outcome]
                 self.check_collection("copilot", "AUTH_REQUIRED", "login")
+        # A command that never answers is a source failure, not a missing login.
+        self.run_cli.side_effect = [subprocess.TimeoutExpired("fixture", 10)]
+        self.check_collection("copilot", "SOURCE_UNAVAILABLE")
         self.http.assert_not_called()
 
     def test_missing_cli_leaves_other_providers_available(self):
@@ -580,19 +580,19 @@ class ProviderFailures(unittest.TestCase):
                 self.check_collection("codex", state)
 
     def test_codex_app_server_unusable_rate_limit_replies(self):
-        replies = [b"", b"{", b'{"id":2,"result":null}']
-        for code in (401, 429, 500):
-            replies.append(json.dumps({"id": 2, "error": {"code": code}}).encode())
-        for reply in replies:
+        replies = [(b"", "SOURCE_UNAVAILABLE"), (b"{", "SCHEMA_CHANGED"), (b'{"id":2,"result":null}', "SCHEMA_CHANGED")]
+        for code, state in ((401, "AUTH_REQUIRED"), (429, "RATE_LIMITED"), (500, "SOURCE_UNAVAILABLE")):
+            replies.append((json.dumps({"id": 2, "error": {"code": code}}).encode(), state))
+        for reply, state in replies:
             child = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(reply))
             with self.subTest(reply=reply), patch.object(subprocess, "Popen", return_value=child):
-                self.check_collection("codex", "SOURCE_UNAVAILABLE")
+                self.check_collection("codex", state)
                 child.wait.assert_called_once()
 
     def test_gemini_local_snapshot(self):
         self.cache.unlink()
-        for contents, state in ((None, "SOURCE_UNAVAILABLE"), ("", "SOURCE_UNAVAILABLE"),
-                                ("{", "SOURCE_UNAVAILABLE"),
+        for contents, state in ((None, "SOURCE_UNAVAILABLE"), ("", "SCHEMA_CHANGED"),
+                                ("{", "SCHEMA_CHANGED"),
                                 ('{"windows":[{"used_percent":20}],"checked_at":"2000-01-01T00:00:00Z"}',
                                  "SOURCE_UNAVAILABLE"), ('{"windows":[{"used_percent":20}]}', "OK")):
             with self.subTest(contents=contents):
@@ -605,9 +605,9 @@ class ProviderFailures(unittest.TestCase):
         previous = gemini.read_snapshot()
         with patch.object(gemini, "json", wraps=json) as decoder:
             decoder.load.side_effect = RecursionError("JSON nesting limit")
-            self.check_collection("gemini", "SOURCE_UNAVAILABLE")
+            self.check_collection("gemini", "SCHEMA_CHANGED")
             stale = gemini.read(previous)
-        self.assertEqual(stale["state"], "STALE")
+        self.assertEqual(stale["state"], "SCHEMA_CHANGED")
         self.assertTrue(stale["stale"])
         self.assertEqual(stale["last_success_at"], previous["last_success_at"])
         self.assertEqual(stale["windows"], previous["windows"])
@@ -619,7 +619,7 @@ class ProviderFailures(unittest.TestCase):
         for windows in ([{}], [{"used_percent": "unknown", "resets_at": "invalid"}]):
             with self.subTest(windows=windows):
                 self.cache.write_text(json.dumps({"checked_at": iso_now(), "windows": windows}))
-                stale = self.check_collection("gemini", "STALE")
+                stale = self.check_collection("gemini", "SCHEMA_CHANGED")
                 self.assertTrue(stale["stale"])
                 self.assertEqual(stale["last_success_at"], previous["last_success_at"])
                 self.assertEqual(stale["windows"], previous["windows"])
@@ -718,7 +718,7 @@ class ProviderFailures(unittest.TestCase):
                     self.cache.write_text(json.dumps({**payload, field: invalid}), encoding="utf-8")
                     self.assertIsNone(gemini.read_snapshot())
                     stale = gemini.read(previous)
-                    self.assertEqual(stale["state"], "STALE")
+                    self.assertEqual(stale["state"], "SCHEMA_CHANGED")
                     self.assertEqual(stale["captured_at"], captured)
                     self.assertEqual(stale["windows"], previous["windows"])
             self.cache.write_text(json.dumps(payload), encoding="utf-8")

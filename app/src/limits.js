@@ -146,3 +146,70 @@ export function applyLimits(providers, settings = {}) {
 
   return out;
 }
+
+function validMeter(row) {
+  return row && ['id', 'label', 'unit'].every(key => typeof row[key] === 'string' && row[key].trim()) &&
+    typeof row.primary === 'boolean' &&
+    (row.pool == null || ['id', 'label'].every(key => typeof row.pool[key] === 'string' && row.pool[key].trim())) &&
+    ['used', 'limit', 'remaining'].every(key => row[key] == null || Number.isFinite(row[key])) &&
+    (['used', 'limit', 'remaining'].some(key => Number.isFinite(row[key])) || Number.isFinite(Date.parse(row.resets_at)));
+}
+
+function legacyMeters(provider) {
+  const rows = new Map();
+  const copilot = provider.id === 'copilot';
+  const legacy = Array.isArray(provider.meters) ? provider.meters.filter(Boolean) : [];
+  const matched = new Set();
+  for (const w of (Array.isArray(provider.windows) ? provider.windows : [])) {
+    if (!w || (!Number.isFinite(w.used_percent) && !Number.isFinite(Date.parse(w.resets_at)))) continue;
+    const pool = poolOf(w, provider), source = w.id || w.label || 'quota';
+    if (provider.id === 'codex' && source === 'credits') continue;
+    const identity = w.limit_identity || (provider.id === 'claude' && pool.id === 'main'
+      ? (source === 'fiveHour' ? 'five_hour' : source === 'sevenDay' ? 'seven_day' : source) : source);
+    const id = JSON.stringify(['window', pool.id, identity]);
+    const used = Number.isFinite(w.used_percent) ? w.used_percent : null;
+    const row = {id, pool, unit: '%', label: w.limit_label || w.raw_label || w.label || source,
+      used, limit: 100, remaining: used === null ? null : 100 - used,
+      primary: !w.hidden_by_default && !w.limit_extra && pool.id === 'main',
+      source_window_id: source, resets_at: w.resets_at, estimated: w.estimated, stale: w.stale, captured_at: w.captured_at};
+    const credits = copilot && pool.id === 'main' && legacy.find(m => m.id === source + '-credits');
+    if (credits) {
+      row.credits = credits;
+      row.resets_at ||= credits.resets_at;
+      matched.add(credits);
+    }
+    if (!rows.has(id) || rows.get(id).used === null || (source === identity && used !== null)) rows.set(id, row);
+  }
+  for (const m of legacy) {
+    if (matched.has(m) || !['used', 'limit', 'remaining'].some(key => Number.isFinite(m[key]))) continue;
+    const pool = poolOf(m, provider);
+    const id = JSON.stringify(['meter', pool.id, m.id || m.label || 'balance']);
+    rows.set(id, {...m, id, pool, label: m.label || m.id || 'Balance', primary: pool.id === 'main' && !m.hidden_by_default});
+  }
+  return [...rows.values()];
+}
+
+export function visibleLimitMeters(providers, settings) {
+  const visibility = normalizeLimitVisibility(settings.limitVisibility);
+  const hidden = settings.hiddenProviders || [];
+  const selection = ['circle', 'pill'].includes(settings.shape) ? settings.widgetProviders : undefined;
+  return providers.flatMap(provider => {
+    const projected = provider.limit_meters;
+    const usable = Array.isArray(projected) && projected.length && projected.every(validMeter) &&
+      new Set(projected.map(row => row.id)).size === projected.length;
+    const rows = usable ? projected : legacyMeters(provider);
+    const pools = new Map();
+    for (const row of rows) {
+      const pool = poolOf(row, provider);
+      const derivedId = `${provider.id}~${pool.id}`;
+      if (hidden.includes(provider.id) || hidden.includes(derivedId)) continue;
+      if (Array.isArray(selection) && !selection.includes(provider.id) && !selection.includes(derivedId)) continue;
+      const flag = visibility[limitKey(provider.id, row)];
+      if (flag === false || (flag !== true && !row.primary && settings.showExtraWindows !== true)) continue;
+      if (!pools.has(pool.id)) pools.set(pool.id, {...pool, meters: []});
+      pools.get(pool.id).meters.push({...row, stale: row.stale ?? provider.stale,
+        captured_at: row.captured_at ?? provider.captured_at});
+    }
+    return pools.size ? [{provider, pools: [...pools.values()]}] : [];
+  });
+}

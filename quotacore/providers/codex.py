@@ -17,12 +17,19 @@ from typing import Any
 from ..local_history import HISTORY_DAYS
 from ..numbers import is_uint64
 from ..paths import load_config
-from ..schema import iso_now, provider_record
-from .common import can_write_snapshot_value, kind_for, make_window, number, quota_minutes, safe_error, slugify
+from ..schema import iso_now, meter_record, provider_record
+from .common import (can_write_snapshot_value, failed_record, http_error_state, kind_for, make_window, number,
+                     quota_minutes, safe_error, slugify, timestamp)
 
 MAIN_POOL = {"id": "main", "label": "Codex"}
 META = {"id": "codex", "label": "OpenAI Codex", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://developers.openai.com/codex/"}
 _MAX_EXCHANGE_BYTES = 8 * 1024 * 1024
+
+
+class RateLimitsError(RuntimeError):
+    def __init__(self, error):
+        super().__init__("Codex rate limits unavailable")
+        self.state = http_error_state(error.get("code"))
 
 
 def _executable() -> str | None:
@@ -56,6 +63,11 @@ def _command(exe: str) -> list[str] | str:
 
 
 def _exchange_output(pipe, stopped):
+    try:
+        pipe.fileno()
+    except (OSError, ValueError, AttributeError):
+        # An in-memory stream has no descriptor to poll and cannot block.
+        return pipe
     windows = os.name == "nt"
     if windows:
         from _winapi import PeekNamedPipe
@@ -95,8 +107,10 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
     # At most one message for each expected ID, plus the end-of-stream marker.
     responses: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=3)
     stopped = threading.Event()  # Descendants can keep the stdout pipe open.
+    malformed_output = False
 
     def reader() -> None:
+        nonlocal malformed_output
         pending = {2, 3}
         remaining = _MAX_EXCHANGE_BYTES
         try:
@@ -109,6 +123,7 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                     try:
                         message = json.loads(line.decode("utf-8"))
                     except (ValueError, RecursionError):
+                        malformed_output = True
                         continue
                     if not isinstance(message, dict) or "method" in message:
                         continue
@@ -116,6 +131,7 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
                     if type(response_id) is int and response_id in pending:
                         body = message.get("error") if "error" in message else message.get("result")
                         if not isinstance(body, dict):
+                            malformed_output = True
                             continue
                         if b"\\u" in line:
                             # JSON escapes can decode into unpaired surrogates.
@@ -152,12 +168,19 @@ def _exchange(timeout: float = 20.0) -> tuple[dict[str, Any], Any | None]:
         while 2 not in received:
             message = receive(deadline)
             if message is None:
+                if malformed_output:
+                    raise ValueError("Invalid Codex response")
                 raise RuntimeError("Codex rate limits unavailable")
             received[message["id"]] = message
         response = received[2]
         if "error" in response:
-            raise RuntimeError("Codex rate limits unavailable")
-        result = response["result"]
+            error = response["error"]
+            if not isinstance(error, dict):
+                raise ValueError("Invalid Codex error response")
+            raise RateLimitsError(error)
+        result = response.get("result")
+        if not isinstance(result, dict):
+            raise ValueError("Invalid Codex response")
         usage_deadline = min(deadline, monotonic() + 5)
         try:
             if 3 not in received:
@@ -321,7 +344,9 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                              entry.get("resetsAt", entry.get("resets_at")), duration,
                              kind_for(label, duration), pool=MAIN_POOL)
         if key not in ("primary", "secondary", "credits"):
-            window.update(hidden_by_default=True, label="Extra window", raw_label=label)
+            name = entry.get("name")
+            window.update(hidden_by_default=True, label="Extra window", raw_label=label,
+                          limit_label=name if isinstance(name, str) and name.strip() else key)
         windows.append(window)
 
     raw_main_id = limits.get("limitId") or limits.get("limit_id")
@@ -329,6 +354,7 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     by_id = payload.get("rateLimitsByLimitId")
     if by_id is None:
         by_id = payload.get("rate_limits_by_limit_id")
+    pool_sources = {}
     if isinstance(by_id, dict):
         for limit_key, group in by_id.items():
             if not isinstance(group, dict):
@@ -349,7 +375,9 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                 if key == "credits" or not isinstance(entry, dict):
                     continue
                 used_pct = entry.get("usedPercent", entry.get("used_percent"))
-                if number(used_pct) is None:
+                if number(used_pct) is None and not (
+                    key in ("primary", "secondary") and timestamp(entry.get("resetsAt", entry.get("resets_at")))
+                ):
                     continue
                 duration = _parse_duration(entry)
                 suffix = _window_label(str(key), entry, duration)
@@ -357,40 +385,86 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
                                      entry.get("resetsAt", entry.get("resets_at")), duration,
                                      kind_for(suffix, duration), pool=pool)
                 window["hidden_by_default"] = True
+                if key not in ("primary", "secondary"):
+                    name = entry.get("name")
+                    window["limit_label"] = name if isinstance(name, str) and name.strip() else key
+                if effective_id != str(limit_key):
+                    window["limit_source"] = str(limit_key)
+                pool_sources.setdefault((pool_id, window["id"]), []).append(window)
                 windows.append(window)
 
+    for duplicates in pool_sources.values():
+        for window in duplicates:
+            source = window.pop("limit_source", None)
+            if source is not None and len(duplicates) > 1:
+                window["limit_identity"] = json.dumps([window["id"], source], ensure_ascii=False)
     plan = limits.get("planType", limits.get("plan_type"))
     return windows, plan if isinstance(plan, str) and can_write_snapshot_value(plan) else None
+
+
+def reset_credit_meter(payload, captured_at):
+    summary = payload.get("rateLimitResetCredits")
+    if not isinstance(summary, dict):
+        return None
+    count = summary.get("availableCount")
+    if type(count) is not int or count < 0:
+        return None
+    row = meter_record("meter/main/reset-credits", "Reset credits", "credits", remaining=count)
+    row.update(primary=False, pool=MAIN_POOL, captured_at=captured_at, stale=False)
+    details = summary.get("credits")
+    if count and isinstance(details, list):
+        expiries = (timestamp(detail.get("expiresAt")) for detail in details
+                    if isinstance(detail, dict) and detail.get("status") == "available"
+                    and type(detail.get("expiresAt")) is int)
+        next_expiry = min((expiry for expiry in expiries if expiry and expiry > captured_at), default=None)
+        if next_expiry:
+            row["expires_at"] = next_expiry
+    return row
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     if not detect():
         return provider_record("codex", "OpenAI Codex", state="NOT_INSTALLED", error="Codex CLI not detected")
-    account = None
     previous_history = (prev or {}).get("history")
     if not isinstance(previous_history, dict):
         previous_history = {}
     try:
         payload, usage = _exchange()
         windows, plan = windows_from_response(payload)
-        if windows:
-            record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
-                                     captured_at=iso_now(), last_success_at=iso_now(), windows=windows)
-        else:
-            record = provider_record("codex", "OpenAI Codex", plan=plan, state="SCHEMA_CHANGED",
-                                     source="app-server", error="No quota windows in app-server response")
         if usage is None and previous_history.get("scope") == "account":
             account = previous_history
         else:
             account = history_from_usage(usage)
-    except Exception as exc:
-        error = "Codex app-server unavailable" if isinstance(exc, (OSError, subprocess.SubprocessError, queue.Empty)) else "Codex app-server returned invalid data"
-        if prev and prev.get("windows"):
-            record = dict(prev)
-            record.update(state="STALE", stale=True, error=error)
-            if previous_history.get("scope") == "account":
-                account = previous_history
+    except Exception as exc:  # noqa: BLE001
+        state = exc.state if isinstance(exc, RateLimitsError) else "SOURCE_UNAVAILABLE"
+        error = "Codex app-server unavailable"
+        if state == "AUTH_REQUIRED":
+            error = "Codex app-server rejected credentials"
+        elif state == "RATE_LIMITED":
+            error = "Codex app-server rate limited the request"
+        elif not isinstance(exc, (RuntimeError, OSError, subprocess.SubprocessError, queue.Empty)):
+            state, error = "SCHEMA_CHANGED", "Codex app-server returned invalid data"
+        elif prev and prev.get("windows"):
+            state = "STALE"
+        record = failed_record(META, prev, state, error, source="app-server")
+        previous_meters = (prev or {}).get("limit_meters")
+        if isinstance(previous_meters, list):
+            credit = next((row for row in previous_meters if isinstance(row, dict)
+                           and row.get("id") == "meter/main/reset-credits"), None)
+            if credit is not None:
+                record["limit_meters"] = [dict(credit, stale=True)]
+        account = previous_history if previous_history.get("scope") == "account" else None
+    else:
+        captured_at = iso_now()
+        if any(
+            window["used_percent"] is not None or (window["id"] != "credits" and window["resets_at"] is not None)
+            for window in windows
+        ):
+            record = provider_record("codex", "OpenAI Codex", plan=plan, state="OK", source="app-server",
+                                     captured_at=captured_at, last_success_at=captured_at, windows=windows)
         else:
-            record = provider_record("codex", "OpenAI Codex", state="SOURCE_UNAVAILABLE",
-                                     source="app-server", error=safe_error(error))
+            record = failed_record(META, prev, "SCHEMA_CHANGED", "No quota measurements in app-server response",
+                                   source="app-server")
+        credit = reset_credit_meter(payload, captured_at)
+        record["limit_meters"] = [credit] if credit is not None else []
     return _with_history(record, account, previous_history)

@@ -1,0 +1,63 @@
+import { escapeHtml as esc, safeState } from './safety.js';
+import { countdown, pctOf, severity } from '../dot-matrix/render.js';
+
+const line = value => String(value ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
+const amount = (value, unit) => `${new Intl.NumberFormat(undefined, {maximumFractionDigits: 2}).format(value)} ${unit}`;
+
+function measurement(row, unit) {
+  if (Number.isFinite(row.used) && Number.isFinite(row.limit)) {
+    return `${amount(row.used, unit)} of ${amount(row.limit, unit)} used`;
+  }
+  if (Number.isFinite(row.remaining)) return `${amount(row.remaining, unit)} remaining`;
+  if (Number.isFinite(row.used)) return `${amount(row.used, unit)} used`;
+  if (Number.isFinite(row.limit)) return `${amount(row.limit, unit)} limit`;
+  return 'Usage unavailable';
+}
+
+function limitLabel(row) {
+  const label = line(row.label);
+  if (row.unit !== '%') return label;
+  return label.replace(/(^| · )(5 hours?|5h|session|7 days?|week(?:ly)?)$/i, (_, scope, name) =>
+    /^(7|week)/i.test(name) ? scope + (scope ? 'weekly' : 'Weekly') : scope + '5-hour');
+}
+
+function rowMarkup(row, label, now) {
+  const unit = line(row.unit);
+  const hasAmounts = Number.isFinite(row.used) && Number.isFinite(row.limit) && row.limit > 0;
+  const share = unit === '%' ? row.used : hasAmounts ? row.used / row.limit * 100 : null;
+  const pct = pctOf({used_percent: share});
+  const level = pct === null ? 'unknown' : severity(pct);
+  const percent = pct === null ? '' : `<b data-severity="${level}">${row.estimated ? '~' : ''}${Math.round(pct)}%</b>`;
+  const bar = unit === '%' || pct !== null
+    ? `<span class="all-limits-bar" data-severity="${level}" aria-hidden="true" style="--used:${pct ?? 0}%"></span>` : '';
+  const details = unit !== '%' ? [measurement(row, unit)] : pct === null ? ['Usage unavailable'] : [];
+  if (row.credits && Object.values(row.credits).some(Number.isFinite)) details.push(measurement(row.credits, 'credits'));
+  const reset = Date.parse(row.resets_at);
+  const resetDate = new Date(reset);
+  const resetMarkup = Number.isFinite(reset)
+    ? `<time datetime="${resetDate.toISOString()}" title="Resets ${esc(resetDate.toLocaleString())}">${esc(countdown(resetDate, now))}</time>`
+    : unit === '%' ? '<span>Reset time unavailable</span>' : '';
+  const expiry = Date.parse(row.expires_at);
+  if (expiry > now) details.push(`Next reported expiry ${new Date(expiry).toLocaleString()}`);
+  if (row.stale) {
+    const captured = Date.parse(row.captured_at);
+    details.push(Number.isFinite(captured) ? `Stale · captured ${new Date(captured).toLocaleString()}` : 'Stale');
+  }
+  return `<li><div class="all-limits-row-top"><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
+}
+
+export function limitsMarkup(groups, now = Date.now()) {
+  if (!groups.length) return '<p>No limits reported</p>';
+  return groups.map(({provider, pools}) => {
+    const state = safeState(provider.state);
+    const label = line(provider.label || provider.id);
+    return `<section><h3>${esc(label)}${state === 'OK' ? '' : ` · ${esc(state.replaceAll('_', ' '))}`}</h3>${pools.map(pool => {
+      const name = line(pool.label);
+      const labels = pool.meters.map(limitLabel);
+      const scope = name.toLowerCase();
+      const showHeading = pool.id !== 'main' && scope !== label.toLowerCase() &&
+        labels.some(text => text.toLowerCase() !== scope && !text.toLowerCase().startsWith(scope + ' · '));
+      return `${showHeading ? `<h4>${esc(name)}</h4>` : ''}<ul>${pool.meters.map((row, index) => rowMarkup(row, labels[index], now)).join('')}</ul>`;
+    }).join('')}</section>`;
+  }).join('');
+}

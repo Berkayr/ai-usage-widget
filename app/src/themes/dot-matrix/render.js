@@ -7,9 +7,9 @@ export const dotCount = () => {
   if (document.querySelector('#app').clientWidth < 220 * parseFloat(getComputedStyle(document.documentElement).fontSize) / 16) return 10;
   return [10,20,30].includes(Number(document.documentElement.dataset.dotCount)) ? Number(document.documentElement.dataset.dotCount) : 20;
 };
-function countdown(value) {
+function countdown(value, now = Date.now()) {
   if (!value) return 'RESET UNKNOWN';
-  const delta = new Date(value).getTime() - Date.now();
+  const delta = new Date(value).getTime() - now;
   if (!Number.isFinite(delta)) return 'RESET UNKNOWN';
   if (delta <= 0) return 'Awaiting refresh';
   const minutes = Math.floor(delta / 60000);

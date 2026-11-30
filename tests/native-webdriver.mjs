@@ -2,18 +2,19 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
+import {mkdtemp, mkdir, copyFile, writeFile, readFile, stat, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join, resolve, delimiter} from 'node:path';
+import {join, resolve, dirname, delimiter} from 'node:path';
 
 const run = promisify(execFile);
 const runner = resolve('docs/tools/acceptance/native-webdriver.mjs');
+const snapshotFixture = new URL('../app/src/sample-snapshot.json', import.meta.url);
 
 for (const stage of ['session', 'command']) test(`native ${stage} failures print bounded diagnostics and clean up isolated state`, {skip:process.platform==='win32'}, async () => {
   const root = await mkdtemp(join(tmpdir(), 'ai-usage-driver-test-'));
   try {
     await mkdir(join(root, 'app/src'), {recursive:true});
-    await writeFile(join(root, 'app/src/sample-snapshot.json'), '{}');
+    await copyFile(snapshotFixture, join(root, 'app/src/sample-snapshot.json'));
     // This fake server never starts a browser or the native application.
     await writeFile(join(root, 'tauri-driver'), `#!/usr/bin/env node
 const http = require('node:http');
@@ -53,7 +54,7 @@ server.listen(4444, '127.0.0.1');
     const observed = JSON.parse(await readFile(join(root, 'observed.json'), 'utf8'));
     assert.match(observed.wrapper, /export WEBKIT_DEBUG=Automation G_MESSAGES_DEBUG=all/);
     assert.equal(observed.driverDebug, null);
-    await assert.rejects(readFile(observed.application), {code:'ENOENT'});
+    await assert.rejects(stat(dirname(observed.application)), {code:'ENOENT'});
   } finally {
     await rm(root, {recursive:true, force:true});
   }

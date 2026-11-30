@@ -87,7 +87,7 @@ Older application versions discard `widgets` when saving the settings file.
 | `reservedTop`, `reservedBottom` | `null` | Auto detected insets; explicit logical pixel overrides under Settings → Display → Advanced. |
 | `fitHeight` | `true` | Resize to content height. Width still controls the responsive layout. |
 | `position` | `Top right` | Top/Bottom + left/right corners, or `Free` where supported. |
-| `showExtraWindows` | `false` | Reveal secondary/model windows and pools that the source marks hidden; new limits appear automatically when on. |
+| `showExtraWindows` | `false` | Enable the widget details view and include eligible extra provider quotas and credits in panel tooltips. |
 | `limitVisibility` | `{}` | Per-pool overrides keyed as `<provider>/<pool>` (`true` to show, `false` to hide, absent for automatic); non-boolean values are ignored. |
 | `separatePools` | `false` | Show each visible non-main pool as its own card next to its base provider. |
 | `linux` | See below | Linux layer-shell controls; hidden when unsupported. |
@@ -173,20 +173,21 @@ legacy behavior (last Portrait cell, highest-usage Circle center).
 Under Providers → Limits and pools, every enabled provider in the current snapshot
 lists its quota pools with a three-state choice (Automatic, Show, Hide) and current
 usage percentage. Automatic shows the `main` pool and any non-main pool that is not
-hidden by default, or all pools when **Show extra windows** is on (so newly added
+hidden by default, or all pools when **Show all limits** is on (so newly added
 limits appear automatically). Explicit Show or Hide always wins, including hiding
 `main`; pools in `limitVisibility` that are absent from the current snapshot are
-preserved without cluttering the list. **Show everything** turns on Show extra
-windows and clears explicit Hide overrides; **Reset to automatic** clears all pool
-overrides and turns Show extra windows off. **Separate box for each pool** (`separatePools`) places each visible
+preserved without cluttering the list. **Show everything** turns on **Show all limits** and clears explicit Hide overrides; **Reset to automatic** clears all pool
+overrides and turns Show all limits off. **Separate box for each pool** (`separatePools`) places each visible
 non-main pool in its own card (`<provider>~<pool>`) right after its base provider,
 sharing its logo and identity color while keeping token history on the base provider.
-Pill cards show the first two rows and the circle center one secondary limit; turn on
-separate boxes to see every pool in those shapes.
+Pill cards show the first two summary rows and the circle center shows one secondary limit.
+**All limits** opens the full list of visible measurements in those shapes.
 
 The Windows taskbar strip and the Linux panels (KDE, GNOME, Waybar, Polybar, i3blocks)
 leave out pools the main widget hides, and a provider whose pools are all hidden.
-They do not add pools set to Show.
+With **Show all limits** enabled on the main widget, tooltips include additional
+visible measurements while the compact summary and alert percentage use the same rows.
+The Windows strip menu opens **All limits** in the main widget.
 
 Portrait features one card only with an odd visible count, whether quotes are on
 or off; `featuredPosition: "top" | "bottom"` places that card. Even counts use
@@ -199,7 +200,7 @@ and featured selection.
 Theme selects a design. Colors contains palettes, mode, colors and provider colors.
 Shape & Size contains shape and size controls; Display contains position and Linux
 desktop layer controls. Theme-specific details appear only when applicable. General
-contains Start at login and Show extra windows. Quote contains daily quote controls,
+contains Start at login and Show all limits. Quote contains daily quote controls,
 including the existing privacy disclosure. About contains the
 app version, runtime diagnostics and the platform data folder convention
 (including the `QUOTACORE_HOME` override). No new refresh or notification setting

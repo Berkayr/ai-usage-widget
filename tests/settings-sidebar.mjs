@@ -82,6 +82,20 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     check(kids('#category-shape-size')[2].id === 'widget-provider-choices', 'Circle/pill provider choices follow Shape');
     check(kids('#category-display')[0].tagName === 'H1' && kids('#category-display')[1].id === 'monitor-map', 'Monitor map is the first Display control');
     check(!$('#category-general').hidden, 'Default category');
+    const allLimits = $('#show-extra-windows');
+    check(!allLimits.checked && allLimits.closest('label').textContent.includes('Show all limits'), 'All limits defaults off');
+    allLimits.click(); await wait();
+    check(native.previews.at(-1).showExtraWindows === true && !native.saves.length, 'All limits previews before Save');
+    $('#save').click(); await wait();
+    check(native.saves.at(-1).showExtraWindows === true, 'All limits retains the legacy setting key');
+    await native.emit('settings-reopened');
+    check(allLimits.checked, 'Previously saved true reopens enabled');
+    allLimits.click(); $('#revert').click(); await wait();
+    check(allLimits.checked && native.previews.at(-1).showExtraWindows === true, 'Discard restores saved All limits');
+    allLimits.click(); $('#save').click(); await wait();
+    check(native.saves.at(-1).showExtraWindows === false && $('#status').dataset.state === 'success', 'Save turns All limits off');
+    await native.emit('settings-reopened');
+    check(!allLimits.checked && $('#status').dataset.state === 'clean', 'Reopen starts clean with All limits off');
     check($('#category-quote label input')?.id === 'quote-enabled', 'Quote tab starts with the enable switch');
     check($('#history-explanation').textContent.includes('History data stays on this computer'), 'History privacy explanation');
     $('[data-category=general]').focus();
@@ -249,7 +263,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     for (const platform of ['linux','windows']) {
       await b.navigate('/?settings&sample&platform=' + platform, 'window.__SETTINGS_READY__');
       assert.equal(await b.evaluate(`document.querySelector('[data-category=taskbar]').hidden`), platform !== 'windows');
-      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), true, 'Queue hidden in sample');
+      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), platform !== 'linux', 'Queue only in Linux sample');
       for (const width of [900,559,400]) {
         await b.cdp('Emulation.setDeviceMetricsOverride',{width,height:width === 900 ? 680 : 480,deviceScaleFactor:1,mobile:false});
         await b.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);

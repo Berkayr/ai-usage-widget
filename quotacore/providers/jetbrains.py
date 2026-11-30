@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from stat import S_ISREG
 from ..schema import meter_record, provider_record
-from .common import number, timestamp
+from .common import failed_record, number, timestamp
 
 META = {"id": "jetbrains", "label": "JetBrains AI", "category": "credits", "auth": "local-file", "experimental": False, "docs_url": "https://www.jetbrains.com/help/ai-assistant/licensing-and-subscriptions.html"}
 
@@ -71,10 +71,13 @@ def read(prev=None):
         except FileNotFoundError:
             continue
         except OSError:
-            meters = None
+            return failed_record(META, prev, "SOURCE_UNAVAILABLE", "JetBrains quota file unavailable")
         break
     else:
+        if prev and prev.get("meters"):
+            return failed_record(META, prev, "SOURCE_UNAVAILABLE", "JetBrains quota file not found")
         return provider_record("jetbrains", META["label"], state="NOT_INSTALLED", error="JetBrains quota file not found", category=META["category"], auth=META["auth"])
-    if not meters: return provider_record("jetbrains", META["label"], state="SCHEMA_CHANGED", error="JetBrains quota file has an unsupported format", category=META["category"], auth=META["auth"])
+    if not meters:
+        return failed_record(META, prev, "SCHEMA_CHANGED", "JetBrains quota file has an unsupported format")
     stamp = timestamp(stat.st_mtime)
     return provider_record("jetbrains", META["label"], state="OK", source="local-file", captured_at=stamp, last_success_at=stamp, meters=meters, category=META["category"], auth=META["auth"])

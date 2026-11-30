@@ -146,6 +146,18 @@ try {
   await scanScope('widget:context-menu');
   await b.evaluate(`document.querySelector('#context-menu').hidden = true`);
 
+  await b.evaluate(`window.__AI_USAGE_DEMO__.setSettings({showExtraWindows:true, shape:'pill'})`);
+  await b.evaluate(`document.querySelector('#widget').dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, clientX: 100, clientY: 40,
+  }))`);
+  await scanScope('widget:all-limits-context-menu');
+  await b.evaluate(`document.querySelector('#menu-all-limits').click()`);
+  await scanScope('widget:all-limits-panel');
+  await b.evaluate(`(async () => {
+    document.querySelector('.all-limits-panel header button').click();
+    await window.__AI_USAGE_DEMO__.setSettings({showExtraWindows:false});
+  })()`);
+
   // Widget with quote enabled (revealing quote navigation, toggle, text, source)
   await b.evaluate(`(async () => {
     const api = window.__AI_USAGE_DEMO__;

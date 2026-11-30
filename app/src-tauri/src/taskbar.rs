@@ -2,7 +2,7 @@
 use super::{load_settings, read_snapshot, save_settings, TaskbarSettings};
 use serde_json::Value;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result::Ok;
 use std::{
     ptr::{null, null_mut},
@@ -37,6 +37,7 @@ struct Model {
     settings: TaskbarSettings,
     limit_visibility: BTreeMap<String, bool>,
     snapshot: Option<Value>,
+    show_all_limits: bool,
 }
 fn wake() {
     let hwnd = WINDOW.load(Ordering::Acquire) as HWND;
@@ -54,10 +55,14 @@ pub(super) fn update_snapshot(snapshot: Option<Value>) {
         wake();
     }
 }
-pub(super) fn update_settings(settings: TaskbarSettings, limit_visibility: BTreeMap<String, bool>) {
+pub(super) fn update_settings(settings: TaskbarSettings, limit_visibility: BTreeMap<String, bool>, show_all_limits: bool) {
     let enabled = settings.enabled;
     if let Some(model) = MODEL.get() {
-        if let Ok(mut m) = model.lock() { m.settings = settings; m.limit_visibility = limit_visibility; }
+        if let Ok(mut m) = model.lock() {
+            m.settings = settings;
+            m.limit_visibility = limit_visibility;
+            m.show_all_limits = show_all_limits;
+        }
     }
     // The GUI callback must never wait for a controller joining this thread.
     if IS_STRIP.with(|flag| flag.get()) { wake(); return; }
@@ -98,31 +103,26 @@ fn percent(w: &Value) -> String {
         .map(|v| format!("{v:.0}%"))
         .unwrap_or_else(|| "—".into())
 }
-fn countdown(w: &Value) -> String {
+const RESET_DUE: &str = "Reset due";
+fn countdown(w: &Value, now: i64) -> String {
     // Prefer the absolute reset time. The shell's FILETIME parser is unnecessary: accept
     // the ISO-8601 timestamps emitted by quotacore, including numeric UTC offsets.
-    let minutes = w["resets_at"]
-        .as_str()
-        .and_then(parse_timestamp)
-        .map(|t| {
-            (t - SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64)
-                .max(0)
-                / 60
-        })
-        .or_else(|| {
-            w["resets_in_minutes"]
-                .as_f64()
-                .filter(|v| v.is_finite())
-                .map(|v| v.max(0.) as i64)
-        });
+    let seconds = w["resets_at"].as_str().and_then(parse_timestamp).map(|t| t - now);
+    if seconds.is_some_and(|s| s <= 0) {
+        return RESET_DUE.into();
+    }
+    let minutes = seconds.map(|s| s / 60).or_else(|| {
+        w["resets_in_minutes"].as_f64().filter(|v| v.is_finite()).map(|v| v.max(0.) as i64)
+    });
     match minutes {
         Some(m) if m >= 1440 => format!("{}d{:02}h", m / 1440, m % 1440 / 60),
         Some(m) => format!("{}h{:02}", m / 60, m % 60),
         None => "—".into(),
     }
+}
+fn compact_countdown(w: &Value, now: i64) -> String {
+    let reset = countdown(w, now);
+    if reset == RESET_DUE { format!("{reset} · stale") } else { reset }
 }
 fn parse_timestamp(s: &str) -> Option<i64> {
     // Gregorian civil date -> Unix days (valid ISO dates only).
@@ -164,7 +164,122 @@ fn pool_hidden(visibility: &BTreeMap<String, bool>, provider: &str, window: &Val
     let pool = window["pool"]["id"].as_str().map(str::trim).filter(|id| !id.is_empty()).unwrap_or("main");
     visibility.get(&format!("{provider}/{pool}")) == Some(&false)
 }
+fn detail_text(text: &str) -> String {
+    text.split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+fn amount_detail(row: &Value, unit: &str) -> String {
+    match (row["used"].as_f64(), row["limit"].as_f64(), row["remaining"].as_f64()) {
+        (Some(used), Some(limit), _) => format!("{used} {unit} of {limit} {unit} used"),
+        (_, _, Some(left)) => format!("{left} {unit} remaining"),
+        (Some(used), _, _) => format!("{used} {unit} used"),
+        (_, Some(limit), _) => format!("{limit} {unit} limit"),
+        _ => "Usage unavailable".into(),
+    }
+}
+fn valid_meter(row: &Value, ids: &mut BTreeSet<String>) -> bool {
+    if !["id", "label", "unit"].iter().all(|key| row[*key].as_str().is_some_and(|s| !s.trim().is_empty()))
+        || !row["primary"].is_boolean() || !ids.insert(row["id"].as_str().unwrap_or_default().into()) {
+        return false;
+    }
+    let pool = &row["pool"];
+    if !pool.is_null() && !["id", "label"].iter().all(|key| pool[*key].as_str().is_some_and(|s| !s.trim().is_empty())) {
+        return false;
+    }
+    let fields = ["used", "limit", "remaining"];
+    fields.iter().all(|key| row[*key].is_null() || row[*key].is_number())
+        && (fields.iter().any(|key| row[*key].is_number())
+            || row["resets_at"].as_str().and_then(parse_timestamp).is_some())
+}
+fn show_detail(row: &Value, projected: bool, now: i64) -> String {
+    let unit = row["unit"].as_str().map(detail_text);
+    let rate = unit.as_deref() == Some("%") || unit.is_none();
+    let usage = if rate {
+        let used = if projected { row["used"].as_f64() } else { pct(row) };
+        let prefix = if row["estimated"] == true { "~" } else { "" };
+        used.map(|value| format!("{prefix}{value:.0}%")).unwrap_or_else(|| "Usage unavailable".into())
+    } else {
+        amount_detail(row, unit.as_deref().unwrap_or_default())
+    };
+    let label = ["limit_label", "raw_label", "label", "id"].iter()
+        .find_map(|key| row[*key].as_str()).map(detail_text).unwrap_or_else(|| "Quota".into());
+    let pool = row["pool"]["label"].as_str().map(detail_text).unwrap_or_default();
+    let label = if row["pool"]["id"].as_str().is_some_and(|id| id.trim() != "main")
+        && !pool.is_empty() && !label.starts_with(pool.as_str()) {
+        format!("{pool} · {label}")
+    } else { label };
+    let mut line = format!("{label}: {usage}");
+    if row["credits"].is_object() { line += &format!(" · {}", amount_detail(&row["credits"], "credits")); }
+    let reset = countdown(row, now);
+    if reset == RESET_DUE { line += &format!(" · {reset}"); }
+    else if reset != "—" { line += &format!(" · Resets in {reset}"); }
+    else if rate { line += " · Reset time unavailable"; }
+    if let Some(expiry) = row["expires_at"].as_str().filter(|s| parse_timestamp(s).is_some_and(|t| t > now)) {
+        line += &format!(" · Next reported expiry {}", detail_text(expiry));
+    }
+    if reset == RESET_DUE || row["stale"] == true {
+        line += if reset == RESET_DUE { " · stale" } else { " · Stale" };
+        if let Some(captured) = row["captured_at"].as_str() {
+            line += &format!(" · captured {}", detail_text(captured));
+        }
+    }
+    line
+}
+fn tooltip_details(provider: &Value, id: &str, visibility: &BTreeMap<String, bool>, now: i64) -> Vec<String> {
+    let mut ids = BTreeSet::new();
+    if let Some(rows) = provider["limit_meters"].as_array()
+        .filter(|rows| !rows.is_empty() && rows.iter().all(|row| valid_meter(row, &mut ids))) {
+        return rows.iter().filter(|row| !pool_hidden(visibility, id, row))
+            .map(|row| show_detail(row, true, now)).collect();
+    }
+
+    ids.clear();
+    let windows = provider["windows"].as_array().into_iter().flatten()
+        .filter(|row| !(id == "codex" && row["id"] == "credits")
+            && !pool_hidden(visibility, id, row) && (pct(row).is_some() || countdown(row, now) != "—"));
+    let meters = provider["meters"].as_array().into_iter().flatten()
+        .filter(|row| !pool_hidden(visibility, id, row) && row["unit"].is_string()
+            && ["used", "limit", "remaining"].iter().any(|key| row[*key].is_number()));
+    let meters: Vec<_> = meters.collect();
+    let mut matched = BTreeSet::new();
+    let mut lines = Vec::new();
+    for row in windows {
+        let source = row["id"].as_str().or_else(|| row["label"].as_str()).unwrap_or("Quota");
+        let identity = match (id, source) {
+            ("claude", "fiveHour") => "five_hour",
+            ("claude", "sevenDay") => "seven_day",
+            _ => source,
+        };
+        let pool = row["pool"]["id"].as_str().unwrap_or("main");
+        if ids.insert(format!("{pool}/{}", row["limit_identity"].as_str().unwrap_or(identity))) {
+            let mut line = show_detail(row, false, now);
+            let credit_id = format!("{source}-credits");
+            if id == "copilot" && pool == "main" {
+                if let Some(credit) = meters.iter().find(|meter| meter["id"].as_str() == Some(credit_id.as_str())) {
+                    matched.insert(credit_id);
+                    line += &format!(" · {}", amount_detail(credit, "credits"));
+                }
+            }
+            lines.push(line);
+        }
+    }
+    lines.extend(meters.into_iter().filter(|row| !matched.contains(row["id"].as_str().unwrap_or_default()))
+        .map(|row| show_detail(row, false, now)));
+    lines
+}
+fn bounded_tip(tip: &str) -> Vec<u16> {
+    const MAX_UNITS: usize = 1023;
+    let mut text: Vec<_> = tip.encode_utf16().take(MAX_UNITS + 1).collect();
+    if text.len() > MAX_UNITS {
+        text.truncate(MAX_UNITS - 1);
+        if text.last().is_some_and(|unit| (0xD800..=0xDBFF).contains(unit)) { text.pop(); }
+        text.push('…' as u16);
+    }
+    text.push(0);
+    text
+}
 fn content(model: &Model, capacity: usize) -> (Vec<Row>, String) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
     let mut rows = Vec::new();
     let mut tips = Vec::new();
     let providers = model
@@ -191,32 +306,32 @@ fn content(model: &Model, capacity: usize) -> (Vec<Row>, String) {
             .filter(|w| !pool_hidden(&model.limit_visibility, id, w))
             .collect();
         // Hidden by choice; error states still need their row.
-        if windows.is_empty() && !available.is_empty()
-            && matches!(p["state"].as_str(), Some("OK" | "STALE")) {
-            continue;
-        }
+        let hidden = windows.is_empty() && !available.is_empty()
+            && matches!(p["state"].as_str(), Some("OK" | "STALE"));
+        let selected_provider = model.settings.providers.iter().any(|v| v == id);
         let name = p["label"].as_str().unwrap_or(id);
-        let details = windows
-            .iter()
-            .map(|w| {
-                format!(
-                    "{}: {} · {}",
-                    w["label"].as_str().unwrap_or("Quota"),
-                    percent(w),
-                    countdown(w)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n  ");
-        tips.push(format!(
-            "{} [{}{}]{}{}",
-            name,
-            p["state"].as_str().unwrap_or("UNKNOWN"),
-            if p["stale"] == true { ", stale" } else { "" },
-            if details.is_empty() { "" } else { "\n  " },
-            details
-        ));
-        if !model.settings.providers.iter().any(|v| v == id) {
+        let details = if model.show_all_limits && selected_provider {
+            tooltip_details(p, id, &model.limit_visibility, now).join("\n  ")
+        } else {
+            windows.iter().map(|w| format!(
+                "{}: {} · {}",
+                w["label"].as_str().unwrap_or("Quota"),
+                percent(w),
+                compact_countdown(w, now)
+            )).collect::<Vec<_>>().join("\n  ")
+        };
+        if !hidden || !details.is_empty() {
+            let name = if model.show_all_limits { detail_text(name) } else { name.to_owned() };
+            tips.push(format!(
+                "{} [{}{}]{}{}",
+                name,
+                p["state"].as_str().unwrap_or("UNKNOWN"),
+                if p["stale"] == true { ", stale" } else { "" },
+                if details.is_empty() { "" } else { "\n  " },
+                details
+            ));
+        }
+        if hidden || !selected_provider {
             continue;
         }
         let code = match id {
@@ -250,7 +365,7 @@ fn content(model: &Model, capacity: usize) -> (Vec<Row>, String) {
                         ""
                     },
                     percent(w),
-                    countdown(w)
+                    compact_countdown(w, now)
                 )
             })
             .collect::<Vec<_>>();
@@ -538,8 +653,9 @@ impl Strip {
         self.background = background;
         self.chip = chip;
         self.bounds = bounds;
-        if self.tip != wide(&tip) {
-            self.tip = wide(&tip);
+        let tip = if self.model.show_all_limits { bounded_tip(&tip) } else { wide(&tip) };
+        if self.tip != tip {
+            self.tip = tip;
             let mut tool = self.tool(hwnd);
             SendMessageW(
                 self.tooltip,
@@ -775,13 +891,13 @@ impl Strip {
         DeleteObject(dib);
         DeleteDC(dc);
     }
-    fn open(&self, settings: bool) {
+    fn open(&self, event: Option<&str>) {
         if let Some(window) = self.app.get_webview_window("main") {
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
-            if settings {
-                let _ = window.emit("open-settings", ());
+            if let Some(event) = event {
+                let _ = window.emit(event, ());
             }
         }
     }
@@ -882,7 +998,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                 if s.dragged {
                     s.persist();
                 } else {
-                    s.open(false);
+                    s.open(None);
                 }
             }
             0
@@ -898,6 +1014,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             if !menu.is_null() {
                 AppendMenuW(menu, MF_STRING, 1, w!("Hide taskbar strip"));
                 AppendMenuW(menu, MF_STRING, 2, w!("Settings"));
+                if s.model.show_all_limits { AppendMenuW(menu, MF_STRING, 3, w!("All limits")); }
                 let mut point = POINT::default();
                 GetCursorPos(&mut point);
                 SetForegroundWindow(hwnd);
@@ -917,7 +1034,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
                     s.persist();
                     s.refresh(hwnd, false);
                 } else if choice == 2 {
-                    s.open(true);
+                    s.open(Some("open-settings"));
+                } else if choice == 3 {
+                    s.open(Some("open-all-limits"));
                 }
             }
             0
@@ -943,8 +1062,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
 pub(super) fn start(app: tauri::AppHandle) {
     let _ = APP.set(app);
     let settings = load_settings();
-    let _ = MODEL.set(Mutex::new(Model { settings: settings.taskbar.clone(), limit_visibility: settings.limit_visibility.clone(), snapshot: read_snapshot() }));
-    update_settings(settings.taskbar, settings.limit_visibility);
+    let _ = MODEL.set(Mutex::new(Model { settings: settings.taskbar.clone(), limit_visibility: settings.limit_visibility.clone(), snapshot: read_snapshot(), show_all_limits: settings.show_extra_windows }));
+    update_settings(settings.taskbar, settings.limit_visibility, settings.show_extra_windows);
 }
 fn spawn_strip(app: tauri::AppHandle) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
@@ -1068,6 +1187,7 @@ mod tests {
                 ..Default::default()
             },
             limit_visibility: BTreeMap::new(),
+            show_all_limits: false,
             snapshot: Some(json!({"providers": [
                 {"id":"claude", "label":"Claude", "state":"OK", "windows":[
                     {"kind":"session", "label":"Session", "used_percent":34, "resets_in_minutes":161},
@@ -1107,6 +1227,33 @@ mod tests {
         assert!(!tip.contains("Private extra") && !tip.contains("copilot"));
     }
     #[test]
+    fn all_limits_only_changes_details_for_selected_visible_pools() {
+        let mut m = model("both");
+        m.settings.providers = vec!["claude".into()];
+        let records = m.snapshot.as_mut().unwrap()["providers"].as_array_mut().unwrap();
+        records[0]["limit_meters"] = json!([
+            {"id":"window/main/session","label":"Session","unit":"%","used":34,"primary":true},
+            {"id":"meter/main/reset-credits","label":"Reset credits","unit":"credits","remaining":0,"primary":false},
+            {"id":"window/private/model","label":"Hidden pool","unit":"%","used":100,"primary":false,"pool":{"id":"private","label":"Private"}}
+        ]);
+        records[1]["limit_meters"] = json!([
+            {"id":"meter/main/unused","label":"Unselected extra","unit":"credits","remaining":3,"primary":false}
+        ]);
+        m.limit_visibility.insert("claude/private".into(), false);
+        let (before, off) = content(&m, 1);
+        m.show_all_limits = true;
+        let (after, on) = content(&m, 1);
+        assert_eq!(after, before);
+        assert_eq!(after[0].pct, Some(91.));
+        assert!(!off.contains("Reset credits"));
+        assert!(on.contains("Reset credits: 0 credits remaining"));
+        assert!(!on.contains("Hidden pool"));
+        assert!(!on.contains("Unselected extra"));
+        let utf16 = bounded_tip(&"😀".repeat(1040));
+        assert!(utf16.len() <= 1024);
+        assert!(String::from_utf16(&utf16[..utf16.len() - 1]).unwrap().ends_with('…'));
+    }
+    #[test]
     fn both_mode_retains_one_row_per_provider_and_uses_worst_percentage() {
         let (rows, _) = content(&model("both"), 3);
         assert_eq!(rows.len(), 3);
@@ -1114,6 +1261,29 @@ mod tests {
         assert!(rows[0].text.contains("S 34% · 2h41 | W 91%"));
         let (rows, _) = content(&model("both"), 2);
         assert!(rows[0].text.starts_with("CL"));
+    }
+    #[test]
+    fn elapsed_reset_marks_only_that_window_stale() {
+        let mut m = model("session");
+        m.settings.providers = vec!["claude".into()];
+        m.snapshot.as_mut().unwrap()["providers"][0]["windows"][0]["resets_at"] =
+            json!("2000-01-01T00:00:00Z");
+        for show_all in [false, true] {
+            m.show_all_limits = show_all;
+            let (rows, tip) = content(&m, 3);
+            assert!(tip.contains("Session: 34% · Reset due · stale"), "{tip}");
+            assert!(!tip.contains("Weekly: 91% · Reset due"));
+            assert!(rows[0].text.contains("34% · Reset due · stale"));
+        }
+        m.snapshot.as_mut().unwrap()["providers"][0]["limit_meters"] = json!([
+            {"id":"window/main/session", "label":"Session", "unit":"%", "used":34, "primary":true,
+             "resets_at":"2000-01-01T00:00:00Z", "stale":false}
+        ]);
+        assert!(content(&m, 3).1.contains("Session: 34% · Reset due · stale"));
+
+        let now = parse_timestamp("2030-01-01T00:00:00Z").unwrap();
+        let fresh = json!({"label":"Session", "used_percent":34, "resets_at":"2030-01-01T00:00:01Z"});
+        assert_eq!(show_detail(&fresh, false, now), "Session: 34% · Resets in 0h00");
     }
     #[test]
     fn hidden_pools_leave_rows_and_tooltip() {

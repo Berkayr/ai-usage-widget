@@ -56,6 +56,17 @@ class BarTests(unittest.TestCase):
                 result = report(snapshot, now=self.now)
                 self.assertEqual([p["id"] for p in result["providers"]], ["claude"])
                 self.assertEqual(result["percentage"], 34)
+    def test_elapsed_reset_marks_only_that_window_stale(self):
+        windows = self.value['providers'][0]['windows']
+        windows[0]['resets_at'] = '2029-12-31T23:59:59Z'
+        windows[1]['resets_at'] = '2030-01-01T00:00:01Z'
+        for show_all in (False, True):
+            with self.subTest(show_all_limits=show_all):
+                result = report(self.value, ['claude'], now=self.now, show_all_limits=show_all)
+                self.assertIn('Session: 34% · Reset due · stale', result['tooltip'])
+                self.assertIn(f"Weekly: 85% · {'Resets in ' if show_all else ''}0h00", result['tooltip'])
+                self.assertEqual(result['tooltip'].count('stale'), 1)
+                self.assertIn('34% · Reset due · stale', result['text'])
 
     def test_empty_hidden_and_invalid_windows_are_absent(self):
         self.value['providers'][0]['windows'] += [
@@ -183,6 +194,29 @@ class BarTests(unittest.TestCase):
         path = Path(self.temp.name) / 'ai-usage' / 'settings.json'
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding='utf-8')
+
+    def test_all_limits_tooltip_keeps_compact_values_and_respects_hides(self):
+        self.value["providers"][0]["windows"].append({
+            "id": "extra-nova", "label": "<Nova>\nweekly", "used_percent": 99,
+            "hidden_by_default": True, "pool": {"id": "nova", "label": "Nova"},
+        })
+        self.value["providers"].append({"id": "openrouter", "state": "OK",
+            "meters": [{"id": "balance", "label": "Account credits", "unit": "USD", "remaining": 0}]})
+        (Path(self.temp.name) / "snapshot.json").write_text(json.dumps(self.value))
+        before = json.loads(render("json"))
+        self.write_settings(json.dumps({"showExtraWindows": True}))
+        enabled = json.loads(render("json"))
+        self.assertEqual({k: enabled[k] for k in enabled if k != "tooltip"},
+                         {k: before[k] for k in before if k != "tooltip"})
+        self.assertIn("<Nova> weekly: 99%", enabled["tooltip"])
+        self.assertIn("&lt;Nova&gt;", json.loads(render("waybar"))["tooltip"])
+        self.assertIn("Account credits: 0 USD remaining", enabled["tooltip"])
+        self.write_settings(json.dumps({"showExtraWindows": True, "limitVisibility": {
+            "claude/nova": False, "openrouter/main": False}}))
+        hidden = json.loads(render("json"))
+        self.assertEqual(hidden["text"], before["text"])
+        self.assertNotIn("Nova", hidden["tooltip"])
+        self.assertNotIn("Account credits", hidden["tooltip"])
 
     def test_hidden_pool_is_absent_from_every_format(self):
         self.value['providers'][0]['windows'].append(

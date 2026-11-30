@@ -22,9 +22,9 @@ class CopilotProviderTests(unittest.TestCase):
         self.http.return_value = payload, None, None, None
         return copilot.read()
 
-    def test_undecodable_credential_output_returns_auth_required_without_http(self):
+    def test_undecodable_credential_output_is_a_schema_failure_without_http(self):
         self.cli.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-        self.assertEqual(copilot.read()["state"], "AUTH_REQUIRED")
+        self.assertEqual(copilot.read()["state"], "SCHEMA_CHANGED")
         self.http.assert_not_called()
 
     def test_malformed_quota_with_login_is_not_reported_as_no_subscription(self):

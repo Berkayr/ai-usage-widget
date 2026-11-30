@@ -26,10 +26,15 @@ const settingsPath = join(config, 'ai-usage', 'settings.json');
 const ids = ['claude','codex','gemini','copilot','openrouter','deepseek','jetbrains'];
 for (const dir of ['home','config/ai-usage','state','data','cache']) await mkdir(join(root, dir), {recursive:true});
 await writeFile(join(state, 'config.json'), JSON.stringify({initialized:false,providers:Object.fromEntries(ids.map(id=>[id,{enabled:false}]))}));
-const snapshotFixture = await readFile('app/src/sample-snapshot.json');
+const snapshotFixture = JSON.parse(await readFile('app/src/sample-snapshot.json', 'utf8'));
+const claudeFixture = snapshotFixture.providers.find(provider => provider.id === 'claude');
+claudeFixture.windows.push(...Array.from({length: 6}, (_, index) => ({
+  id: `extra-${index}`, label: `Additional quota ${index + 1}`, kind: 'other',
+  used_percent: index * 10, hidden_by_default: true,
+})));
 async function writeSnapshotFixture() {
   const temporary = join(state, 'snapshot.fixture.tmp');
-  await writeFile(temporary, snapshotFixture);
+  await writeFile(temporary, JSON.stringify(snapshotFixture));
   const destination = join(state, 'snapshot.json');
   const deadline = Date.now() + 2000;
   while (true) {
@@ -207,6 +212,29 @@ try {
     if(shape==='portrait' && preset==='Medium') medium=size;
     if(shape==='portrait' && preset==='Small') small=size;
   }
+  await openSettings();
+  await click('[data-category="shape-size"]'); await click('[data-shape="pill"]'); await click('[data-size="Small"]');
+  await click('[data-category="general"]');
+  assert.equal(await execute("return document.querySelector('#show-extra-windows').checked"), false);
+  await click('#show-extra-windows');
+  assert.equal((await save()).showExtraWindows, true);
+  const compact = await geometry('pill-small-all-limits');
+  await click('.all-limits-trigger');
+  assert.equal(await execute(`const list=document.querySelector('.all-limits-list');
+    list.scrollTop=list.scrollHeight;
+    const more=[...list.querySelectorAll('strong')].find(row=>row.textContent==='Additional quota 6');
+    if(!more) return false;
+    more.scrollIntoView({block:'nearest'});
+    const row=more.getBoundingClientRect(), viewport=list.getBoundingClientRect();
+    return row.top>=viewport.top-1 && row.bottom<=viewport.bottom+1;`), true);
+  await screenshot('pill-small-all-limits-open');
+  await click('.all-limits-panel header button');
+  assert.equal(await execute("return document.activeElement.matches('.all-limits-trigger')"), true);
+  assert.equal((await geometry('pill-small-all-limits-closed')).height, compact.height);
+  await openSettings();
+  await click('[data-category="general"]');
+  await click('#show-extra-windows');
+  assert.equal((await save()).showExtraWindows, false);
   assert(medium.width>small.width,'Portrait Medium must be wider than Small');
   await openSettings();await click('[data-category="shape-size"]');await click('[data-shape="portrait"]');await click('#fit-screen');
   assert.equal((await save()).sizeMode,'screen');

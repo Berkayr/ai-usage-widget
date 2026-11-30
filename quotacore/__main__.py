@@ -49,6 +49,8 @@ def collect() -> dict:
             if record.get("stale") or record.get("state") == "STALE":
                 from .providers.common import estimate_expired_windows  # lazy: disabled runs load no adapter code
                 record = estimate_expired_windows(record)
+            from .limit_meters import project_limit_meters
+            record["limit_meters"] = project_limit_meters(record)
             records.append(record)
         records[-1].update(category=meta["category"], experimental=meta["experimental"], auth=meta["auth"])
     return snapshot(records)

@@ -52,7 +52,7 @@ class OpenAIAdminProviderTests(unittest.TestCase):
             (first, None, None, None), (replayed, None, None, None), (last, None, None, None),
         ]) as http:
             result = openai_admin.read()
-        self.assertEqual(result["state"], "SOURCE_UNAVAILABLE")
+        self.assertEqual(result["state"], "SCHEMA_CHANGED")
         self.assertEqual(result["meters"], [])
         self.assertEqual(http.call_count, 2)
 
