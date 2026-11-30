@@ -1,16 +1,5 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
-    <img src="docs/assets/logo.svg" width="104" alt="AI Usage logo">
-  </picture>
-</p>
 <h1 align="center">AI Usage</h1>
-<p align="center">Your usage limits, right on your desktop — usage windows and reset countdowns for Windows and Linux.</p>
-<p align="center">
-  <a href="#install"><img src="docs/assets/release.svg" alt="Release: v0.1 coming"></a>
-  <a href="#platforms"><img src="docs/assets/platforms.svg" alt="Platforms: Windows and Linux"></a>
-  <a href=".github/workflows/ci.yml"><img src="docs/assets/ci.svg" alt="CI workflow configured; hosted run pending"></a>
-</p>
+<p align="center">AI Usage shows how much of your Claude Code, Codex and Gemini quotas you’ve used and when they reset on Windows and Linux.</p>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png">
@@ -18,6 +7,19 @@
   </picture>
 </p>
 <p align="center"><sub>Dot Matrix · Ember · Vivid · fictional data</sub></p>
+<p align="center"><a href="https://github.com/Berkayr/ai-usage-widget/releases/download/v0.2.1/windows-x86_64-with-python-AI.Usage_0.2.1_x64-setup.exe">Windows installer (x64)</a> · <a href="https://github.com/Berkayr/ai-usage-widget/releases/download/v0.2.1/linux-x86_64-ai-usage_0.2.1_amd64.deb">Debian / Ubuntu (.deb, amd64)</a> · Arch (after AUR publication): <code>yay -S ai-usage-widget-bin</code></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
+    <img src="docs/assets/logo.svg" width="104" alt="AI Usage logo">
+  </picture>
+</p>
+<p align="center">
+  <a href="#install">Release downloads</a>
+  <a href="#platforms"><img src="docs/assets/platforms.svg" alt="Platforms: Windows and Linux"></a>
+  <a href=".github/workflows/ci.yml"><img src="docs/assets/ci.svg" alt="CI workflow configured; hosted run pending"></a>
+</p>
 <p align="center"><a href="#install">Download</a> · <a href="#quick-start">Quick start</a> · <a href="docs/providers.md">Docs</a></p>
 
 Keep Claude Code, Codex and Gemini quota windows visible while you work. A compact desktop widget shows how much is used, when limits reset, and when a source needs attention. Resize it for a small glanceable display or keep detailed cards beside your editor. Panel integrations share the same local snapshot.
@@ -30,7 +32,7 @@ Download the latest version from [GitHub Releases](https://github.com/Berkayr/ai
 
 - **Linux:** `curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh` or download the `.deb` / `.rpm` / AppImage from GitHub Releases.
 - **Windows 10/11:** Download `windows-x86_64-with-python-AI.Usage_*_x64-setup.exe` from GitHub Releases, then choose **Next, Next, Finish**; no Python installation is needed. Windows may show SmartScreen because the installer is not signed yet: choose **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned installers and offers no such option, so the setup `.exe` may not run until a signed build exists; the `.msi` worked in our Smart App Control tests, but that can change between releases. Install one package type: mixing the NSIS `.exe` and the `.msi` creates two entries in Installed apps.
-- **Arch Linux:** not on the AUR yet; `packaging/aur` holds recipe drafts. Use the AppImage for now.
+- **Arch Linux:** use the AppImage until the [binary package recipe](packaging/aur/ai-usage-widget-bin/PKGBUILD) is published on the AUR.
 
 Linux needs host Python 3.10+, provider CLIs and the appropriate GTK/WebKit runtime; AppImage also has host dependencies. Windows slim installers are for users who already have Python 3.10+. Provider tools are installed separately. See [packaging](packaging/README.md) before building or testing a package.
 

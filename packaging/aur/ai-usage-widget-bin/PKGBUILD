@@ -1,0 +1,30 @@
+pkgname=ai-usage-widget-bin
+pkgver=0.2.1
+pkgrel=1
+pkgdesc='Desktop widget for AI usage limits and reset times'
+arch=('x86_64')
+url='https://github.com/Berkayr/ai-usage-widget'
+license=('MIT')
+depends=('fuse2' 'python>=3.10')
+optdepends=('gtk-layer-shell: native Wayland corner placement')
+provides=("ai-usage-widget=$pkgver")
+conflicts=('ai-usage-widget')
+options=('!strip')
+
+_image="linux-x86_64-ai-usage_${pkgver}_amd64.AppImage"
+_raw="https://raw.githubusercontent.com/Berkayr/ai-usage-widget/v$pkgver"
+source=("$url/releases/download/v$pkgver/$_image"
+        "LICENSE-$pkgver::$_raw/LICENSE"
+        "ai-usage-$pkgver.desktop::$_raw/packaging/ai-usage.desktop"
+        "ai-usage-$pkgver.png::$_raw/app/src-tauri/icons/128x128.png")
+sha256sums=('12de1df6e9d661da6c83f2712b12f66c98a944fc7b4ef0eeac7dd9fa53156640'
+            '0edc8b7a6fc68721050854243d647cb7c83d2b96696da38e1a0419c9c87c0bf1'
+            '62ddbd3abd029bd2cd6484bce266aadc1baf8913f5e71ef891fc15c606eddff3'
+            '9460b7474a6dcdf75e3dc309d0ad8517b97e599375bb0c7ed78c9d03b3f38597')
+
+package() {
+  install -Dm755 "$_image" "$pkgdir/usr/bin/ai-usage"
+  install -Dm644 "ai-usage-$pkgver.desktop" "$pkgdir/usr/share/applications/ai-usage.desktop"
+  install -Dm644 "ai-usage-$pkgver.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/ai-usage.png"
+  install -Dm644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
