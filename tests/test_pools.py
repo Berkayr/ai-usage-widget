@@ -76,6 +76,16 @@ class PoolAndLimitsTests(unittest.TestCase):
         self.assertEqual(windows[4]["label"], "Nova · weekly")
         self.assertTrue(windows[4]["hidden_by_default"])
 
+    def test_gemini_pool_suffix_cannot_collide_with_an_existing_group(self):
+        groups = [
+            {"name": name, "buckets": [{"id": f"quota-{index}", "remaining_fraction": 0.75}]}
+            for index, name in enumerate(("Core", "Shared", "Shared 3", "Shared"))
+        ]
+        windows, _ = gemini.windows_from_usage({"command": {"data": {"groups": groups}}})
+        pool_ids = [window["pool"]["id"] for window in windows]
+        self.assertEqual(pool_ids[:3], ["main", "shared", "shared-3"])
+        self.assertEqual(len(set(pool_ids)), 4)
+
     def test_gemini_pool_roundtrip_through_snapshot_file(self):
         payload = {
             "command": {

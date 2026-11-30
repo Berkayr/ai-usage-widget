@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .paths import atomic_json, data_path, file_lock, read_json_store
-from .providers.common import number
+from .providers.common import number, timestamp
 from .providers.gemini import snapshot_path, windows_from_usage
 
 
@@ -31,7 +31,7 @@ def _claude(payload: Any) -> dict[str, Any] | None:
         if isinstance(pct, (int, float)) and not isinstance(pct, bool) and 0 <= pct <= 100:
             output[target] = float(pct)
             reset = value.get("resets_at")
-            if isinstance(reset, (int, float)) and not isinstance(reset, bool):
+            if isinstance(reset, (int, float)) and timestamp(reset) is not None:
                 output[target + "_reset"] = float(reset)
     return output if "five" in output or "seven" in output else None
 

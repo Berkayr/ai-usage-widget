@@ -13,7 +13,7 @@ from typing import Any
 
 from ..paths import data_path
 from ..schema import iso_now, provider_record
-from .common import NoRedirect, kind_for, make_window, number, read_response, safe_error, slugify, timestamp
+from .common import NoRedirect, history_is_fresh, kind_for, make_window, number, read_response, safe_error, slugify, timestamp
 
 LABEL = "Claude Code"
 MAIN_POOL = {"id": "main", "label": "Claude"}
@@ -32,17 +32,17 @@ def _oauth() -> dict[str, Any]:
         data = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8-sig"))
         value = data.get("claudeAiOauth", {}) if isinstance(data, dict) else {}
         return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
-def _live() -> tuple[dict[str, Any] | None, str | None, str | None]:
+def _live(auth: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, str | None]:
     global RETRY_AFTER
     RETRY_AFTER = None
-    auth = _oauth()
     token = auth.get("accessToken")
     expiry = auth.get("expiresAt")
-    if not isinstance(token, str) or not token or isinstance(expiry, (int, float)) and expiry / 1000 < time.time():
+    if (not isinstance(token, str) or not token
+            or isinstance(expiry, (int, float)) and expiry < time.time() * 1000):
         return None, "AUTH_REQUIRED", "Claude credentials unavailable or expired"
 
     request = urllib.request.Request(USAGE_URL, headers={
@@ -66,7 +66,7 @@ def _live() -> tuple[dict[str, Any] | None, str | None, str | None]:
                 detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
                 return None, "RATE_LIMITED", detail
             return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, RecursionError):
         return None, "SOURCE_UNAVAILABLE", "Usage endpoint unavailable or returned invalid data"
 
 
@@ -141,6 +141,10 @@ def _parse_limits(raw_limits: Any) -> tuple[dict[str, Any] | None, dict[str, Any
             label = f"{display_name} · session"
         else:
             label = f"{display_name} · {human_kind.lower()}" if extracted is not None else display_name
+        try:
+            label.encode("utf-8")
+        except UnicodeEncodeError:
+            continue
         window = make_window(
             f"limit-{kind_part}-{scope_slug}",
             label,
@@ -167,6 +171,10 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
     has_seven = False
     for key, entry in data.items():
         if not isinstance(entry, dict):
+            continue
+        try:
+            key.encode("utf-8")
+        except UnicodeEncodeError:
             continue
         pct = entry.get("utilization", entry.get("used_percentage"))
         if key in known:
@@ -225,9 +233,13 @@ def _read_observation() -> tuple[dict[str, Any] | None, str | None]:
     for path in _observation_paths():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            epoch = float(data.get("epoch"))
+            if not isinstance(data, dict):
+                continue
+            epoch = number(data.get("epoch"))
+            if epoch is None:
+                continue
             age = time.time() - epoch
-            if age < 0 or age > MAX_OBSERVATION_AGE or not isinstance(data, dict):
+            if age < 0 or age > MAX_OBSERVATION_AGE:
                 continue
             windows = []
             for key, label, minutes in (("five", "5 hour", 300), ("seven", "7 day", 10080)):
@@ -237,7 +249,7 @@ def _read_observation() -> tuple[dict[str, Any] | None, str | None]:
                                                kind_for(label, minutes), pool=MAIN_POOL))
             if windows:
                 return {"windows": windows, "captured_at": timestamp(epoch), "plan": None}, None
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, RecursionError):
             continue
     return None, None
 
@@ -254,9 +266,12 @@ def _carry_scoped_windows(observation: dict[str, Any], prev: dict[str, Any] | No
     for window in prev["windows"]:
         if not isinstance(window, dict):
             continue
+        window_id = window.get("id")
+        if not isinstance(window_id, str) or not window_id.strip() or window_id in seen_ids:
+            continue
         pool = window.get("pool")
-        is_scoped = (isinstance(pool, dict) and pool.get("id") and pool.get("id") != "main") or str(window.get("id") or "").startswith("limit-")
-        if not is_scoped or window.get("id") in seen_ids:
+        is_scoped = (isinstance(pool, dict) and pool.get("id") and pool.get("id") != "main") or window_id.startswith("limit-")
+        if not is_scoped:
             continue
         reset = timestamp(window.get("resets_at"))
         if not reset or datetime.fromisoformat(reset) <= now:
@@ -276,13 +291,14 @@ def _carry_scoped_windows(observation: dict[str, Any], prev: dict[str, Any] | No
 def _read_cache() -> tuple[dict[str, Any] | None, str | None]:
     try:
         data = json.loads((Path.home() / ".claude.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None, None
     cached = data.get("cachedUsageUtilization") if isinstance(data, dict) else None
     if not isinstance(cached, dict):
         return None, None
-    windows = _usage_windows(cached.get("utilization") or {})
-    captured = timestamp(cached.get("fetchedAtMs") / 1000) if isinstance(cached.get("fetchedAtMs"), (int, float)) else None
+    fetched_ms = cached.get("fetchedAtMs")
+    fetched_ms = number(fetched_ms) if isinstance(fetched_ms, (int, float)) else None
+    captured = timestamp(fetched_ms / 1000) if fetched_ms is not None else None
     if not captured:
         return None, None
     try:
@@ -291,6 +307,7 @@ def _read_cache() -> tuple[dict[str, Any] | None, str | None]:
         return None, None
     if age < 0 or age > MAX_OBSERVATION_AGE:
         return None, None
+    windows = _usage_windows(cached.get("utilization") or {})
     if windows:
         return {"windows": windows, "captured_at": captured, "plan": None}, "cache"
     return None, None
@@ -319,16 +336,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
             record.pop("history", None)
             return record
         previous = (prev or {}).get("history")
-        if isinstance(previous, dict):
-            try:
-                computed = datetime.fromisoformat(previous["computed_at"].replace("Z", "+00:00"))
-                fresh = (datetime.now(timezone.utc) - computed.astimezone(timezone.utc)).total_seconds() < 1800
-                # Hourly data belongs to one local day; recompute after midnight.
-                if fresh and computed.astimezone().date() == datetime.now().astimezone().date():
-                    record["history"] = previous
-                    return record
-            except (KeyError, ValueError, TypeError):
-                pass
+        if history_is_fresh(previous):
+            record["history"] = previous
+            return record
         # A stale summary copied from prev must not survive a failed recompute.
         record.pop("history", None)
         try:
@@ -346,7 +356,7 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         return with_history(provider_record("claude", LABEL, state="NOT_INSTALLED", error="Claude Code not detected"))
     auth = _oauth()
     plan = auth.get("subscriptionType") if isinstance(auth.get("subscriptionType"), str) else None
-    live, state, error = _live()
+    live, state, error = _live(auth)
     if live is not None:
         windows = _usage_windows(live)
         if windows:

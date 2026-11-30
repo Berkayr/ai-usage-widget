@@ -34,6 +34,30 @@ Notable changes are recorded here.
 * Pace calculations ignore Boolean usage values so they cannot change quota recommendations.
 * Pace reports preserve other quota windows when a rolled reset date is out of range.
 * Pace calculations use the current snapshot when the saved profile data has an invalid shape.
+* Malformed Wikidata date fields no longer discard the daily quote pool or other valid anniversaries.
+* Panel output uses its existing fallbacks when snapshot or visibility JSON exceeds the decoder's nesting limit.
+* Quota collection skips loading provider HTTP helpers when every provider is disabled.
+* Malformed Wikidata author metadata no longer hides valid daily quotes or anniversaries.
+* Daily quotes recover from JSON nesting errors in API responses and the local cache.
+* Daily quote anniversaries require the Wikidata Gregorian calendar identifier.
+* Daily quotes stay available when a cached diagnostic field has an invalid type.
+* Daily quotes and anniversaries are saved even when source text contains unpaired Unicode surrogates.
+* Claude and Gemini recompute local usage history when its cached timestamp is invalid or in the future.
+* Gemini refreshes keep the latest usable quota line when CLI output includes diagnostics or Unicode line separators inside labels.
+* Gemini keeps quota groups separate when a generated pool ID suffix is already in use.
+* Provider HTTP responses that exceed the JSON decoder's nesting limit use the existing invalid-response handling.
+* Unreadable Gemini quota snapshots that exceed the JSON nesting limit preserve the last known quotas and leave other providers available.
+* API key files that exceed the JSON nesting limit use the existing missing-credentials handling without interrupting quota collection.
+* Claude status-line observations preserve quota percentages when a reset timestamp is invalid.
+* Claude quota collection uses available fallback readings when a source exceeds the JSON nesting limit.
+* Stale quota collection skips malformed cached windows and still estimates resets for valid windows.
+* Blank API key environment variables fall back to saved credentials.
+* Claude gets the subscription plan and live quota from the same OAuth credentials when credentials are refreshed during collection.
+* Invalid timestamps in Claude status-line observations and cached quota readings no longer block other available readings.
+* Claude status-line readings preserve valid scoped quotas when the previous snapshot contains malformed window IDs.
+* Claude quota snapshots retain valid readings when another window contains malformed Unicode.
+* Claude handles very large OAuth expiry timestamps without interrupting quota collection.
+* Quota window normalization preserves usage and reset time when a duration overflows.
 
 ## [0.2.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.0...v0.2.1) (2026-11-28)
 

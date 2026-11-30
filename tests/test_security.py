@@ -302,10 +302,9 @@ class SecurityTests(unittest.TestCase):
         response = io.BytesIO(b"x"*common.MAX_HTTP_BYTES)
         self.assertEqual(len(common.read_response(response)),common.MAX_HTTP_BYTES)
         with self.assertRaises(ValueError): common.read_response(io.BytesIO(b"x"*(common.MAX_HTTP_BYTES+1)))
-        with mock.patch.object(claude,"_oauth",return_value={"accessToken":"fictional"}), \
-             mock.patch("urllib.request.build_opener") as opener:
+        with mock.patch("urllib.request.build_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value = io.BytesIO(b"x"*(common.MAX_HTTP_BYTES+1))
-            self.assertEqual(claude._live()[1],"SOURCE_UNAVAILABLE")
+            self.assertEqual(claude._live({"accessToken": "fictional"})[1], "SOURCE_UNAVAILABLE")
 
     def test_short_content_length_response_is_unavailable(self):
         sock = mock.Mock()

@@ -110,6 +110,27 @@ class BarTests(unittest.TestCase):
             self.assertEqual(render(), 'Quota ?')
             self.assertEqual(path.read_text(), content)
 
+    def test_json_depth_errors_use_existing_panel_fallbacks(self):
+        path = Path(self.temp.name) / 'snapshot.json'
+        snapshot = json.dumps(self.value)
+        unreadable = '[' * 4096 + '0' + ']' * 4096
+        loads = json.loads
+
+        def decode(text):
+            if text == unreadable:
+                raise RecursionError('JSON decoder nesting limit')
+            return loads(text)
+
+        with patch('quotacore.bar.json.loads', side_effect=decode):
+            with self.subTest(file='snapshot'):
+                path.write_text(unreadable, encoding='utf-8')
+                self.assertEqual(render(), 'Quota ?')
+                self.assertEqual(path.read_text(encoding='utf-8'), unreadable)
+            with self.subTest(file='settings'):
+                path.write_text(snapshot, encoding='utf-8')
+                self.write_settings(unreadable)
+                self.assertIn('CL 34%', render())
+
     def test_malformed_windows_are_unknown(self):
         for windows in [None, 42, "invalid", {"kind": "session"}]:
             self.value['providers'][0]['windows'] = windows

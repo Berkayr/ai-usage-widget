@@ -11,7 +11,7 @@ from typing import Any
 
 from ..paths import data_path
 from ..schema import iso_now, provider_record
-from .common import kind_for, make_window, number, slugify, timestamp
+from .common import history_is_fresh, kind_for, make_window, number, slugify, timestamp
 
 META = {"id": "gemini", "label": "Google Gemini", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://github.com/google-gemini/gemini-cli"}
 
@@ -73,7 +73,11 @@ def _group_pool(group: dict[str, Any], group_index: int, buckets: list[Any],
         base = slugify(first_bucket_id, fallback="")
     if not base or base == "main":
         base = f"group-{group_index}"
-    pool_id = base if base not in seen_pools else f"{base}-{group_index}"
+    pool_id = base
+    suffix = group_index
+    while pool_id in seen_pools:
+        pool_id = f"{base}-{suffix}"
+        suffix += 1
     seen_pools.add(pool_id)
     return group_name, {"id": pool_id, "label": group_name}
 
@@ -135,7 +139,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
 def read_snapshot() -> dict[str, Any] | None:
     try:
         data = json.loads(snapshot_path().read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -223,16 +227,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
             record.pop("history", None)
             return record
         previous = (prev or {}).get("history")
-        if isinstance(previous, dict):
-            try:
-                computed = datetime.fromisoformat(previous["computed_at"].replace("Z", "+00:00"))
-                fresh = (datetime.now(timezone.utc) - computed.astimezone(timezone.utc)).total_seconds() < 1800
-                # Hourly data belongs to one local day; recompute after midnight.
-                if fresh and computed.astimezone().date() == datetime.now().astimezone().date():
-                    record["history"] = previous
-                    return record
-            except (KeyError, ValueError, TypeError):
-                pass
+        if history_is_fresh(previous):
+            record["history"] = previous
+            return record
         # A stale summary copied from prev must not survive a failed recompute.
         record.pop("history", None)
         try:
@@ -263,19 +260,19 @@ def refresh_gemini(timeout: float = 45.0) -> int:
         if result.returncode != 0:
             return result.returncode or 1
         try:
-            parsed = json.loads(result.stdout)
-        except ValueError:
-            parsed = None
-        for line in ([] if isinstance(parsed, dict) else reversed(result.stdout.splitlines())):
-            if line.lstrip().startswith("{"):
-                try:
-                    parsed = json.loads(line)
-                    break
-                except ValueError:
+            windows, plan = windows_from_usage(json.loads(result.stdout))
+        except (ValueError, RecursionError):
+            windows, plan = [], None
+        if not windows:
+            for line in reversed(result.stdout.split("\n")):
+                if not line.lstrip().startswith("{"):
                     continue
-        if not isinstance(parsed, dict):
-            return 1
-        windows, plan = windows_from_usage(parsed)
+                try:
+                    windows, plan = windows_from_usage(json.loads(line))
+                except (ValueError, RecursionError):
+                    continue
+                if windows:
+                    break
         if not windows:
             return 1
         snapshot_path().parent.mkdir(parents=True, exist_ok=True)

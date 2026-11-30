@@ -1,7 +1,6 @@
 """Shared provider parsing helpers."""
 from __future__ import annotations
 
-import math
 import json
 import os
 import re
@@ -11,6 +10,7 @@ from datetime import datetime, timezone
 from http.client import HTTPResponse, IncompleteRead
 from typing import Any
 
+from ..numbers import number
 from ..schema import window_record
 from ..paths import config_dir
 
@@ -20,14 +20,14 @@ def detect_api_key(env_name: str) -> bool:
 
 
 def api_key(provider_id: str, env_name: str) -> str | None:
-    value = os.environ.get(env_name)
+    value = os.environ.get(env_name, "").strip()
     if value:
-        return value.strip() or None
+        return value
     try:
         data = json.loads((config_dir() / "secrets.json").read_text(encoding="utf-8-sig"))
         value = data.get(provider_id) if isinstance(data, dict) else None
         return value.strip() if isinstance(value, str) and value.strip() else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -70,7 +70,7 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
             return None, "SOURCE_UNAVAILABLE", f"Provider returned HTTP {exc.code}", None
     except (urllib.error.URLError, TimeoutError, OSError):
         return None, "SOURCE_UNAVAILABLE", "Provider request unavailable", None
-    except (ValueError, UnicodeError):
+    except (ValueError, RecursionError):
         return None, "SCHEMA_CHANGED", "Provider returned invalid JSON", None
 
 
@@ -90,14 +90,18 @@ def timestamp(value: Any) -> str | None:
     return None
 
 
-def number(value: Any) -> float | None:
+def history_is_fresh(history: Any) -> bool:
+    stamp = history.get("computed_at") if isinstance(history, dict) else None
+    if not isinstance(stamp, str):
+        return False
     try:
-        if isinstance(value, bool):
-            return None
-        result = float(value)
-        return result if math.isfinite(result) else None
-    except (TypeError, ValueError, OverflowError):
-        return None
+        computed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        now = datetime.now(timezone.utc)
+        age = (now - computed.astimezone(timezone.utc)).total_seconds()
+        # Hourly usage belongs to a single local day.
+        return 0 <= age < 1800 and computed.astimezone().date() == now.astimezone().date()
+    except (ValueError, OverflowError, OSError):
+        return False
 
 
 def slugify(value: Any, fallback: str = "pool") -> str:
@@ -112,7 +116,7 @@ def make_window(key: str, label: str, pct: Any, reset: Any = None, minutes: Any 
         mins = int(minutes) if minutes is not None and not isinstance(minutes, bool) else None
         if mins is not None and mins < 0:
             mins = None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         mins = None
     return window_record(key, label, max(0.0, min(100.0, n)) if n is not None else None,
                          timestamp(reset), mins, kind, pool=pool)
@@ -140,7 +144,13 @@ def estimate_expired_windows(record: dict[str, Any], now: datetime | None = None
     now = now or datetime.now(timezone.utc)
     result = dict(record)
     windows = []
-    for window in record.get("windows", []):
+    result["windows"] = windows
+    previous = record.get("windows")
+    if not isinstance(previous, (list, tuple)):
+        return result
+    for window in previous:
+        if not isinstance(window, dict):
+            continue
         item = dict(window)
         reset = timestamp(item.get("resets_at"))
         if reset:
@@ -149,5 +159,4 @@ def estimate_expired_windows(record: dict[str, Any], now: datetime | None = None
                 item["used_percent"] = 0.0
                 item["estimated"] = True
         windows.append(item)
-    result["windows"] = windows
     return result

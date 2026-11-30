@@ -5,13 +5,15 @@ import os
 import queue
 import subprocess
 import tempfile
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
-from quotacore.__main__ import collect
-from quotacore.providers import METADATA, claude, codex, copilot, gemini, jetbrains
+from quotacore.__main__ import collect, write_snapshot
+from quotacore.providers import METADATA, claude, codex, common, copilot, gemini, jetbrains
 from quotacore.schema import iso_now
 
 
@@ -68,6 +70,33 @@ class ProviderFailures(unittest.TestCase):
             self.assertIn(detail, records[provider]["error"])
         elif state != "OK":
             self.assertTrue(records[provider]["error"])
+        return records[provider]
+
+    def test_invalid_local_history_timestamp_recomputes_without_losing_provider(self):
+        settings = {name: {"enabled": True, "local_history": True} for name in ("claude", "gemini")}
+        (self.root / "config.json").write_text(json.dumps({"providers": settings}))
+        now = datetime(2026, 11, 3, 12).astimezone()
+        self.cache.write_text(json.dumps({"checked_at": now.isoformat(), "windows": [{"used_percent": 25}]}))
+        old_stamp = (now - timedelta(minutes=5)).isoformat()
+        future_stamp = (now + timedelta(minutes=5)).isoformat()
+        current = {"computed_at": now.isoformat(), "daily": []}
+        self.mock(claude, "detect", return_value=False)
+        for provider, name, state in ((claude, "claude", "NOT_INSTALLED"), (gemini, "gemini", "OK")):
+            with patch.object(provider, "datetime", wraps=datetime, create=True) as provider_clock, \
+                    patch("quotacore.providers.common.datetime", wraps=datetime) as shared_clock, \
+                    patch(f"quotacore.local_history.{name}_history", return_value=current) as parser:
+                provider_clock.now.side_effect = shared_clock.now.side_effect = lambda tz=None: now.astimezone(tz)
+                cached = {"computed_at": old_stamp, "daily": []}
+                self.assertIs(provider.read({"history": cached})["history"], cached)
+                parser.assert_not_called()
+                for stamp in (None, 42, future_stamp):
+                    with self.subTest(provider=name, stamp=stamp):
+                        previous = {"computed_at": stamp, "daily": []}
+                        result = provider.read({"history": previous})
+                        self.assertEqual(result["state"], state)
+                        self.assertIs(result["history"], current)
+                        parser.assert_called_once_with()
+                        parser.reset_mock()
 
     def test_key_file_missing_malformed_or_empty(self):
         for contents in (None, "{", ""):
@@ -78,6 +107,26 @@ class ProviderFailures(unittest.TestCase):
                     self.check_collection(provider, "AUTH_REQUIRED")
         self.http.assert_not_called()
 
+    def test_key_file_json_depth_failure_preserves_other_provider(self):
+        self.secrets.write_text('{"deepseek":"fixture"}', encoding="utf-8")
+        with patch.object(common, "json", wraps=json) as decoder:
+            decoder.loads.side_effect = RecursionError("JSON nesting limit")
+            self.check_collection("deepseek", "AUTH_REQUIRED")
+            decoder.loads.assert_called_once()
+        self.http.assert_not_called()
+
+    def test_blank_environment_key_falls_back_to_saved_key(self):
+        self.secrets.write_text('{"deepseek":"fixture-saved"}', encoding="utf-8-sig")
+        self.http.side_effect = lambda *args, **kwargs: io.BytesIO(
+            b'{"balance_infos":[{"currency":"USD","total_balance":"5"}]}'
+        )
+        for env_value, expected in ((" \t ", "fixture-saved"), (" fixture-env ", "fixture-env")):
+            with self.subTest(env_value=env_value):
+                with patch.dict(os.environ, {"DEEPSEEK_API_KEY": env_value}):
+                    self.check_collection("deepseek", "OK")
+                request = self.http.call_args.args[0]
+                self.assertEqual(request.get_header("Authorization"), f"Bearer {expected}")
+
     def test_claude_missing_malformed_and_expired_credentials(self):
         for contents in (None, "{", json.dumps({"claudeAiOauth": {"accessToken": "fixture", "expiresAt": 1}})):
             if contents is not None:
@@ -85,6 +134,180 @@ class ProviderFailures(unittest.TestCase):
             with self.subTest(contents=contents):
                 self.check_collection("claude", "AUTH_REQUIRED", "expired")
         self.http.assert_not_called()
+
+    def test_claude_expiry_compares_milliseconds_without_overflow(self):
+        now = time.time()
+        (self.root / "claude-observation.json").write_text(
+            json.dumps({"epoch": now, "five": 42}), encoding="utf-8",
+        )
+        for expiry in (-(10**400), int(now * 1000) - 1000):
+            with self.subTest(expiry=expiry):
+                self.auth.write_text(json.dumps({"claudeAiOauth": {
+                    "accessToken": "fixture", "expiresAt": expiry,
+                }}), encoding="utf-8")
+                record = self.check_collection("claude", "OK")
+                self.assertEqual(record["source"], "statusline")
+                self.assertEqual(record["windows"][0]["used_percent"], 42)
+        self.http.assert_not_called()
+
+        for expiry in (10**400, int(now * 1000) + 60_000):
+            with self.subTest(expiry=expiry):
+                self.auth.write_text(json.dumps({"claudeAiOauth": {
+                    "accessToken": "fixture", "expiresAt": expiry,
+                }}), encoding="utf-8")
+                self.http.side_effect = [io.BytesIO(b'{"five_hour":{"utilization":25}}')]
+                record = self.check_collection("claude", "OK")
+                self.assertEqual(record["source"], "oauth-usage")
+                self.assertEqual(record["windows"][0]["used_percent"], 25)
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_claude_malformed_window_text_does_not_block_snapshot_write(self):
+        utilization = {
+            "five_hour": {"utilization": 42},
+            "seven_day_\ud800": {"utilization": 99},
+            "limits": [
+                {"kind": "model", "group": "weekly", "scope": "Mod\ud800el", "percent": 99},
+                {"kind": "model\ud800", "scope": "Extra", "percent": 99},
+                {"kind": "model", "group": "weekly", "scope": "Modèle", "percent": 35},
+            ],
+        }
+        (self.root / "config.json").write_text(json.dumps({"providers": {
+            "claude": {"enabled": True}, "jetbrains": {"enabled": True},
+        }}), encoding="utf-8")
+        self.auth.write_text('{"claudeAiOauth":{"accessToken":"fixture"}}', encoding="utf-8")
+        self.http.side_effect = [io.BytesIO(json.dumps(utilization).encode("utf-8"))]
+        cache_file = self.root / ".claude.json"
+        cache_file.write_text(json.dumps({"cachedUsageUtilization": {
+            "fetchedAtMs": time.time() * 1000, "utilization": utilization,
+        }}), encoding="utf-8")
+
+        for source in ("oauth-usage", "cache"):
+            with self.subTest(source=source):
+                if source == "cache":
+                    self.auth.unlink()
+                result = write_snapshot()
+                saved = json.loads((self.root / "snapshot.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved, result)
+                records = {record["id"]: record for record in saved["providers"]}
+                self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 3)
+                self.assertEqual(records["claude"]["source"], source)
+                windows = records["claude"]["windows"]
+                self.assertEqual([window["used_percent"] for window in windows], [42, 35])
+                self.assertEqual(windows[1]["pool"]["label"], "Modèle")
+
+    def test_claude_live_plan_and_request_use_the_same_credentials(self):
+        first = {"accessToken": "fixture-first", "subscriptionType": "max"}
+        second = {"accessToken": "fixture-second", "subscriptionType": "pro"}
+        oauth = self.mock(claude, "_oauth", side_effect=[first, second])
+        self.http.side_effect = [io.BytesIO(b'{"five_hour":{"utilization":42}}')]
+
+        record = self.check_collection("claude", "OK")
+
+        self.assertEqual(record["plan"], "max")
+        self.assertEqual(record["source"], "oauth-usage")
+        self.assertEqual(record["windows"][0]["used_percent"], 42)
+        self.assertEqual(self.http.call_args.args[0].get_header("Authorization"), "Bearer fixture-first")
+        oauth.assert_called_once_with()
+
+    def test_claude_invalid_observation_time_uses_default_observation(self):
+        now = time.time()
+        default = self.root / "claude-observation.json"
+        default.write_text(json.dumps({"epoch": str(now), "five": 42}), encoding="utf-8")
+        override = self.root / "observation-override.json"
+
+        with patch.dict(os.environ, {"QUOTACORE_CLAUDE_OBSERVATION": str(override)}):
+            for stamp in (float("nan"), float("inf"), 10**400, now + 300):
+                with self.subTest(stamp=stamp):
+                    override.write_text(json.dumps({"epoch": stamp, "five": 99}), encoding="utf-8")
+                    record = self.check_collection("claude", "OK")
+                    self.assertEqual(record["source"], "statusline")
+                    self.assertEqual(record["captured_at"], common.timestamp(now))
+                    self.assertEqual(record["windows"][0]["used_percent"], 42)
+        self.http.assert_not_called()
+
+    def test_claude_invalid_cache_time_preserves_previous_quota(self):
+        (self.root / "snapshot.json").write_text(json.dumps({"providers": [
+            {"id": "claude", "windows": [{"id": "five_hour", "used_percent": 20}]},
+        ]}), encoding="utf-8")
+        cache_file = self.root / ".claude.json"
+        for stamp in (float("nan"), float("inf"), 10**400, 10**100):
+            with self.subTest(stamp=stamp):
+                cache_file.write_text(json.dumps({"cachedUsageUtilization": {
+                    "fetchedAtMs": stamp, "utilization": {"five_hour": {"utilization": 99}},
+                }}), encoding="utf-8")
+                record = self.check_collection("claude", "AUTH_REQUIRED")
+                self.assertTrue(record["stale"])
+                self.assertEqual(record["windows"][0]["used_percent"], 20)
+        self.http.assert_not_called()
+
+    def test_claude_invalid_scoped_window_id_does_not_hide_valid_quota(self):
+        now = datetime.now(timezone.utc)
+        reset = (now + timedelta(days=1)).isoformat()
+        captured = (now - timedelta(minutes=10)).isoformat()
+        (self.root / "claude-observation.json").write_text(json.dumps({"epoch": now.timestamp(), "five": 42}))
+        valid = {"id": "limit-weekly-sonnet", "pool": {"id": "sonnet"}, "used_percent": 35, "resets_at": reset}
+        invalid = [dict(valid, id=bad_id) for bad_id in (["bad"], {"bad": 1}, None, "", 42)]
+        (self.root / "snapshot.json").write_text(json.dumps({"providers": [
+            {"id": "claude", "captured_at": captured, "windows": invalid + [valid]},
+        ]}), encoding="utf-8")
+
+        record = self.check_collection("claude", "OK")
+
+        self.assertEqual(record["source"], "statusline")
+        self.assertEqual([window["id"] for window in record["windows"]], ["five", valid["id"]])
+        self.assertEqual(record["windows"][0]["used_percent"], 42)
+        self.assertEqual(record["windows"][1], dict(valid, stale=True, captured_at=captured))
+        self.http.assert_not_called()
+
+    def test_claude_json_depth_failure_falls_through_to_available_quota(self):
+        malformed = '{"too_deep":[]}'
+        auth = '{"claudeAiOauth":{"accessToken":"fixture"}}'
+        observation = json.dumps({"epoch": time.time(), "five": 42})
+        cache = json.dumps({"cachedUsageUtilization": {
+            "fetchedAtMs": time.time() * 1000, "utilization": {"five_hour": {"utilization": 31}},
+        }})
+        observation_file = self.root / "claude-observation.json"
+        override_file = self.root / "observation-override.json"
+        cache_file = self.root / ".claude.json"
+        saved_window = {"id": "five_hour", "used_percent": 20}
+        (self.root / "snapshot.json").write_text(json.dumps({"providers": [
+            {"id": "claude", "windows": [saved_window]},
+        ]}))
+
+        def load(value):
+            if value == malformed:
+                raise RecursionError("JSON nesting limit")
+            return json.loads(value)
+
+        cases = (
+            ("credentials", malformed, None, None, observation, cache, "OK", "statusline", 42),
+            ("HTTP", auth, malformed, None, observation, cache, "OK", "statusline", 42),
+            ("observation override", "{}", None, malformed, observation, cache, "OK", "statusline", 42),
+            ("default observation", "{}", None, None, malformed, cache, "OK", "cache", 31),
+            ("cache", "{}", None, None, None, malformed, "AUTH_REQUIRED", None, 20),
+        )
+        for name, credentials, live, override, local, cached, state, source, percent in cases:
+            with self.subTest(source=name), patch.dict(os.environ, {"QUOTACORE_CLAUDE_OBSERVATION": str(override_file)}), \
+                    patch.object(claude, "json", wraps=json) as decoder:
+                decoder.loads.side_effect = load
+                self.auth.write_text(credentials, encoding="utf-8")
+                for path, content in ((observation_file, local), (override_file, override), (cache_file, cached)):
+                    if content is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        path.write_text(content, encoding="utf-8")
+                response = io.BytesIO(live.encode("utf-8")) if live is not None else None
+                self.http.reset_mock()
+                self.http.side_effect = [response] if response else AssertionError("unexpected HTTP request")
+                record = self.check_collection("claude", state)
+                self.assertEqual(record.get("source"), source)
+                self.assertEqual(record["windows"][0]["used_percent"], percent)
+                self.assertEqual(record["stale"], source is None)
+                if response is not None:
+                    self.http.assert_called_once()
+                    self.assertTrue(response.closed)
+                else:
+                    self.http.assert_not_called()
 
     def test_http_failures_with_bom_credentials(self):
         self.secrets.write_text(json.dumps(dict.fromkeys(API_KEYS, "fixture")), encoding="utf-8-sig")
@@ -113,6 +336,18 @@ class ProviderFailures(unittest.TestCase):
                     self.http.assert_called_once()
                     if isinstance(case, int):
                         self.assertTrue(body.closed)
+
+    def test_http_json_depth_failure_preserves_other_provider(self):
+        self.secrets.write_text('{"deepseek":"fixture"}', encoding="utf-8")
+        response = io.BytesIO(b'{"balance_infos": []}')
+        self.http.side_effect = None
+        self.http.return_value = response
+        with patch.object(common, "json", wraps=json) as decoder:
+            decoder.loads.side_effect = [
+                {"deepseek": "fixture"}, RecursionError("JSON nesting limit"),
+            ]
+            self.check_collection("deepseek", "SCHEMA_CHANGED", "invalid JSON")
+        self.assertTrue(response.closed)
 
     def test_copilot_cli_has_no_usable_login(self):
         for outcome in (subprocess.CompletedProcess([], 1, stdout=""), subprocess.CompletedProcess([], 0, stdout=""),
@@ -157,6 +392,36 @@ class ProviderFailures(unittest.TestCase):
                 self.check_collection("gemini", state)
         self.run_cli.assert_not_called()
 
+    def test_gemini_snapshot_json_depth_failure_preserves_other_provider_and_last_quota(self):
+        previous = gemini.read_snapshot()
+        with patch.object(gemini, "json", wraps=json) as decoder:
+            decoder.loads.side_effect = RecursionError("JSON nesting limit")
+            self.check_collection("gemini", "SOURCE_UNAVAILABLE")
+            stale = gemini.read(previous)
+        self.assertEqual(stale["state"], "STALE")
+        self.assertTrue(stale["stale"])
+        self.assertEqual(stale["last_success_at"], previous["last_success_at"])
+        self.assertEqual(stale["windows"], previous["windows"])
+        self.run_cli.assert_not_called()
+
+    def test_stale_collection_keeps_valid_windows_beside_malformed_entries(self):
+        self.cache.unlink()
+        now = datetime.now(timezone.utc)
+        expired = {"id": "session", "used_percent": 60, "resets_at": (now - timedelta(hours=1)).isoformat()}
+        current = {"id": "weekly", "used_percent": 35, "resets_at": (now + timedelta(hours=1)).isoformat()}
+        path = self.root / "snapshot.json"
+        for windows, expected in (
+            ([None, expired, 7, current], [dict(expired, used_percent=0, estimated=True), current]),
+            ({"broken": True}, []),
+        ):
+            with self.subTest(windows=windows):
+                saved = json.dumps({"providers": [{"id": "gemini", "windows": windows}]})
+                path.write_text(saved, encoding="utf-8")
+                record = self.check_collection("gemini", "STALE")
+                self.assertEqual(record["windows"], expected)
+                self.assertTrue(record["stale"])
+                self.assertEqual(path.read_text(encoding="utf-8"), saved)
+
     def test_gemini_failed_refresh_preserves_cache(self):
         before = self.cache.read_bytes()
         for outcome in (subprocess.TimeoutExpired("fixture", 1), subprocess.CompletedProcess([], 1, stdout=""),
@@ -165,6 +430,22 @@ class ProviderFailures(unittest.TestCase):
                 self.run_cli.side_effect = [outcome]
                 self.assertNotEqual(gemini.refresh_gemini(), 0)
                 self.assertEqual(self.cache.read_bytes(), before)
+
+    def test_gemini_refresh_uses_last_quota_line_before_diagnostics(self):
+        def quota(fraction):
+            return json.dumps({"command": {"data": {"groups": [{
+                "name": "Core\u2028Preview", "buckets": [{"remaining_fraction": fraction}],
+            }]}}}, ensure_ascii=False)
+
+        for output, label in ((quota(0.75) + '\n{"diagnostic":"completed"}\n', "diagnostic"),
+                              (quota(0.5) + "\n" + quota(0.75) + '\n{"command":{"data":{"groups":[]}}}', "empty quota"),
+                              (quota(0.75) + '\n{broken', "invalid JSON")):
+            with self.subTest(trailer=label):
+                self.run_cli.side_effect = [subprocess.CompletedProcess([], 0, stdout=output)]
+                self.assertEqual(gemini.refresh_gemini(), 0)
+                window, = gemini.read_snapshot()["windows"]
+                self.assertEqual(window["used_percent"], 25)
+                self.assertEqual(window["pool"]["label"], "Core\u2028Preview")
 
     def test_gemini_invalid_capture_time_does_not_make_quota_look_fresh(self):
         raw = {"command": {"data": {"groups": [{"buckets": [{"remaining_fraction": 0.75}]}]}}}

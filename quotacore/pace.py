@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import Any
 
-from .providers.common import number
+from .numbers import number
 
 DEFAULT_CEILINGS = {"codex": 90.0, "gemini": 100.0, "claude": 90.0}
 MAX_WINDOW_MINUTES = (datetime.max - datetime.min) // timedelta(minutes=1)

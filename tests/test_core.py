@@ -101,9 +101,8 @@ class CoreTests(unittest.TestCase):
                                          {"Retry-After": "37"}, io.BytesIO())
         opener = mock.Mock()
         opener.open.side_effect = failure
-        with mock.patch.object(claude, "_oauth", return_value={"accessToken": "fixture-secret"}), \
-             mock.patch("urllib.request.build_opener", return_value=opener):
-            result = claude._live()
+        with mock.patch("urllib.request.build_opener", return_value=opener):
+            result = claude._live({"accessToken": "fixture-secret"})
         self.assertEqual(result[1], "RATE_LIMITED")
         self.assertEqual(claude.RETRY_AFTER, 37.0)
         self.assertNotIn("fixture-secret", result[2])

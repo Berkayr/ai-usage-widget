@@ -12,10 +12,20 @@ from quotacore import hooks
 from quotacore.consent import DISCLOSURES
 from quotacore.privacy import restrict_file
 from quotacore.providers import PROVIDERS
+from quotacore.providers.common import make_window
 from quotacore.schema import window_record
 
 
 class SchemaTests(unittest.TestCase):
+    def test_unrepresentable_duration_keeps_the_quota_reading(self):
+        for duration in (float("inf"), float("-inf")):
+            with self.subTest(duration=duration):
+                window = make_window("session", "Session", 42, "2030-01-01T12:00:00Z",
+                                     duration, "session")
+                self.assertIsNone(window["window_minutes"])
+                self.assertEqual(window["used_percent"], 42)
+                self.assertEqual(window["resets_at"], "2030-01-01T12:00:00+00:00")
+
     def test_window_percentage_is_bounded_and_zero_remains_visible(self):
         for raw, expected in ((-1, 0), (0, 0), (100, 100), (101, 100)):
             with self.subTest(raw=raw):
@@ -88,6 +98,23 @@ class HookTests(unittest.TestCase):
                 snapshot = save.call_args.args[1]
                 self.assertEqual(snapshot["seven"], 20.0)
                 self.assertNotIn("five", snapshot)
+
+    def test_claude_keeps_usage_when_reset_timestamp_is_invalid(self):
+        path = hooks.data_path("claude-observation.json")
+        for reset in (10**400, float("inf"), float("nan"), 10**12):
+            with self.subTest(reset=reset):
+                path.unlink(missing_ok=True)
+                payload = {"rate_limits": {
+                    "five_hour": {"used_percentage": 42, "resets_at": reset},
+                    "seven_day": {"used_percentage": 20, "resets_at": 1900000000},
+                }}
+                with patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                    self.assertEqual(hooks.run_hook("claude"), 0)
+                observed = json.loads(path.read_text(encoding="utf-8"))
+                self.assertNotIn("five_reset", observed)
+                self.assertEqual(observed["five"], 42)
+                self.assertEqual(observed["seven"], 20)
+                self.assertEqual(observed["seven_reset"], 1900000000)
 
     def test_observation_write_failure_still_runs_chained_hook(self):
         raw = '{"rate_limits":{"five_hour":{"used_percentage":42}}}'

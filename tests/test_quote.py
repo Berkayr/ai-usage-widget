@@ -7,6 +7,7 @@ from datetime import date
 from io import BytesIO
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 from quotacore import quote
 
 TODAY = date(2026, 11, 3)
@@ -119,9 +120,41 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual(result['status'], 'ok')
         self.assertEqual(result['cards'][0]['quote'], 'Fictional quote')
         self.assertEqual(result['cards'][0]['reason'], 'Daily pick')
+
+    def test_invalid_cached_diagnostics_preserve_todays_card(self):
+        card = {'quote': 'Fictional quote', 'author': 'Example Author',
+                'reason': "Legacy detail; Wikiquote's pick for November 3, 2026",
+                'source_url': 'https://example.invalid', 'license': 'CC BY-SA 4.0'}
+        for field, invalid in [('diagnostic', {'invalid': True}), ('anniversary_lookup', None),
+                               ('anniversary_lookup', ['invalid'])]:
+            with self.subTest(field=field, invalid=invalid):
+                quote.atomic_json(quote.data_path('quote-cache.json'), {
+                    'attempt_date': TODAY.isoformat(), 'status': 'ok',
+                    'cards': [{**card, field: invalid}],
+                })
+                with patch.object(quote, 'fetch', side_effect=AssertionError('Unexpected fetch')):
+                    result = quote.daily_quote(enabled=True, today=TODAY)
+                self.assertEqual(result['status'], 'ok')
+                self.assertEqual(result['anniversary_lookup'], 'ok')
+                self.assertEqual(result['cards'][0]['quote'], card['quote'])
+                self.assertEqual(result['cards'][0]['diagnostic'], 'Legacy detail')
     def test_uncertain_anniversary_falls_back(self):
         self.assertIsNone(quote.anniversary({'claims': {'P569': []}}, 'P569', TODAY, 'Born'))
         self.assertEqual(quote.select([{'quote':'Fictional', 'anniversaries':{}}], 'born')[0]['quote'], 'Fictional')
+
+    def test_anniversary_requires_the_wikidata_gregorian_calendar(self):
+        entity = self.response('www.wikidata.org', {})['entities']['Q1']
+        value = entity['claims']['P569'][0]['mainsnak']['datavalue']['value']
+        for calendar, expected in (
+            ('https://example.invalid/entity/Q1985727', None),
+            ('http://www.wikidata.org/entity/fake-Q1985727', None),
+            ('http://www.wikidata.org/entity/Q1985786', None),
+            ('http://www.wikidata.org/entity/Q1985727', 'Born on this day, 1769'),
+            ('https://www.wikidata.org/entity/Q1985727', 'Born on this day, 1769'),
+        ):
+            with self.subTest(calendar=calendar):
+                value['calendarmodel'] = calendar
+                self.assertEqual(quote.anniversary(entity, 'P569', TODAY, 'Born'), expected)
 
     def test_mixed_preserves_priority_and_deduplicates(self):
         cards=[{'quote':'First','author':'Writer One','said_year':'1815','anniversaries':{'born':'Born on this day, 1769'}}, {'quote':'Second','author':'Writer Two','anniversaries':{'died':'Died on this day, 2000'}}]
@@ -181,6 +214,25 @@ class HistoricalQuoteTests(unittest.TestCase):
             pages = [c.args[1]['page'] for c in http.call_args_list if c.args[0] == 'en.wikiquote.org']
             self.assertTrue(pages[-1].endswith('2005'))
             self.assertTrue(all(c.kwargs['timeout'] <= 8 for c in http.call_args_list))
+
+    def test_unpaired_surrogates_do_not_block_daily_pool_cache(self):
+        def response(host, params, **kwargs):
+            data = self.historical_response(host, params, **kwargs)
+            if host == 'en.wikiquote.org' and params['page'].endswith('2026'):
+                data['parse']['wikitext'] = data['parse']['wikitext'].replace('Recent\n', 'Café\ud800\n')
+            if host == 'www.wikidata.org' and params['titles'] == 'Born Author':
+                data['entities']['Born Author']['descriptions'] = {'en': {'value': 'Writer\udfff'}}
+            return data
+
+        with patch.object(quote, 'request', side_effect=response):
+            result = quote.daily_quote(enabled=True, today=TODAY)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['cards'][0]['quote'], 'Café\ufffd')
+        with patch.object(quote, 'request', side_effect=AssertionError('Unexpected request')):
+            cached = quote.daily_quote(enabled=True, mode='born', today=TODAY)['cards'][0]
+        self.assertEqual(cached['quote'], 'Birthday')
+        self.assertEqual(cached['reason'], 'Born on this day, 1949')
+        self.assertEqual(cached['author_description'], 'Writer\ufffd')
 
     def test_explicit_fallback_reasons(self):
         cards = [{'quote': 'Daily', 'reason': 'Daily pick', 'kind': 'qotd'},
@@ -309,6 +361,66 @@ class HistoricalQuoteTests(unittest.TestCase):
         self.assertEqual([c['quote'] for c in cards], ['Recent', 'Memorial', 'Speech', 'Extra'])
         self.assertTrue(all(not c['anniversaries'] for c in cards))
 
+    def test_json_depth_error_in_response_preserves_other_pages_and_authors(self):
+        loads = json.loads
+        corrupt = b'{"too_deep": []}'
+
+        def decode(raw):
+            if raw == corrupt:
+                raise RecursionError('JSON nesting limit')
+            return loads(raw)
+
+        def open_response(request, **kwargs):
+            url = urlsplit(request.full_url)
+            params = {key: values[0] for key, values in parse_qs(url.query).items()}
+            if params.get('page', '').endswith('2026') or params.get('titles') == 'Born Author':
+                return BytesIO(corrupt)
+            return BytesIO(json.dumps(self.historical_response(url.hostname, params)).encode())
+
+        with patch.object(quote, 'build_opener') as opener, patch.object(quote.json, 'loads', side_effect=decode):
+            opener.return_value.open.side_effect = open_response
+            result = quote.daily_quote(enabled=True, mode='died', today=TODAY)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['anniversary_lookup'], 'failed: invalid Wikidata response')
+        self.assertEqual([card['quote'] for card in result['cards']], ['Memorial'])
+
+    def test_json_depth_error_in_cache_allows_a_new_round(self):
+        corrupt = '{"too_deep": []}'
+        quote.data_path('quote-cache.json').write_text(corrupt, encoding='utf-8')
+        loads = json.loads
+
+        def decode(raw):
+            if raw == corrupt:
+                raise RecursionError('JSON nesting limit')
+            return loads(raw)
+
+        with patch.object(quote.json, 'loads', side_effect=decode), \
+                patch.object(quote, 'request', side_effect=self.historical_response):
+            result = quote.daily_quote(enabled=True, mode='born', today=TODAY)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual([card['quote'] for card in result['cards']], ['Birthday'])
+
+    def test_malformed_author_metadata_preserves_the_pool_and_anniversaries(self):
+        def response(host, params, **kwargs):
+            data = self.historical_response(host, params, **kwargs)
+            if host == 'www.wikidata.org' and params['titles'] == 'Born Author':
+                entity = data['entities']['Born Author']
+                entity['claims']['P31'][:0] = [{'mainsnak': None}, {'mainsnak': {'datavalue': None}}]
+                entity['descriptions'] = {'en': {'value': ['invalid description']}}
+                data['entities'] = {'invalid': None, 'partial': {'sitelinks': []}, 'valid': entity}
+            if host == 'www.wikidata.org' and params['titles'] == 'Died Author':
+                data['entities']['Died Author']['descriptions'] = {'en': {'value': 'Fictional essayist'}}
+            return data
+
+        with patch.object(quote, 'request', side_effect=response):
+            born = quote.daily_quote(enabled=True, mode='born', today=TODAY)
+            died = quote.daily_quote(enabled=True, mode='died', today=TODAY)
+        self.assertEqual(born['status'], 'ok')
+        self.assertEqual(born['cards'][0]['reason'], 'Born on this day, 1949')
+        self.assertEqual(born['cards'][0]['author_description'], '')
+        self.assertEqual(died['cards'][0]['reason'], 'Died on this day, 1957')
+        self.assertEqual(died['cards'][0]['author_description'], 'Fictional essayist')
+
     def test_page_deadline_reserves_identity_budget(self):
         with patch.object(quote, 'monotonic', side_effect=[0, 0, 0, 33, 33]), \
              patch.object(quote, 'request') as http:
@@ -335,6 +447,24 @@ class HistoricalQuoteTests(unittest.TestCase):
         claim['rank'] = 'normal'
         claim['mainsnak']['datavalue']['value']['precision'] = 10
         self.assertIsNone(quote.anniversary(entity, 'P569', TODAY, 'Born'))
+
+    def test_malformed_date_claims_preserve_other_anniversaries(self):
+        def response(host, params, **kwargs):
+            data = self.historical_response(host, params, **kwargs)
+            if host == 'www.wikidata.org' and params['titles'] == 'Born Author':
+                claims = data['entities']['Born Author']['claims']['P569']
+                valid = claims[0]['mainsnak']['datavalue']['value']
+                claims.extend({'mainsnak': {'datavalue': {'value': {**valid, **invalid}}}}
+                              for invalid in ({'precision': None}, {'calendarmodel': None},
+                                              {'time': ['+1950-11-03T00:00:00Z']}))
+            return data
+
+        with patch.object(quote, 'request', side_effect=response):
+            born = quote.daily_quote(enabled=True, mode='born', today=TODAY)
+            died = quote.daily_quote(enabled=True, mode='died', today=TODAY)
+        self.assertEqual(born['status'], 'ok')
+        self.assertEqual([card['reason'] for card in born['cards']], ['Born on this day, 1949'])
+        self.assertEqual([card['reason'] for card in died['cards']], ['Died on this day, 1957'])
 
     def test_large_author_does_not_discard_other_anniversaries(self):
         from io import BytesIO

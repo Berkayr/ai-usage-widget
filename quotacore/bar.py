@@ -35,7 +35,7 @@ def limit_visibility():
             root = Path.home() / ".config"
     try:
         value = json.loads((root / "ai-usage" / "settings.json").read_text(encoding="utf-8"))["limitVisibility"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -119,7 +119,7 @@ def render(format="plain", providers=None, window="session"):
         value = json.loads(data_path("snapshot.json").read_text(encoding="utf-8"))
         if not isinstance(value, dict) or not isinstance(value.get("providers"), list):
             value = {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         value = {}
     result = report(value, providers, window, visibility=limit_visibility())
     if format == "json":

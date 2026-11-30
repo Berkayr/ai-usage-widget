@@ -16,6 +16,8 @@ LIMIT = 1_048_576
 FIRST_YEAR = 2005
 MAX_PAGES = 22
 ROUND_SECONDS = 40
+GREGORIAN_CALENDARS = ('http://www.wikidata.org/entity/Q1985727',
+                       'https://www.wikidata.org/entity/Q1985727')
 API_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 USER_AGENT = 'AI-Usage/0.1 (https://github.com/Berkayr/AI-Usage)'
 
@@ -33,7 +35,10 @@ def request(host, params, *, timeout=8):
         raise
     if len(raw) > LIMIT:
         raise ValueError('Response exceeds limit')
-    data = json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except RecursionError as exc:
+        raise ValueError('Invalid API object') from exc
     if not isinstance(data, dict): raise ValueError('Invalid API object')
     return data
 
@@ -74,6 +79,7 @@ def clean(value):
     value = re.sub(r"<[^>]*>|'{2,}", '', value)
     # Layout dimensions occasionally arrive as positional quote arguments.
     value = re.sub(r'(?<!\w)\d+(?:\.\d+)?(?:px|em|rem|pt)\b', '', value, flags=re.I)
+    value = re.sub(r'[\ud800-\udfff]', '\ufffd', value)
     value = ' '.join(value.split())
     return re.sub(r'\s+([,.;:!?%])', r'\1', value)[:6000]
 
@@ -94,11 +100,29 @@ def param(raw, name):
             return value
     return ''
 
+def _nested_value(value, *keys):
+    for key in keys:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
+
 def anniversary(entity, prop, today, verb):
-    claims = [c for c in entity.get('claims', {}).get(prop, []) if c.get('rank') != 'deprecated']
+    candidates = _nested_value(entity, 'claims', prop)
+    if not isinstance(candidates, list):
+        return None
+    claims = [c for c in candidates if isinstance(c, dict) and c.get('rank') != 'deprecated']
     preferred = [c for c in claims if c.get('rank') == 'preferred']
-    values = [c.get('mainsnak', {}).get('datavalue', {}).get('value', {}) for c in preferred or claims]
-    dates = {v.get('time', '') for v in values if v.get('precision', 0) >= 11 and v.get('calendarmodel', '').endswith('Q1985727')}
+    dates = set()
+    for claim in preferred or claims:
+        try:
+            value = claim['mainsnak']['datavalue']['value']
+            precision, calendar, stamp = value['precision'], value['calendarmodel'], value['time']
+        except (KeyError, TypeError):
+            continue
+        if (type(precision) is int and precision >= 11
+                and calendar in GREGORIAN_CALENDARS and isinstance(stamp, str)):
+            dates.add(stamp)
     if len(dates) == 1:
         m = re.fullmatch(r'\+(\d+)-(\d{2})-(\d{2})T.*', dates.pop())
         if m and (int(m[2]), int(m[3])) == (today.month, today.day):
@@ -146,7 +170,7 @@ def author_entities(cards, deadline):
             if not isinstance(entities, dict):
                 raise ValueError('Invalid API object')
             for entity in entities.values():
-                if entity.get('sitelinks', {}).get('enwikiquote', {}).get('title') == title and is_human(entity):
+                if _nested_value(entity, 'sitelinks', 'enwikiquote', 'title') == title and is_human(entity):
                     by_title[title] = entity
             lookups[title] = 'ok'
         except API_ERRORS as error:
@@ -164,8 +188,9 @@ def author_entities(cards, deadline):
 
 
 def is_human(entity):
-    return any(c.get('mainsnak', {}).get('datavalue', {}).get('value', {}).get('id') == 'Q5'
-               for c in entity.get('claims', {}).get('P31', []))
+    claims = _nested_value(entity, 'claims', 'P31')
+    return isinstance(claims, list) and any(
+        _nested_value(claim, 'mainsnak', 'datavalue', 'value', 'id') == 'Q5' for claim in claims)
 
 
 def fetch(today):
@@ -194,7 +219,8 @@ def fetch(today):
     for card in cards:
         title = card.pop('author_page')
         entity = by_title.get(title, {})
-        card['author_description'] = clean(entity.get('descriptions', {}).get('en', {}).get('value', ''))
+        description = _nested_value(entity, 'descriptions', 'en', 'value')
+        card['author_description'] = clean(description) if isinstance(description, str) else ''
         card['anniversary_lookup'] = lookups.get(title, 'no author identity')
         if card['anniversary_lookup'].startswith('failed:'):
             card['diagnostic'] = 'Anniversary lookup failed (see anniversary_lookup)'
@@ -341,6 +367,9 @@ def read_cache(path):
         if cache:
             cache['cards'] = [c for c in cache['cards'] if isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ('quote', 'author', 'reason', 'source_url', 'license'))]
             for card in cache['cards']:
+                for key in ('diagnostic', 'anniversary_lookup'):
+                    if not isinstance(card.get(key), str):
+                        card.pop(key, None)
                 if 'anniversaries' in card and not isinstance(card['anniversaries'], dict):
                     del card['anniversaries']
                 card['quote'] = clean(card['quote'])
@@ -353,5 +382,5 @@ def read_cache(path):
                     diagnostics = [card.get('diagnostic', '')] + [part for part in parts if part not in reasons]
                     if any(diagnostics):
                         card['diagnostic'] = '; '.join(filter(None, diagnostics))
-    except (OSError, ValueError): cache = {}
+    except (OSError, ValueError, RecursionError): cache = {}
     return cache
