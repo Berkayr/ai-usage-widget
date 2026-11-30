@@ -8,6 +8,7 @@ import { aggregateHistory } from '../app/src/history.js';
 import { createRenderer } from '../app/src/themes/shared/render.js';
 import { renderRound } from '../app/src/themes/shared/round.js';
 import { limitsMarkup } from '../app/src/themes/shared/all-limits.js';
+import { allLimitsSnapshot } from '../docs/tools/all-limits-fixture.mjs';
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object') return value;
@@ -289,6 +290,23 @@ test('portrait all limits follows the main cards after switching from circle', (
   const cards = orderedProviders(applyLimits(providers, {...portrait, showExtraWindows: false}), portrait);
   assert.deepEqual(cards.map(provider => provider.id), ['claude', 'codex']);
   assert.deepEqual(panelIds(portrait), cards.map(provider => provider.id));
+});
+
+test('the All limits preview preserves Codex reset times in projected meters', () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const codex = allLimitsSnapshot(now).providers.find(provider => provider.id === 'codex');
+  const meters = codex.limit_meters.filter(meter => meter.unit === '%');
+  assert.equal(meters.length, codex.windows.length);
+  for (const window of codex.windows) {
+    const expected = new Date(now + window.resets_in_minutes * 60000).toISOString();
+    assert.equal(window.resets_at, expected, window.id);
+    assert.equal(meters.find(meter => meter.source_window_id === window.id)?.resets_at, expected, window.id);
+  }
+  const groups = visibleLimitMeters([codex], {showExtraWindows: true});
+  const html = limitsMarkup(groups, now);
+  assert.ok(html.includes('<strong>5-hour</strong>'));
+  assert.match(html, /<time datetime="[^"]+" title="[^"]+">3h 28m<\/time>/);
+  assert.doesNotMatch(html, /Reset time unavailable/);
 });
 
 test('Codex reset credits show an exact count and the next reported expiry', () => {

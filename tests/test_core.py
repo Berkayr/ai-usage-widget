@@ -276,6 +276,10 @@ class CoreTests(unittest.TestCase):
             exchange.side_effect = None
             exchange.return_value = (quota, None)
             self.assertEqual(codex.read(stale)["limit_meters"], [])
+            for key in ("resetCredits", "reset_credits"):
+                with self.subTest(undocumented_count=key):
+                    exchange.return_value = ({**quota, key: 3}, None)
+                    self.assertEqual(codex.read()["limit_meters"], [])
             for invalid in (None, -1, False, 2.0, "2", 2**53, 10**400):
                 exchange.return_value = ({**quota, "rateLimitResetCredits": {"availableCount": invalid}}, None)
                 self.assertEqual(codex.read()["limit_meters"], [])
@@ -295,7 +299,10 @@ class CoreTests(unittest.TestCase):
 
     def test_codex_writes_reset_credit_count_and_reported_dates_into_snapshot(self):
         captured = "2030-01-01T00:00:00+00:00"
-        quota = {"rate_limits": {"primary": {"used_percent": 4}}, "reset_credits": 3}
+        quota = {
+            "rateLimits": {"primary": {"usedPercent": 4}},
+            "rateLimitResetCredits": {"availableCount": 3, "credits": None},
+        }
         config = {"initialized": True, "providers": {key: {"enabled": key == "codex"} for key in PROVIDERS}}
         with mock.patch.object(__main__, "load_config", return_value=config), \
              mock.patch.object(codex, "detect", return_value=True), \
@@ -305,10 +312,10 @@ class CoreTests(unittest.TestCase):
              mock.patch.object(codex, "_exchange", return_value=(quota, None)):
             for with_details in (False, True):
                 if with_details:
-                    quota["rate_limit_reset_credits"] = {"available_count": 3, "credits": [
-                        {"status": "available", "expires_at": 1893456002},
-                        {"status": "available", "expires_at": 1893456001},
-                    ]}
+                    quota["rateLimitResetCredits"]["credits"] = [
+                        {"status": "available", "expiresAt": 1893456002},
+                        {"status": "available", "expiresAt": 1893456001},
+                    ]
                 __main__.write_snapshot()
                 snapshot_json = json.loads(data_path("snapshot.json").read_text(encoding="utf-8"))
                 record = next(row for row in snapshot_json["providers"] if row["id"] == "codex")

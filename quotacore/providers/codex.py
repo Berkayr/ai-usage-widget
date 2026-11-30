@@ -405,8 +405,7 @@ def windows_from_response(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
 def reset_credit_meter(payload, captured_at):
     summary = payload.get("rateLimitResetCredits", payload.get("rate_limit_reset_credits"))
     summary = summary if isinstance(summary, dict) else {}
-    count = summary.get("availableCount", summary.get("available_count",
-                        payload.get("resetCredits", payload.get("reset_credits"))))
+    count = summary.get("availableCount", summary.get("available_count"))
     if type(count) is not int or not 0 <= count < 2**53:
         return None
     row = meter_record("meter/main/reset-credits", "Reset credits", "credits", remaining=count)

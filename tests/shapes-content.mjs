@@ -95,16 +95,24 @@ test('Codex reset credits fit the All limits panel at compact widget sizes', {
         primary: false, credit_expiries: [expiry]},
     ],
   }]};
-  for (const [shape, width, height, badge] of [
-    ['portrait', 700, 700, true], ['portrait', 145, 700, false],
+  for (const [shape, width, height, badge, sizePreset] of [
+    ['portrait', 408, 700, true, 'Large'], ['portrait', 340, 700, false, 'Medium'],
+    ['portrait', 145, 700, false],
     ['pill', 340, 100, false], ['square', 330, 330, false],
   ]) {
     await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    await b.evaluate(`__AI_USAGE_DEMO__.setWorkArea(${JSON.stringify(sizePreset
+      ? [{width: 1920, height: 1080, scale: 1, primary: true}] : [])})`);
     await b.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify({
       shape, theme: 'system', scale: 100, showExtraWindows: true, historyEnabled: false,
       quoteEnabled: false, widgetProviders: ['codex'],
+      ...(sizePreset && {sizeMode: 'fixed', sizePreset, fineTune: 100}),
     })})`);
     await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(fixture)})`);
+    if (sizePreset) {
+      assert.equal(await b.evaluate("document.querySelector('#widget').getBoundingClientRect().width"),
+        width, `Portrait ${sizePreset} fitted width`);
+    }
     assert.equal(await b.evaluate(`document.querySelector('.reset-credit-badge')?.checkVisibility() ?? false`),
       badge, `${shape} ${width} badge visibility`);
     await b.evaluate("document.querySelector('.all-limits-trigger').click()");

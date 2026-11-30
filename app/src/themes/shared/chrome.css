@@ -239,7 +239,7 @@ dialog.all-limits-panel::backdrop { background: #0006; }
 .all-limits-list time { text-align: right; }
 .all-limits-list .all-limits-expiry { text-align: start; }
 .reset-credit-badge { display: none; }
-@container (min-width: 24rem) {
+@container (min-width: 384px) {
   :root[data-shape=portrait] .reset-credit-badge { display: inline-block; max-inline-size: 45%; }
 }
 .all-limits-row-top { display: flex; justify-content: space-between; align-items: baseline; gap: .4em; }

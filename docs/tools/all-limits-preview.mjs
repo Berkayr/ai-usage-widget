@@ -1,43 +1,12 @@
 // Offline captures of the production widget and Settings using fictional quotas.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fittedGeometry, normalizeSize } from '../../app/src/sizing.js';
-import { RESET_CREDIT_METER_ID, visibleLimitMeters } from '../../app/src/limits.js';
+import { allLimitsSnapshot } from './all-limits-fixture.mjs';
 import { browser } from './browser-harness.mjs';
 
 const output = 'docs/tools/out/all-limits';
 const monitor = { name: 'Synthetic display', width: 1920, height: 1080, scale: 1, primary: true };
-const sample = JSON.parse(await readFile(new URL('../../app/src/sample-providers-a1.json', import.meta.url), 'utf8'));
-
-function extraWindow(base, id, poolId, poolLabel, label, used_percent) {
-  return { ...base, id, label, used_percent, hidden_by_default: true, pool: { id: poolId, label: poolLabel } };
-}
-
-const providers = sample.providers.filter(p => ['claude', 'codex', 'gemini'].includes(p.id)).map(provider => {
-  const [session, weekly] = provider.windows;
-  let windows = provider.windows;
-  if (provider.id === 'claude') windows = [
-    session, weekly,
-    extraWindow(weekly, 'seven_day_opus', 'opus', 'Opus', 'Opus · weekly', 17),
-    extraWindow(weekly, 'seven_day_sonnet', 'sonnet', 'Sonnet', 'Sonnet · weekly', 35)
-  ];
-  if (provider.id === 'codex') windows = [
-    session, weekly,
-    extraWindow(session, 'nova-primary', 'nova', 'Nova', 'Nova · 5 hour', 14),
-    extraWindow(weekly, 'nova-secondary', 'nova', 'Nova', 'Nova · 7 day', 52)
-  ];
-  if (provider.id === 'gemini') windows = windows.map(window => window.id.startsWith('claude-')
-    ? extraWindow(window, window.id, 'claude-and-gpt-models', 'Claude and GPT models', window.label, window.used_percent)
-    : window);
-  const record = { id: provider.id, label: provider.label, plan: 'DEMO', state: 'OK', windows };
-  if (record.id === 'codex') {
-    const [group] = visibleLimitMeters([record], { showExtraWindows: true });
-    record.limit_meters = group.pools.flatMap(pool => pool.meters);
-    record.limit_meters.push({ id: RESET_CREDIT_METER_ID, label: 'Reset credits', unit: 'credits',
-      remaining: 3, primary: false, credit_expiries: [new Date(Date.now() + 86400000).toISOString()] });
-  }
-  return record;
-});
 const extraLabels = [
   'Opus · weekly', 'Sonnet · weekly', 'Nova · 5-hour', 'Nova · weekly',
   'Claude and GPT models · weekly', 'Claude and GPT models · 5-hour', 'Reset credits: 3'
@@ -171,12 +140,19 @@ try {
   for (const [name, sizePreset, fineTune, showExtraWindows] of [
     ['narrow-off', 'Small', 50, false],
     ['narrow-on', 'Small', 50, true],
-    ['default-on', 'Medium', 100, true]
+    ['default-on', 'Medium', 100, true],
+    ['credits-scrolled', 'Small', 50, true],
+    ['credits-badge', 'Large', 100, true]
   ]) {
+    const scrollToEnd = name === 'credits-scrolled';
+    const captureBadge = name === 'credits-badge';
     const settings = normalizeSize({
       theme: 'system', shape: 'portrait', sizeMode: 'fixed', sizePreset, fineTune,
-      position: 'Top right', fitHeight: true, showExtraWindows, separatePools: false
+      position: 'Top right', fitHeight: true, showExtraWindows, separatePools: false,
+      ...(scrollToEnd && { providerOrder: ['claude', 'gemini', 'codex'] })
     });
+    const snapshot = allLimitsSnapshot();
+    const { providers } = snapshot;
     const geometry = fittedGeometry(settings, providers.length, monitor);
     const width = Math.round(geometry.width);
     let height = Math.ceil(geometry.height);
@@ -185,17 +161,9 @@ try {
     await b.navigate(path, `location.search === ${JSON.stringify(path.slice(1))} && window.__AI_USAGE_DEMO__`);
     await b.evaluate(`(async () => {
       const api = window.__AI_USAGE_DEMO__;
-      const now = Date.now();
-      const stamp = new Date(now).toISOString();
       await api.setWorkArea([${JSON.stringify(monitor)}]);
       await api.setSettings(${JSON.stringify(settings)});
-      const providers = ${JSON.stringify(providers)}.map(provider => ({
-        ...provider, captured_at: stamp,
-        windows: provider.windows.map(w => ({
-          ...w, resets_at: new Date(now + w.resets_in_minutes * 60000).toISOString()
-        }))
-      }));
-      await api.setSnapshot({ generated_at: stamp, providers });
+      await api.setSnapshot(${JSON.stringify(snapshot)});
     })()`);
     await waitForLayout();
 
@@ -205,7 +173,17 @@ try {
     if (providerCount !== providers.length) closed.issues.push('Expected ' + providers.length + ' provider cards');
     const hasTrigger = await b.evaluate('Boolean(document.querySelector(".all-limits-trigger"))');
     if (hasTrigger !== showExtraWindows) closed.issues.push('All limits button does not match the setting');
-    if (!showExtraWindows || !hasTrigger) {
+    if (captureBadge) {
+      const visible = await b.evaluate(`(() => {
+        const badge = document.querySelector('.reset-credit-badge');
+        return document.querySelector('#widget').getBoundingClientRect().width >= 384 &&
+          badge?.textContent === 'Reset credits: 3' &&
+          badge.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+          badge.getClientRects().length > 0;
+      })()`);
+      if (!visible) closed.issues.push('The reset credit badge is not visible in a widget at least 384 px wide');
+    }
+    if (!showExtraWindows || !hasTrigger || captureBadge) {
       await capture(name, width, height, closed);
       continue;
     }
@@ -222,7 +200,26 @@ try {
       await setViewport(width, height);
     }
     await waitForLayout();
+    if (scrollToEnd) {
+      await b.evaluate(`(() => {
+        const list = document.querySelector('.all-limits-list');
+        list.scrollTop = list.scrollHeight;
+      })()`);
+      await waitForLayout();
+    }
     const open = await audit(widgetRoot);
+    if (scrollToEnd) {
+      const creditVisible = await b.evaluate(`(() => {
+        const list = document.querySelector('.all-limits-list');
+        const row = list.querySelector('.all-limits-expiry')?.closest('li');
+        if (!row?.checkVisibility() || row.querySelector('strong')?.textContent !== 'Reset credits: 3') return false;
+        const bounds = list.getBoundingClientRect();
+        const credit = row.getBoundingClientRect();
+        return list.scrollTop > 0 && list.scrollHeight - list.clientHeight - list.scrollTop <= 1 &&
+          credit.top >= bounds.top - 1 && credit.bottom <= bounds.bottom + 1;
+      })()`);
+      if (!creditVisible) open.issues.push('The reset credit row is not fully visible at the end of the limits list');
+    }
     const missing = await b.evaluate(`(() => {
       const labels = [...document.querySelectorAll('.all-limits-row-top > strong')].map(label => label.textContent);
       return ${JSON.stringify(extraLabels)}.filter(label => !labels.includes(label));

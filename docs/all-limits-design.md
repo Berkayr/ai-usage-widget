@@ -35,7 +35,7 @@ The installed `codex-cli 0.171.0` generated the app-server schema offline with `
 | `v2/NullableGetAccountRateLimitsParams.json:12–18` | `excludeResetCreditDetails` can suppress a separate lookup while retaining the available count. The initial implementation uses the current RPC request with no new parameter. |
 | `v2/RateLimitSnapshot.ts:10–18`, `v2/CreditsSnapshot.ts:5`, `v2/SpendControlLimitSnapshot.ts:5` | Separate evidence for ordinary balance/availability (`credits`) and individual spend control (`individualLimit`). Both still need explicit typed adapter support. Leave them for follow-up. |
 
-The existing quota read provides `availableCount` or a count-only `reset_credits` field. **All limits** shows the count, including zero, and **Next reported expiry** for the earliest valid future `expiresAt` among available detail rows. Details can be partial. Null, expired and invalid dates are omitted, and stale counts retain their original capture time. The snapshot stores the count and the reported dates, without credit IDs, backend text or account IDs.
+The existing quota read provides the count in `rateLimitResetCredits.availableCount`, even when `credits` is null. **All limits** shows the count, including zero, and **Next reported expiry** for the earliest valid future `expiresAt` among available detail rows. Details can be partial. Null, expired and invalid dates are omitted, and stale counts retain their original capture time. The snapshot stores the count and the reported dates, without credit IDs, backend text or account IDs.
 
 ## Meter contract
 
