@@ -3,7 +3,7 @@
 from math import isfinite
 
 from ..schema import iso_now, meter_record, provider_record
-from .common import failed_record, timestamp
+from .common import failed_record
 
 
 def _has_more(payload, first):
@@ -35,14 +35,7 @@ def _page_total(payload, amount, first):
     return total, has_more
 
 
-def previous_month_spend(prev, requested_at):
-    captured = timestamp(prev.get("captured_at")) if prev else None
-    if captured is not None and captured[:7] != requested_at.date().isoformat()[:7]:
-        return None
-    return prev
-
-
-def read_cost_report(meta, prev, fetch_page, amount, *, requested_at, divisor=1):
+def read_cost_report(meta, prev, fetch_page, amount, divisor=1):
     total = 0.0
     cursor = None
     seen = set()
@@ -60,7 +53,7 @@ def read_cost_report(meta, prev, fetch_page, amount, *, requested_at, divisor=1)
         if not has_more:
             captured = iso_now()
             return provider_record(meta["id"], meta["label"], state="OK", source="api",
-                                   captured_at=requested_at.isoformat(), last_success_at=captured, experimental=True,
+                                   captured_at=captured, last_success_at=captured, experimental=True,
                                    meters=[meter_record("month-spend", "This month", "USD", used=total / divisor)])
         cursor = payload.get("next_page")
         try:

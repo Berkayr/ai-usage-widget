@@ -44,26 +44,6 @@ mod tests {
     }
 
     #[test]
-    fn atomic_rename_into_snapshot_path_wakes_reader() {
-        let path = Path::new("/fixture/snapshot.json");
-        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
-            .add_path("/fixture/snapshot.json.tmp".into())
-            .add_path(path.into());
-
-        assert!(relevant(&event, path));
-    }
-
-    #[test]
-    fn rename_away_from_snapshot_path_does_not_wake_reader() {
-        let path = Path::new("/fixture/snapshot.json");
-        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
-            .add_path(path.into())
-            .add_path("/fixture/snapshot.json.bak".into());
-
-        assert!(!relevant(&event, path));
-    }
-
-    #[test]
     fn paired_rename_requires_a_destination_path() {
         let path = Path::new("/fixture/snapshot.json");
         let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)));
@@ -99,7 +79,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "A paired rename currently treats its source path as a content update"]
     fn rename_away_from_snapshot_path_does_not_wake_reader() {
         let path = Path::new("/fixture/snapshot.json");
         let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
@@ -110,13 +89,18 @@ mod tests {
 
     #[test]
     fn fingerprint_emits_absence_and_reappearance_once_each() {
-        let mut fingerprint = Fingerprint::default();
-        let snapshot = Some(serde_json::json!({"providers": [1]}));
-        assert!(fingerprint.changed(&snapshot));
-        assert!(fingerprint.changed(&None));
-        assert!(!fingerprint.changed(&None));
-        assert!(fingerprint.changed(&snapshot));
-        assert!(!fingerprint.changed(&snapshot));
+        for value in [
+            serde_json::json!({"providers": [1]}),
+            serde_json::json!({"generated_at": "fixture", "providers": [1]}),
+        ] {
+            let mut fingerprint = Fingerprint::default();
+            let snapshot = Some(value);
+            assert!(fingerprint.changed(&snapshot));
+            assert!(fingerprint.changed(&None));
+            assert!(!fingerprint.changed(&None));
+            assert!(fingerprint.changed(&snapshot));
+            assert!(!fingerprint.changed(&snapshot));
+        }
     }
 
     #[test]
@@ -134,17 +118,6 @@ mod tests {
         let formatted = Some(serde_json::from_str("{\n  \"providers\": [ 1 ]\n}").unwrap());
         assert!(state.changed(&compact));
         assert!(!state.changed(&formatted));
-    }
-
-    #[test]
-    fn fingerprint_emits_absence_and_reappearance_once_each() {
-        let mut state = Fingerprint::default();
-        let snapshot = Some(serde_json::json!({"generated_at": "fixture", "providers": [1]}));
-        assert!(state.changed(&snapshot));
-        assert!(state.changed(&None));
-        assert!(!state.changed(&None));
-        assert!(state.changed(&snapshot));
-        assert!(!state.changed(&snapshot));
     }
 
     #[test]

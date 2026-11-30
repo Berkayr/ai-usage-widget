@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from unittest import mock
 
 from quotacore.paths import atomic_json, data_path
-from quotacore.providers import claude
+from quotacore.providers import claude, common
 
 
 class ClaudeProviderTests(unittest.TestCase):
@@ -164,7 +164,7 @@ class ClaudeProviderTests(unittest.TestCase):
 
     def test_bad_history_timestamp_is_recomputed(self):
         config = {"providers": {"claude": {"local_history": True}}}
-        before = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        before = datetime(2026, 11, 30, 19, tzinfo=timezone.utc)
 
         class Clock(datetime):
             @classmethod
@@ -177,7 +177,7 @@ class ClaudeProviderTests(unittest.TestCase):
             with (self.subTest(computed_at=computed_at),
                   mock.patch("quotacore.paths.load_config", return_value=config),
                   mock.patch("quotacore.local_history.claude_history", return_value=fresh),
-                  mock.patch.object(claude, "datetime", Clock)):
+                  mock.patch.object(common, "datetime", Clock)):
                 prior = {"history": {"computed_at": computed_at}}
                 self.assertIs(claude.read(prior)["history"], fresh)
 

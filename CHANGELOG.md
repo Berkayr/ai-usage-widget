@@ -152,13 +152,12 @@ Notable changes are recorded here.
 
 * Delayed Gemini statusline and manual refresh updates preserve newer saved quota readings.
 * Codex account history discards future daily buckets before applying its 180-day limit.
-* OpenAI and Anthropic no longer show the previous month's spend when a refresh in a new UTC month fails.
 * Gemini usage history counts a generation when a valid step timestamp follows a future timestamp.
 * DeepSeek, Moonshot, SiliconFlow, and OpenRouter retain their last readings as stale when a refresh returns an invalid primary balance response.
 * Usage history preserves valid daily token counts and marks malformed counts as unknown.
 * Concurrent daily quote requests on Windows share the cached result even when the first request takes longer than the initial file-lock retry window.
 * Usage history keeps hourly data unavailable on days without local records and still shows measured zeros.
-* OpenAI and Anthropic retain the last complete monthly spend as stale when a report page is malformed.
+* OpenAI and Anthropic retain the last complete monthly spend as stale when a refresh fails, including after a UTC month rollover.
 * Usage history only shows a price estimate when the selected period contains priced data.
 * Additional widgets can save cleared color and work area overrides independently of Main.
 * Saved size presets use their standard scale when fine tuning is unset.

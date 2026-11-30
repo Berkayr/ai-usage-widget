@@ -700,25 +700,27 @@ class ProviderResponseTests(unittest.TestCase):
                 self.assertEqual(result["captured_at"], previous["captured_at"])
                 self.assertEqual(result["last_success_at"], previous["last_success_at"])
 
-    def test_admin_spend_fallback_respects_the_request_month_in_utc(self):
+    def test_admin_spend_keeps_last_completed_total_across_utc_month_boundary(self):
         before = datetime(2026, 11, 30, 23, 59, tzinfo=timezone.utc)
         after = datetime(2026, 12, 1, 0, 1, tzinfo=timezone.utc)
         for provider in ("openai_admin", "anthropic_admin"):
             module = PROVIDERS[provider]
-            with (self.subTest(provider=provider), patch.object(module, "datetime") as clock,
-                  patch.object(costs, "iso_now", return_value=after.isoformat())):
-                clock.now.return_value = before
-                previous, _ = read_keyed(provider, RESPONSES[provider])
-                clock.now.return_value = after
-                result, _ = read_keyed(provider, None, previous=previous)
-                self.assert_no_data(result)
-                self.assertEqual(previous["captured_at"], before.isoformat())
-                self.assertEqual(previous["last_success_at"], after.isoformat())
+            for completed_at in (before, after):
+                with (self.subTest(provider=provider, completed_at=completed_at),
+                      patch.object(module, "datetime") as clock,
+                      patch.object(costs, "iso_now", return_value=completed_at.isoformat())):
+                    clock.now.return_value = before
+                    previous, _ = read_keyed(provider, RESPONSES[provider])
+                    self.assertEqual(previous["state"], "OK")
+                    self.assertEqual(previous["captured_at"], completed_at.isoformat())
+                    self.assertEqual(previous["last_success_at"], completed_at.isoformat())
 
-                previous["captured_at"] = "2026-11-30T19:00:00-05:00"
-                result, _ = read_keyed(provider, None, previous=previous)
-                self.assertTrue(result["stale"])
-                self.assertEqual(result["meters"], previous["meters"])
+                    clock.now.return_value = after
+                    result, _ = read_keyed(provider, None, previous=previous)
+                    self.assertEqual(result["state"], "SCHEMA_CHANGED")
+                    self.assertTrue(result["stale"])
+                    for field in ("meters", "captured_at", "last_success_at"):
+                        self.assertEqual(result[field], previous[field])
 
     def test_admin_spend_rejects_replayed_pages_before_requesting_them(self):
         for provider in ("openai_admin", "anthropic_admin"):

@@ -220,6 +220,8 @@ Gemini quota support requires Antigravity. Direct Gemini CLI quota collection is
 
 The widget marks cached readings as stale and can show sign-in, rate-limit, subscription, source or response-format errors on an enabled provider’s card. Missing measurements appear as unknown. The widget hides disabled providers and providers whose required source is absent at setup.
 
+If the OpenAI or Anthropic spend refresh fails, the stale total can come from an earlier UTC month.
+
 ## Platforms
 
 | Environment | Status |
