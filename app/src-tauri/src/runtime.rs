@@ -118,6 +118,49 @@ mod tests {
         assert!(choose(&root, None, true, |_| None).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn passive_doctor_and_refresh_can_collect_concurrently() {
+        use std::{fs, sync::Barrier, thread};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let runtime = choose(&root, None, cfg!(windows), probe).unwrap();
+        let state = std::env::temp_dir().join(format!("quotacore-concurrent-{}", std::process::id()));
+        fs::create_dir_all(&state).unwrap();
+        let config = br#"{"initialized":true,"providers":{}}"#;
+        fs::write(state.join("config.json"), config).unwrap();
+        let mut doctor = runtime.collector(&root, "doctor", &[]);
+        let mut refresh = runtime.collector(&root, "write", &["--print".into()]);
+        for command in [&mut doctor, &mut refresh] {
+            for key in ["QUOTACORE_HOME", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
+                command.env(key, &state);
+            }
+            command.env("PYTHONIOENCODING", "utf-8");
+        }
+
+        let start = Barrier::new(2);
+        let collect = |command| {
+            start.wait();
+            super::super::collector::run(command, Duration::from_secs(10))
+        };
+        let (doctor, refresh) = thread::scope(|scope| {
+            let doctor = scope.spawn(|| collect(doctor));
+            let refresh = collect(refresh);
+            (doctor.join().unwrap(), refresh)
+        });
+        let persisted = fs::read(state.join("snapshot.json"));
+        let current_config = fs::read(state.join("config.json"));
+        fs::remove_dir_all(state).unwrap();
+
+        let doctor: serde_json::Value = serde_json::from_slice(&doctor.unwrap()).unwrap();
+        let refresh: serde_json::Value = serde_json::from_slice(&refresh.unwrap()).unwrap();
+        assert_eq!(doctor["live"], false);
+        assert_eq!(current_config.unwrap(), config);
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&persisted.unwrap()).unwrap(), refresh);
+        let providers = doctor["providers"].as_array().unwrap();
+        assert!(!providers.is_empty());
+        assert!(providers.iter().all(|record| record["state"] == "DISABLED"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn linux_real_system_and_explicit_override() {

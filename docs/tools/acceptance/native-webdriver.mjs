@@ -42,7 +42,6 @@ async function writeSnapshotFixture() {
     }
   }
 }
-await writeSnapshotFixture();
 const env = {...process.env, HOME:join(root,'home'), ...(windows ? {} : {USERPROFILE:join(root,'home')}),
   AI_USAGE_TEST_CONFIG_HOME:config, APPDATA:config, LOCALAPPDATA:join(root,'data'), XDG_CONFIG_HOME:config,
   XDG_DATA_HOME:join(root,'data'), XDG_CACHE_HOME:join(root,'cache'),
@@ -177,16 +176,13 @@ try {
   await click('#provider-onboarding button');
   await waitFor(async()=>JSON.parse(await readFile(join(state,'config.json'),'utf8')).initialized,'Start did not initialize provider consent');
   assert(Object.values(JSON.parse(await readFile(join(state,'config.json'),'utf8')).providers).every(p=>!p.enabled));
-  // Finish collection while everything is disabled, then install display fixtures.
+  // Start re-enables the button only after its own refresh finishes.
+  await waitFor(()=>execute("return !document.querySelector('#provider-onboarding button').disabled"),'Onboarding refresh did not finish');
+  // Use the real refresh while providers are disabled, before installing fictional data.
   await asyncScript("window.__TAURI_INTERNALS__.invoke('refresh_now')");
   await writeFile(join(state,'config.json'),JSON.stringify({initialized:true,providers:Object.fromEntries(ids.map(id=>[id,{enabled:['claude','codex','gemini'].includes(id)}]))}));
   await writeSnapshotFixture();
-  await waitFor(async()=>{
-    if(await execute("return document.querySelectorAll('.provider-card').length>0")) return true;
-    // A startup collector may finish after refresh_now and replace the fixture.
-    await writeSnapshotFixture();
-    return false;
-  },'Fictional snapshot was not rendered');
+  await waitFor(()=>execute("return document.querySelectorAll('.provider-card').length>0"),'Fictional snapshot was not rendered');
   let medium, small;
   for(const shape of ['portrait','landscape','square','circle','pill']) for(const preset of ['Small','Medium','Large','X-Large','2X-Large']) {
     await openSettings();
