@@ -42,6 +42,12 @@ test('Settings sidebar browser behavior', {skip}, async t => {
         state.calls.push(cmd);
         if (cmd === state.fail) throw Error('Synthetic failure: ' + cmd);
         if (cmd === 'load_settings') {const value = structuredClone(disk); if (state.mismatch) delete value.fineTune; return value;}
+        if (cmd === 'get_queue') return {
+          counts:{pending:1,running:1,finished:1},next_at:'2026-11-30T18:00:00Z',
+          jobs:[{id:state.queueTestId ?? 'a1137c3316284493901fc044916995c8',provider:'codex',state:'pending',result:null,exit_code:null,next_at:'2026-11-30T18:00:00Z'},
+            {id:'03fd8eec09d2459f93bee81782861ef9',provider:'claude',state:'running',result:null,exit_code:null,next_at:null},
+            {id:'27127fc12a204c42a7458167d5204f2c',provider:'claude',state:'finished',result:'failed',exit_code:7,next_at:null}]
+        };
         if (cmd === 'get_snapshot') return {snapshot:{providers:['claude','codex'].map(id => ({id,state:'OK'}))}};
         if (cmd === 'get_provider_config') return {initialized:true,providers:{claude:{enabled:true,local_history:state.historyPermission},codex:{enabled:true,local_history:state.codexHistory},gemini:{enabled:false,local_history:state.geminiHistory}},disclosures:{claude:'Synthetic quota metadata',codex:'Synthetic quota metadata'},detected:{}};
         if (cmd === 'set_local_history') {state[{claude:'historyPermission',codex:'codexHistory',gemini:'geminiHistory'}[args.provider]]=args.enabled;return;}
@@ -65,7 +71,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     const native = window.__FAKE_NATIVE__, wait = () => new Promise(r => setTimeout(r,30));
     const visible = () => [...document.querySelectorAll('[data-category]')].filter(t => !t.hidden);
     check($('#status').dataset.state === 'clean', 'Initialization: ' + $('#status').textContent);
-    check(visible().map(t => t.dataset.category).join() === 'general,quote,theme,colors,shape-size,display,providers,history,about', 'Linux categories');
+    check(visible().map(t => t.dataset.category).join() === 'general,quote,theme,colors,shape-size,display,providers,history,queue,about', 'Linux categories');
     check(!document.querySelector('[data-category=appearance]'), 'Appearance category removed');
     const kids = id => [...$(id).children].filter(el => !el.classList.contains('widget-reset'));
     check(kids('#category-shape-size')[1].classList.contains('shape-picker'), 'Shape is the first Shape & Size control');
@@ -82,6 +88,18 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
     check(document.activeElement.dataset.category === 'about', 'End skips hidden Taskbar');
     check(visible().filter(t => t.tabIndex === 0).length === 1, 'Roving tab stop');
+    $('[data-category=queue]').click();await wait();
+    check($('#queue-status').textContent === 'Pending 1 · Running 1 · Finished 1', 'Queue counts');
+    check($('#queue-next').textContent.includes('Next estimated eligibility'), 'Queue estimate');
+    check($('#queue-jobs').children.length === 3 && $('#queue-jobs').textContent.includes('Exit code 7'), 'Queue rows and exit code');
+    native.queueTestId='<img src=x onerror=window.queueInjected=true>';$('#queue-refresh').click();await wait();
+    check($('#queue-jobs').textContent.includes(native.queueTestId) && !$('#queue-jobs img') && !window.queueInjected, 'Queue metadata renders as text');
+    delete native.queueTestId;
+    check($('#status').dataset.state === 'clean', 'Viewing queue leaves settings clean');
+    native.fail='get_queue';$('#queue-refresh').click();await wait();
+    check($('#queue-status').textContent.includes('Queue unavailable') && !$('#queue-jobs').children.length, 'Queue read failure');
+    native.fail=null;$('#queue-refresh').click();await wait();
+    check($('#queue-jobs').children.length === 3, 'Queue refresh recovers');
     $('[data-category=history]').click();
     const layout=$('#history-panel-layout'),historyMode=$('#history-mode');
     check(layout.disabled,'Panel layout disabled outside side panel');
@@ -177,6 +195,13 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     check(native.saves.at(-1).userPalettes.length === 0 && $('#save').disabled, 'Last palette deletion Save');
     return 'PASS: keyboard, Save/Revert, live preview without persistence, placement draft, errors, serde read-back, close/reopen, provider layout and user palettes';
   })()`));
+  if (screenshots) {
+    await b.evaluate(`document.querySelector('[data-category=queue]').click()`);
+    await b.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    await mkdir(screenshots, {recursive:true});
+    const {data} = await b.cdp('Page.captureScreenshot',{format:'png'});
+    await writeFile(join(screenshots, 'queue.png'), Buffer.from(data, 'base64'));
+  }
   await b.evaluate(`localStorage.setItem('settings-category','appearance')`);
   await b.navigate('/?settings&sample', 'window.__SETTINGS_READY__');
   assert.equal(await b.evaluate(`document.querySelector('[aria-selected=true]').dataset.category`), 'theme', 'Legacy appearance category maps to Theme');
@@ -184,7 +209,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
   assert.equal(await b.evaluate(`(${JSON.stringify(bindings)}).every(id => document.getElementById(id))`), true, 'All original binding IDs exist');
   assert.equal(await b.evaluate(`document.querySelector('#category-history').querySelectorAll('input,select').length`), 10);
   assert.equal(await b.evaluate(`/coming soon/i.test(document.querySelector('#category-history').textContent)`), false);
-  assert.equal(await b.evaluate(`document.querySelectorAll('#settings>section').length`), 10);
+  assert.equal(await b.evaluate(`document.querySelectorAll('#settings>section').length`), 11);
   const destinations = {
     general:['start-at-login','show-extra-windows','autostart-status'],
     quote:['quote-enabled','quote-mode','quote-position','quote-navigation'],
@@ -193,6 +218,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     'shape-size':['scale','size-mode','fit-screen','reset-fine-tune','fit-height','match-physical-size','fit-fraction','fit-fine-tune','widget-provider-choices'],
     display:['reserved-top','reserved-bottom','position','place','lock-position','monitor-map','map-widget','placement-monitor','snap','disconnected','fallback-monitor','save-position','cancel-position','linux-layer','linux-margin','linux-monitor'],
     providers:['provider-settings','provider-order','featured-provider','featured-position','provider-colors'],
+    queue:['queue-refresh','queue-status','queue-next','queue-jobs'],
     taskbar:['taskbar-enabled','taskbar-style','taskbar-theme','taskbar-window','taskbar-bars'],
     about:['runtime-diagnostics','app-version','data-folder']
   };
@@ -205,6 +231,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     for (const platform of ['linux','windows']) {
       await b.navigate('/?settings&sample&platform=' + platform, 'window.__SETTINGS_READY__');
       assert.equal(await b.evaluate(`document.querySelector('[data-category=taskbar]').hidden`), platform !== 'windows');
+      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), platform !== 'linux');
       for (const width of [900,559,400]) {
         await b.cdp('Emulation.setDeviceMetricsOverride',{width,height:width === 900 ? 680 : 480,deviceScaleFactor:1,mobile:false});
         await b.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
@@ -257,9 +284,9 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     return 'PASS: settings remain available across ' + themes.length + ' themes';
   })()`));
   assert.equal(await b.evaluate(`document.querySelectorAll('input[type=checkbox]:not([role=switch])').length`), 0, 'Every boolean uses a switch');
-  assert.equal(await b.evaluate(`document.querySelectorAll('[data-category] svg').length`), 10, 'Consistent menu SVGs');
+  assert.equal(await b.evaluate(`document.querySelectorAll('[data-category] svg').length`), 11, 'Consistent menu SVGs');
   assert.equal(await b.evaluate(`document.querySelectorAll('fieldset:not(.settings-group)').length`), 0, 'Every group has a separate card');
   const contrast = await auditSettings(b);
   assert.deepEqual(contrast.failures, [], 'Chrome text contrast');
-  console.log('PASS: ten categories, original bindings, platform visibility, History controls, storage, ' + combinations + ' responsive combinations, light/dark contrast');
+  console.log('PASS: eleven categories, original bindings, platform visibility, History and Queue controls, storage, ' + combinations + ' responsive combinations, light/dark contrast');
 });

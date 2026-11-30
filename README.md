@@ -103,7 +103,7 @@ Cached data stays marked, sign-in failures ask for attention, and unavailable qu
 
 ### Your desktop, your settings
 
-Settings open in a separate, resizable window with ten sidebar categories: **General**, **Quote**, **Theme**, **Colors**, **Shape & Size**, **Display**, **Providers**, **History**, **Taskbar** and **About**. The sidebar becomes horizontal tabs in narrow windows. Changes preview live; **Save** keeps them, while **Revert** or **Discard** restores saved settings. Change layout in General, the daily quote in Quote, themes in Theme, palettes and colors in Colors, card shape and size in Shape & Size, placement in Display, collection and card order in Providers, and optional log access in History. Calm uses neutral usage ink below 50%, soft amber from 50% and muted red from 80%. Mono adds hollow warning marks and inverse percentage labels. Choose 10, 20 or 30 meter marks; XS uses 10. Optional monitor scale compensation and the fixed type scale are explained in the [design standard](docs/design-spec.md).
+Settings open in a separate, resizable window with sidebar categories including **General**, **Quote**, **Theme**, **Colors**, **Shape & Size**, **Display**, **Providers**, **History** and **About**. Linux adds **Queue** and Windows adds **Taskbar**. The sidebar becomes horizontal tabs in narrow windows. Changes preview live; **Save** keeps them, while **Revert** or **Discard** restores saved settings. Change layout in General, the daily quote in Quote, themes in Theme, palettes and colors in Colors, card shape and size in Shape & Size, placement in Display, collection and card order in Providers, and optional log access in History. Calm uses neutral usage ink below 50%, soft amber from 50% and muted red from 80%. Mono adds hollow warning marks and inverse percentage labels. Choose 10, 20 or 30 meter marks; XS uses 10. Optional monitor scale compensation and the fixed type scale are explained in the [design standard](docs/design-spec.md).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png">
@@ -222,6 +222,13 @@ Stable marks recorded live-source checks; beta adapters still need live-account 
 | Xfce, Cinnamon, MATE, i3 and other X11 desktops | Positioning/panel paths available; community testing wanted |
 
 [Linux details](docs/linux.md) explain the GTK3 layer-shell dependency, GNOME fallback and distribution differences.
+
+## Command queue on Linux
+
+Use `python3 -m quotacore queue add --provider codex --when reset -- codex exec "Review the tests"`
+to schedule a command from your project. Check its state in **Settings → Queue**
+or with `python3 -m quotacore queue list`. The queue uses the existing local quota
+snapshot. See [queue usage and optional systemd setup](docs/plans/queue.md).
 
 ## How it works
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run eligible AI Usage queue jobs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -m quotacore queue run-due
+TimeoutStartSec=infinity
+StandardOutput=null
+StandardError=null

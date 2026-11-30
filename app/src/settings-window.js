@@ -13,6 +13,7 @@ import {quotePrivacy} from './quote.js';
 import {differingKeys, equalSettings} from './settings-compare.js';
 import {layoutControls} from './settings-layout.js';
 import {settingsMarkup} from './settings-markup.js';
+import {mountQueue} from './settings-queue.js';
 import {settingsCategories, mountNavigation, decorateRows, decorateGroups} from './settings-navigation.js';
 import {effectiveWidget, splitWidget, widgetChangeCount} from './settings-widgets.js';
 import {mountWidgetPicker} from './settings-widget-picker.js';
@@ -597,7 +598,12 @@ const aboutInfo = sectionBlock(sections.about, 'AI Usage', []);
 sections.about.querySelector('h1').after(aboutInfo);
 aboutInfo.insertAdjacentHTML('beforeend', `<p class="setting-note">Version <span id="app-version"></span></p><p class="setting-note" id="data-folder"></p>`);
 $('#app-version').textContent = version;
-const navigation = mountNavigation(sections);
+const queue = mountQueue(sections.queue, () => sample
+    ? {counts: {pending: 0, running: 0, finished: 0}, next_at: null, jobs: []}
+    : invoke('get_queue'));
+const navigation = mountNavigation(sections, id => {
+  if (id === 'queue') queue.refresh();
+});
 
 function renderHistoryPreview() {
   const mode=draft.historyMode, stacked=draft.historyPanelLayout !== 'single';
@@ -1457,6 +1463,7 @@ try {
     await subscription(listen('snapshot', event => {
       snapshotProviders = event.payload.snapshot?.providers ?? [];
       renderControls();
+      if (!sections.queue.hidden) queue.refresh();
     }));
     await subscription(
         listen('settings-reopened', () => loadSession().catch(error)));

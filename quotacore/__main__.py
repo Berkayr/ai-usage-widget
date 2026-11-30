@@ -235,7 +235,11 @@ def main(argv: list[str] | None = None) -> int:
     pace_parser.add_argument("--from-file")
     pace_parser.add_argument("--no-log", action="store_true", help="skip history appends; still update pace state")
     pace_parser.add_argument("--purge", action="store_true", help="delete pace history and state without collecting")
+    from . import queue
+    queue_parser = queue.register(sub)
     args = parser.parse_args(argv)
+    if args.command == "queue":
+        return queue.dispatch(args, queue_parser)
     if args.command == "history":
         from .local_history import HISTORY_DAYS, claude_history, gemini_history
         gemini = args.provider == "gemini"
