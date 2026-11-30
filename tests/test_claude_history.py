@@ -48,6 +48,18 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.assertEqual(result["totals"]["unpriced_tokens"], 7)
         self.assertIsNone(next(m["cost"] for m in result["models"] if m["model"] == "unknown-model"))
 
+    def test_only_known_models_and_their_dated_versions_use_listed_prices(self):
+        usage = {"input_tokens": 1_000_000}
+        models = ["claude-opus-5", "claude-opus-5-5-20261101", "claude-opus-5-99"]
+        self.add("a.jsonl", [self.row(str(i), str(i), model=model, usage=usage)
+                             for i, model in enumerate(models)])
+
+        result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+
+        self.assertEqual({row["model"]: row["cost"] for row in result["models"]},
+                         dict(zip(models, [5.0, 4.0, None])))
+        self.assertEqual(result["totals"], {"tokens": 3_000_000, "cost": 9.0, "unpriced_tokens": 1_000_000})
+
     def test_window_is_180_local_calendar_days_including_today(self):
         old_tz = os.environ.get("TZ")
         os.environ["TZ"] = "Europe/Warsaw"
@@ -93,6 +105,57 @@ class ClaudeHistoryTests(unittest.TestCase):
         (self.root / "b.jsonl").write_bytes(b'\xff\xfe"usage" \xff\n')
         result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
         self.assertIsNotNone(result)
+        self.assertEqual(result["totals"]["tokens"], 160)
+
+    def test_invalid_utf8_does_not_hide_valid_rows_in_the_same_file(self):
+        first = json.dumps(self.row()).encode("utf-8")
+        last = json.dumps(self.row("m2", "r2")).encode("utf-8")
+        now = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        (self.root / "a.jsonl").write_bytes(b"\n".join([first, b'{"usage":"\xff"}', last]))
+        result = claude_history(now, self.root)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["totals"]["tokens"], 320)
+
+    def test_deeply_nested_json_does_not_hide_valid_rows(self):
+        depth = sys.getrecursionlimit() + 100
+        path = self.add("a.jsonl", [self.row("before", "before")])
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write('\n{"usage":' + "[" * depth + "0" + "]" * depth + "}\n")
+            handle.write(json.dumps(self.row("after", "after")))
+
+        result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+        self.assertEqual(result["totals"]["tokens"], 320)
+
+    def test_overflowing_usage_does_not_replace_valid_streaming_row(self):
+        usage = {"output_tokens": 10 ** 400}
+        self.add("a.jsonl", [self.row(), self.row(usage=usage), self.row("m2", "r2")])
+        result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+        self.assertEqual(result["totals"]["tokens"], 320)
+
+    def test_unpaired_surrogate_does_not_break_utf8_history(self):
+        self.add("a.jsonl", [self.row(), self.row(model="invalid\ud800", usage={"output_tokens": 200}),
+                             self.row("m2", "r2", model="model-\U0001f680")])
+
+        result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+        encoded = json.dumps(result, ensure_ascii=False).encode("utf-8")
+
+        self.assertEqual(json.loads(encoded)["totals"]["tokens"], 320)
+        self.assertEqual({row["model"] for row in result["models"]}, {"claude-opus-5-5", "model-\U0001f680"})
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX named pipes")
+    def test_does_not_open_named_pipe_with_jsonl_extension(self):
+        self.add("regular.jsonl", [self.row()])
+        pipe = self.root / "pipe.jsonl"
+        os.mkfifo(pipe)
+        original_open = Path.open
+
+        def guarded_open(path, *args, **kwargs):
+            self.assertNotEqual(path, pipe, "opening a pipe without a writer blocks history collection")
+            return original_open(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", guarded_open):
+            result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
+
         self.assertEqual(result["totals"]["tokens"], 160)
 
     def test_today_hourly_uses_local_date_deduplicates_and_excludes_future(self):

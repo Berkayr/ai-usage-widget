@@ -52,6 +52,13 @@ class PrivacyTests(unittest.TestCase):
 
 
 class HookTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = patch.dict(os.environ, QUOTACORE_HOME=temp.name)
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_claude_persists_only_quota_fields_at_valid_bounds(self):
         data = {
             "account": {"email": "fixture@example.invalid"},
@@ -61,10 +68,10 @@ class HookTests(unittest.TestCase):
                 "seven_day": {"used_percentage": 100, "resets_at": 1900000000},
             },
         }
-        with tempfile.TemporaryDirectory() as root:
-            with patch.dict(os.environ, QUOTACORE_HOME=root), patch("sys.stdin", io.StringIO(json.dumps(data))):
-                self.assertEqual(hooks.run_hook("claude"), 0)
-            observed = json.loads((Path(root) / "claude-observation.json").read_text(encoding="utf-8"))
+        with patch("sys.stdin", io.StringIO(json.dumps(data))):
+            self.assertEqual(hooks.run_hook("claude"), 0)
+        path = hooks.data_path("claude-observation.json")
+        observed = json.loads(path.read_text(encoding="utf-8"))
         self.assertIsInstance(observed.pop("epoch"), float)
         self.assertEqual(observed, {"five": 0.0, "seven": 100.0, "seven_reset": 1900000000.0})
 

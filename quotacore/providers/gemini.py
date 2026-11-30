@@ -46,18 +46,14 @@ def _window_minutes(value: Any) -> int | None:
     if not isinstance(value, str):
         return None
     text = value.strip().lower()
-    try:
-        if text.endswith("h"):
-            return int(float(text[:-1]) * 60)
-        if text.endswith("m"):
-            return int(float(text[:-1]))
-        if text.endswith("d"):
-            return int(float(text[:-1]) * 1440)
-        if text.endswith("w"):
-            return int(float(text[:-1]) * 10080)
-    except ValueError:
+    scale = {"h": 60, "m": 1, "d": 1440, "w": 10080}.get(text[-1:])
+    if scale is None:
         return None
-    return None
+    try:
+        minutes = int(float(text[:-1]) * scale)
+    except (ValueError, OverflowError):
+        return None
+    return minutes if minutes > 0 else None
 
 
 def _group_pool(group: dict[str, Any], group_index: int, buckets: list[Any],
@@ -143,10 +139,10 @@ def read_snapshot() -> dict[str, Any] | None:
         return None
     if not isinstance(data, dict):
         return None
+    capture_field = "checked_at"
     # Accept normalized hook records and agy's raw /usage response.
     if isinstance(data.get("command"), dict):
         windows, plan = windows_from_usage(data)
-        captured = timestamp(data.get("checked_at")) or iso_now()
         source = "agy-usage"
     else:
         raw_windows = data.get("windows")
@@ -180,9 +176,11 @@ def read_snapshot() -> dict[str, Any] | None:
                 window["hidden_by_default"] = True
             windows.append(window)
         plan = data.get("plan") if isinstance(data.get("plan"), str) else None
-        captured = timestamp(data.get("checked_at") or data.get("captured_at")) or iso_now()
+        if not data.get("checked_at") and "captured_at" in data:
+            capture_field = "captured_at"
         source = data.get("source") if data.get("source") in ("agy-usage", "agy-statusline") else "agy-statusline"
-    if not windows:
+    captured = timestamp(data[capture_field]) if capture_field in data else iso_now()
+    if not windows or captured is None:
         return None
     # Visible windows first, then session before weekly, keeping the provider's order otherwise.
     rank = {"session": 0, "weekly": 1, "model": 2, "other": 3}

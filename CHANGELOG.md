@@ -10,6 +10,30 @@ Notable changes are recorded here.
 * Codex quota refreshes on Windows keep reading when a reply arrives between pipe checks. Malformed replies are skipped, and a timed-out refresh releases its output pipe.
 * JetBrains AI credit readings use the timestamp of the file that supplied the credits. If the newest file disappears before it opens, the reader tries the next newest file.
 * DeepSeek rejects balance reports with a missing or invalid total instead of showing an empty successful reading.
+* Pace history keeps existing entries when a single new entry exceeds the log size limit.
+* Gemini quota snapshots with an invalid capture timestamp no longer appear fresh.
+* Gemini keeps quota percentages when a window duration is invalid or overflows.
+* Pace history skips corrupt lines and preserves valid entries when appending new records.
+* Claude status-line observations retain newer quota readings when an older observation finishes late.
+* The Antigravity status-line hook writes Gemini quota observations to the configured snapshot path.
+* Claude local usage history keeps valid entries on both sides of a log line with invalid UTF-8.
+* Claude local usage history skips overflowing token counters and retains valid token and cost totals.
+* Codex local usage history ignores future-dated events before updating the cumulative token count.
+* Claude and Codex local usage history preserve valid records when a log line exceeds the JSON decoder's nesting limit.
+* Claude local usage history leaves unlisted model versions unpriced and retains their token counts.
+* Gemini local usage history can recover a generation's time from a later step or the previous generation when a step timestamp is out of range.
+* Claude local usage history skips records with invalid Unicode model names so the rest of the summary can be written as UTF-8.
+* Claude local usage history opens only regular log files, avoiding stalls on named pipes.
+* Gemini local usage history excludes records with out-of-range Protobuf field numbers or varints from token totals.
+* Pace history records valid reset events even when earlier saved entries are malformed.
+* Pace calculations use the existing window-type fallback when the reported duration is invalid.
+* Panel output keeps valid quota rows when a snapshot contains malformed provider IDs.
+* Pace calculations use the provider default when a configured ceiling is invalid.
+* Pace reports keep valid provider data when a snapshot contains a malformed window list.
+* Panel output clamps very large integer percentages to the existing 0–100 range without aborting.
+* Pace calculations ignore Boolean usage values so they cannot change quota recommendations.
+* Pace reports preserve other quota windows when a rolled reset date is out of range.
+* Pace calculations use the current snapshot when the saved profile data has an invalid shape.
 
 ## [0.2.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.0...v0.2.1) (2026-11-28)
 

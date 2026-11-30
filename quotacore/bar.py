@@ -56,7 +56,12 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
         old_snapshot = age > 10 * 60
     except (TypeError, ValueError, AttributeError):
         old_snapshot = False
-    records = {p.get("id"): p for p in snapshot.get("providers", []) if isinstance(p, dict)}
+    records = {}
+    for provider in snapshot.get("providers", []):
+        if isinstance(provider, dict):
+            provider_id = provider.get("id")
+            if isinstance(provider_id, str) and provider_id.strip():
+                records[provider_id] = provider
     if providers is None:
         providers = [key for key, p in records.items() if key and p.get("state") in ("OK", "STALE")]
     rows, details, percentages = [], [], []
@@ -73,7 +78,8 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             if not isinstance(w, dict):
                 continue
             used = w.get("used_percent")
-            if isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used):
+            if (isinstance(used, bool) or not isinstance(used, (int, float))
+                    or (isinstance(used, float) and not math.isfinite(used))):
                 used = None
             if state not in ("OK", "STALE", "RATE_LIMITED"):
                 used = None

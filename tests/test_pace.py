@@ -25,6 +25,30 @@ class PaceTests(unittest.TestCase):
         self.assertEqual(self.pace(fixture(20))["windows"][0]["gap"], 25)
         self.assertEqual(self.pace(fixture(60))["windows"][0]["gap"], -15)
 
+    def test_invalid_ceiling_uses_provider_default(self):
+        snapshot = fixture(20)
+        snapshot["providers"][0]["id"] = "gemini"
+        for ceiling in (None, "invalid", "NaN", float("inf"), 10**400, True):
+            with self.subTest(ceiling=ceiling):
+                window = self.pace(snapshot, ceilings={"gemini": ceiling})["windows"][0]
+                self.assertEqual((window["ceiling"], window["gap"]), (100, 30))
+        for ceiling, expected in (("80", 80), (0, 0)):
+            with self.subTest(ceiling=ceiling):
+                window = self.pace(snapshot, ceilings={"gemini": ceiling})["windows"][0]
+                self.assertEqual((window["ceiling"], window["gap"]), (expected, expected / 2 - 20))
+
+    def test_malformed_snapshot_collections_do_not_hide_valid_pace(self):
+        snapshot = fixture(20)
+        for invalid in (None, 42, "invalid", {"weekly": []}):
+            with self.subTest(collection="providers", invalid=invalid):
+                report = calculate_pace({"providers": invalid}, now=NOW)
+                self.assertEqual(report["providers"], [])
+            with self.subTest(collection="windows", invalid=invalid):
+                mixed = {"providers": [{"id": "claude", "state": "OK", "windows": invalid},
+                                       *snapshot["providers"]]}
+                report = calculate_pace(mixed, now=NOW)
+                self.assertEqual(report, calculate_pace(snapshot, now=NOW))
+
     def test_usage_bounds_apply_before_pacing_math(self):
         for raw, bounded, profile in ((-5, 0, "SPARE"), (0, 0, "SPARE"),
                                       (100, 100, "SAVE"), (115, 100, "SAVE")):
@@ -39,15 +63,39 @@ class PaceTests(unittest.TestCase):
             with self.subTest(used=used):
                 self.assertEqual(calculate_pace(fixture(used), now=NOW)["providers"], [])
 
+    def test_boolean_usage_does_not_change_the_profile(self):
+        for value in (False, True):
+            with self.subTest(value=value):
+                snapshot = fixture(40)
+                windows = snapshot["providers"][0]["windows"]
+                windows.insert(0, {**windows[0], "id": "invalid", "used_percent": value})
+                self.assertEqual(self.pace(snapshot), self.pace(fixture(40)))
+
     def test_inferred_window_length(self):
         self.assertEqual(window_length({"id": "primary", "kind": "session"}), 300)
         self.assertEqual(window_length({"id": "seven_day", "kind": "other"}), 10080)
         self.assertIsNone(window_length({"id": "opaque", "kind": "other"}))
 
+    def test_invalid_explicit_lengths_fall_back_to_window_hint(self):
+        for length in (True, .5, float("inf"), 1e308, 10**400):
+            with self.subTest(length=length):
+                snap = fixture(26, minutes=300, elapsed=1.1, wid="session")
+                snap["providers"][0]["windows"][0]["window_minutes"] = length
+                window = self.pace(snap)["windows"][0]
+                self.assertEqual(window["window_minutes"], 300)
+                self.assertEqual(window["used"], 0)
+                self.assertAlmostEqual(window["elapsed"], .1)
+
     def test_spare_hysteresis_enter_and_exit(self):
         self.assertEqual(self.pace(fixture(25))["profile"], "SPARE")
         self.assertEqual(self.pace(fixture(41), previous_profiles={"codex": "SPARE"})["profile"], "NORMAL")
         self.assertEqual(self.pace(fixture(40), previous_profiles={"codex": "SPARE"})["profile"], "SPARE")
+
+    def test_invalid_saved_profiles_do_not_break_report(self):
+        snapshot = fixture(40)
+        for profiles in (["SPARE"], "SPARE", 42, True):
+            with self.subTest(profiles=profiles):
+                self.assertEqual(self.pace(snapshot, previous_profiles=profiles), self.pace(snapshot))
 
     def test_last_call_and_weekly_save(self):
         self.assertEqual(self.pace(fixture(60, elapsed=.9))["profile"], "LAST_CALL")
@@ -92,6 +140,21 @@ class PaceTests(unittest.TestCase):
         self.assertAlmostEqual(window["elapsed"], .1, places=3)
         self.assertEqual(datetime.fromisoformat(window["resets_at"]), NOW + timedelta(minutes=270))
 
+    def test_rollover_past_last_representable_date_is_unknown(self):
+        now = datetime(9999, 12, 30, tzinfo=timezone.utc)
+        snapshot = fixture(40)
+        windows = snapshot["providers"][0]["windows"]
+        windows[0]["resets_at"] = (now - timedelta(hours=1)).isoformat()
+        windows.append({**windows[0], "id": "session", "kind": "session",
+                        "window_minutes": 300, "used_percent": 50,
+                        "resets_at": (now + timedelta(hours=2)).isoformat()})
+        provider = calculate_pace(snapshot, now=now)["providers"][0]
+        weekly, session = provider["windows"]
+        self.assertEqual(provider["profile"], "NORMAL")
+        self.assertEqual((weekly["status"], weekly["used"], weekly["resets_at"]),
+                         ("unknown", 40, windows[0]["resets_at"]))
+        self.assertEqual((session["status"], session["used"]), ("known", 50))
+
     def test_reset_event_records_last_used_and_unused(self):
         old = calculate_pace(fixture(20), now=NOW)
         updated = fixture(3)
@@ -100,6 +163,26 @@ class PaceTests(unittest.TestCase):
         self.assertEqual(event["event"], "reset")
         self.assertEqual(event["last_used_percent"], 20)
         self.assertEqual(event["unused"], 70)
+
+    def test_corrupt_reset_history_does_not_hide_other_events(self):
+        old = calculate_pace(fixture(20), now=NOW)
+        current = calculate_pace(fixture(3, elapsed=0), now=NOW)
+        old_windows = old["providers"][0]["windows"]
+        current_windows = current["providers"][0]["windows"]
+        old_window, current_window = old_windows[0], current_windows[0]
+        for prefix, bad_field in (
+            ("date", {"resets_at": 5}),
+            ("used", {"used": None}),
+            ("ceiling", {"ceiling": "NaN"}),
+            ("unused", {"ceiling": 1e308, "used": -1e308}),
+        ):
+            old_windows.insert(0, {**old_window, "id": prefix, **bad_field})
+            current_windows.insert(0, {**current_window, "id": prefix})
+        old_windows[:0] = [None, {**old_window, "id": []}]
+        old["providers"][:0] = [None, {"id": "claude", "windows": None}]
+        events = reset_events(current, old)
+        self.assertEqual([(event["window"], event["unused"]) for event in events],
+                         [("weekly", 70)])
 
 
 if __name__ == "__main__":

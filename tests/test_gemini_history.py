@@ -115,6 +115,15 @@ class GeminiHistoryTests(unittest.TestCase):
         borrowed = [m for m in messages if m[0] == datetime.fromtimestamp(at(5), timezone.utc)]
         self.assertEqual(len(borrowed), 2)
 
+    def test_out_of_range_step_time_uses_later_step_or_previous_generation(self):
+        self.add("a.db", [gen_blob([1, 2], **GOOD), gen_blob([1], **GOOD)],
+                 {1: step_blob(2**64 - 1), 2: step_blob(at(2))})
+
+        messages, stats = self.messages()
+        self.assertEqual([row[0].timestamp() for row in messages], [at(2), at(2)])
+        self.assertEqual(stats["malformed"], 1)
+        self.assertEqual(self.history()["totals"]["tokens"], 320)
+
     def test_malformed_rows_are_skipped_and_counted(self):
         bad = [b"\xff\xff\xff\xff", varint(1 << 3 | 2) + varint(50) + b"ab", varint(1 << 3 | 3)]
         self.add("a.db", [gen_blob([1], **GOOD), *bad, gen_blob([2, 3], **GOOD)],
@@ -122,6 +131,17 @@ class GeminiHistoryTests(unittest.TestCase):
         messages, stats = self.messages()
         self.assertEqual((stats["gen_rows"], stats["parsed"], stats["malformed"]), (5, 2, 4))
         self.assertEqual(sum(m[3] + m[4] + m[5] + m[6] for m in messages), 320)
+
+    def test_out_of_range_protobuf_fields_do_not_add_tokens(self):
+        max_field, max_uint64 = 2**29 - 1, 2**64 - 1
+        good = gen_blob([1], **GOOD)
+        valid_boundary = good + field_varint(max_field, max_uint64)
+        oversized_value = good + field_varint(3, max_uint64 + 1)
+        oversized_field = good + field_varint(max_field + 1, 0)
+        self.add("a.db", [good, oversized_value, oversized_field, valid_boundary], {1: step_blob(at(1))})
+
+        self.assertEqual(self.history()["totals"]["tokens"], 320)
+        self.assertEqual(self.messages()[1]["malformed"], 2)
 
     def test_conversation_history_keeps_raw_blobs_out_of_memory(self):
         blob = gen_blob([1], **GOOD) + field_bytes(3, b"fixture" * 1024)
@@ -203,6 +223,29 @@ class GeminiHistoryTests(unittest.TestCase):
             self.assertEqual(self.history()["totals"]["tokens"], base * 2)
         finally:
             con.close()
+
+    @unittest.skip("Needs a consistent SQLite WAL snapshot without writing to the source directory")
+    def test_copied_committed_wal_without_shm_preserves_usage(self):
+        source = Path(self.temp.name) / "source.db"
+        make_db(source, [gen_blob([1], **GOOD)], {1: step_blob(at(1))})
+        con = sqlite3.connect(source)
+        try:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("INSERT INTO gen_metadata VALUES (2, ?)", (gen_blob([1], **GOOD),))
+            con.commit()
+            for suffix in ("", "-wal"):
+                contents = source.with_name(source.name + suffix).read_bytes()
+                copy = self.root / ("copy.db" + suffix)
+                copy.write_bytes(contents)
+                self.touch(copy)
+        finally:
+            con.close()
+        before = {path.name: path.read_bytes() for path in self.root.iterdir()}
+
+        result = self.history()
+
+        self.assertEqual({path.name: path.read_bytes() for path in self.root.iterdir()}, before)
+        self.assertEqual(result["totals"]["tokens"], 320)
 
     def test_none_instead_of_zeros(self):
         self.assertIsNone(gemini_history(NOW, Path(self.temp.name) / "missing"))

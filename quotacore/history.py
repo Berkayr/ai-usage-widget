@@ -18,13 +18,14 @@ def _append_history(path, records):
     try:
         # Oversize old files are discarded rather than read into memory.
         if path.stat().st_size <= MAX_BYTES:
-            for line in path.read_text(encoding="utf-8").splitlines():
+            for raw in path.read_bytes().splitlines():
                 try:
+                    line = raw.decode("utf-8")
                     value = json.loads(line)
                     stamp = value.get("generated_at") or value.get("at") or value.get("timestamp")
                     if stamp and datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() >= time.time() - MAX_AGE:
                         retained.append(line)
-                except (ValueError, TypeError, AttributeError):
+                except (ValueError, TypeError, AttributeError, RecursionError, OverflowError, OSError):
                     pass
     except FileNotFoundError:
         pass
@@ -32,6 +33,8 @@ def _append_history(path, records):
     output, size = [], 0
     for line in reversed(retained):
         item = (line + "\n").encode("utf-8")
+        if len(item) > MAX_BYTES:
+            continue
         if size + len(item) > MAX_BYTES: break
         output.append(item)
         size += len(item)

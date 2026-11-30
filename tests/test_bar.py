@@ -48,6 +48,15 @@ class BarTests(unittest.TestCase):
             self.assertEqual(main(['bar', '--format', 'json']), 0)
         self.assertEqual([p['id'] for p in json.loads(output.getvalue())['providers']], ['claude', 'gemini', 'codex'])
 
+    def test_malformed_provider_ids_do_not_hide_valid_rows(self):
+        for invalid in ([], {"id": "unknown"}, 42, "", " "):
+            with self.subTest(invalid=invalid):
+                snapshot = {**self.value, "providers": [
+                    {"id": invalid, "state": "OK"}, *self.value["providers"]]}
+                result = report(snapshot, now=self.now)
+                self.assertEqual([p["id"] for p in result["providers"]], ["claude"])
+                self.assertEqual(result["percentage"], 34)
+
     def test_empty_hidden_and_invalid_windows_are_absent(self):
         self.value['providers'][0]['windows'] += [
             {'label': 'Credits', 'used_percent': None},
@@ -80,6 +89,17 @@ class BarTests(unittest.TestCase):
                 self.assertEqual(result['percentage'], bounded)
                 self.assertEqual(result['class'], severity)
                 self.assertIn(f'CL {bounded}%', result['text'])
+
+    def test_large_integer_snapshot_percentage_does_not_overflow(self):
+        path = Path(self.temp.name) / 'snapshot.json'
+        for raw, bounded, severity in ((10**400, 100, 'crit'), (-10**400, 0, 'ok')):
+            with self.subTest(severity=severity):
+                self.value['providers'][0]['windows'][0]['used_percent'] = raw
+                path.write_text(json.dumps(self.value), encoding='utf-8')
+                result = json.loads(render('waybar'))
+                self.assertEqual((result['percentage'], result['class']), (bounded, severity))
+                self.assertIn(f'CL {bounded}%', result['text'])
+                self.assertIn('Weekly: 85%', result['tooltip'])
 
     def test_missing_or_corrupt_snapshot_is_unknown_and_read_only(self):
         path = Path(self.temp.name) / 'snapshot.json'

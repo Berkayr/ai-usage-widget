@@ -44,7 +44,7 @@ def _token_total(info, field):
     return total if type(total) is int and total >= 0 else None
 
 
-def _rollout_events(path):
+def _rollout_events(path, now):
     previous_total = None
     last_only_stamps = set()
     try:
@@ -64,9 +64,11 @@ def _rollout_events(path):
                     if stamp.tzinfo is None:
                         stamp = stamp.replace(tzinfo=timezone.utc)
                     stamp = stamp.astimezone()
+                    if stamp > now:
+                        continue
                     total = _token_total(info, "total_token_usage")
                     last = _token_total(info, "last_token_usage")
-                except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+                except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
                     continue
                 if total is not None:
                     # Rate-limit updates can repeat the same counters and last-turn usage.
@@ -90,8 +92,8 @@ def codex_local_history(now=None):
     daily = defaultdict(int)
     hourly = [0] * 24
     for path in _session_files(cutoff):
-        for stamp, tokens in _rollout_events(path):
-            if not cutoff <= stamp <= now:
+        for stamp, tokens in _rollout_events(path, now):
+            if stamp < cutoff:
                 continue
             day = stamp.date()
             daily[day.isoformat()] += tokens

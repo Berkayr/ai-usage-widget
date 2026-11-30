@@ -1,9 +1,10 @@
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -108,6 +109,44 @@ class CodexHistoryTests(unittest.TestCase):
                        "source": "local", "partial": True}],
             "today_hourly": [0] * 24,
         })
+
+    def test_future_event_does_not_advance_the_cumulative_counter(self):
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-clock-skew.jsonl"
+        samples = [
+            (NOW - timedelta(days=181), 100),
+            (NOW - timedelta(minutes=2), 110),
+            (NOW + timedelta(days=1), 500),
+            (NOW - timedelta(minutes=1), 130),
+        ]
+        rows = [{"type": "event_msg", "timestamp": stamp.isoformat(), "payload": {
+            "type": "token_count", "info": {"total_token_usage": {"total_tokens": total}},
+        }} for stamp, total in samples]
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+        result = codex_local_history(NOW)
+        self.assertEqual([row["tokens"] for row in result["daily"]], [30])
+        self.assertEqual(sum(result["today_hourly"]), 30)
+
+    def test_deeply_nested_json_does_not_hide_valid_token_events(self):
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-nested.jsonl"
+        depth = sys.getrecursionlimit() + 100
+        events = [json.dumps({
+            "type": "event_msg", "timestamp": NOW.isoformat(), "payload": {
+                "type": "token_count", "info": {"total_token_usage": {"total_tokens": total}},
+            },
+        }) for total in (10, 30)]
+        nested = '{"type":"token_count","nested":' + "[" * depth + "0" + "]" * depth + "}"
+        path.write_text("\n".join((events[0], nested, events[1])), encoding="utf-8")
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+        result = codex_local_history(NOW)
+        self.assertEqual([row["tokens"] for row in result["daily"]], [30])
+        self.assertEqual(sum(result["today_hourly"]), 30)
 
     def test_default_off_and_revocation_never_open_rollouts(self):
         from quotacore.__main__ import main

@@ -166,6 +166,46 @@ class ProviderFailures(unittest.TestCase):
                 self.assertNotEqual(gemini.refresh_gemini(), 0)
                 self.assertEqual(self.cache.read_bytes(), before)
 
+    def test_gemini_invalid_capture_time_does_not_make_quota_look_fresh(self):
+        raw = {"command": {"data": {"groups": [{"buckets": [{"remaining_fraction": 0.75}]}]}}}
+        normalized = {"windows": [{"used_percent": 25}]}
+        for payload, field in ((raw, "checked_at"), (normalized, "checked_at"),
+                               (normalized, "captured_at")):
+            captured = iso_now()
+            self.cache.write_text(json.dumps({**payload, field: captured}), encoding="utf-8")
+            previous = gemini.read_snapshot()
+            self.assertEqual(previous["captured_at"], captured)
+            for invalid in ("not a timestamp", "", None):
+                with self.subTest(field=field, raw=payload is raw, invalid=invalid):
+                    self.cache.write_text(json.dumps({**payload, field: invalid}), encoding="utf-8")
+                    self.assertIsNone(gemini.read_snapshot())
+                    stale = gemini.read(previous)
+                    self.assertEqual(stale["state"], "STALE")
+                    self.assertEqual(stale["captured_at"], captured)
+                    self.assertEqual(stale["windows"], previous["windows"])
+            self.cache.write_text(json.dumps(payload), encoding="utf-8")
+            self.assertEqual(gemini.read_snapshot()["windows"][0]["used_percent"], 25)
+        self.run_cli.assert_not_called()
+
+    def test_gemini_unusable_duration_preserves_quota(self):
+        for duration in ("infm", "1e308h", "-5m"):
+            with self.subTest(duration=duration):
+                payload = {"command": {"data": {"groups": [{"buckets": [
+                    {"id": "opaque", "window": duration, "remaining_fraction": 0.75},
+                    {"id": "usual", "window": "5h", "remaining_fraction": 0.5},
+                ]}]}}}
+                stdout = json.dumps(payload)
+                self.cache.write_text(stdout, encoding="utf-8")
+                passive = gemini.read_snapshot()
+                self.run_cli.side_effect = [subprocess.CompletedProcess([], 0, stdout=stdout)]
+                self.assertEqual(gemini.refresh_gemini(), 0)
+                for record in (passive, gemini.read_snapshot()):
+                    windows = {window["id"]: window for window in record["windows"]}
+                    self.assertEqual(windows["opaque"]["used_percent"], 25)
+                    self.assertIsNone(windows["opaque"]["window_minutes"])
+                    self.assertEqual(windows["opaque"]["kind"], "other")
+                    self.assertEqual(windows["usual"]["window_minutes"], 300)
+
     def test_jetbrains_missing_empty_or_malformed_cache(self):
         self.xml.unlink()
         for contents, state in ((None, "NOT_INSTALLED"), ("", "SCHEMA_CHANGED"),

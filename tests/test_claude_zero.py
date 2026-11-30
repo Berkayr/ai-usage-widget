@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 from quotacore import hooks
@@ -32,6 +33,30 @@ class ClaudeZeroObservationTests(unittest.TestCase):
         self.ingest({"five_hour": {"used_percentage": 0}, "seven_day": {"used_percentage": 0}})
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["five"], 0)
         self.assertEqual([w["used_percent"] for w in claude._read_observation()[0]["windows"]], [0.0, 0.0])
+
+    def test_delayed_older_observation_preserves_newer_measurement(self):
+        now = time.time()
+        older = {"epoch": now - 2, "five": 10}
+        newer = {"epoch": now - 1, "five": 20}
+
+        def parse_delayed_observation(_payload):
+            with mock.patch.object(hooks, "_claude", return_value=newer):
+                self.ingest({"five_hour": {"used_percentage": 20}})
+            return older
+
+        with mock.patch.object(hooks, "_claude", side_effect=parse_delayed_observation):
+            self.ingest({"five_hour": {"used_percentage": 10}})
+
+        path = data_path("claude-observation.json")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), newer)
+
+    def test_current_observation_replaces_unusable_previous_snapshot(self):
+        path = data_path("claude-observation.json")
+        for previous in ("{", json.dumps({"epoch": time.time() + 3600, "five": 80})):
+            with self.subTest(previous=previous):
+                path.write_text(previous, encoding="utf-8")
+                result = self.ingest({"five_hour": {"used_percentage": 20}})
+                self.assertEqual(result["windows"][0]["used_percent"], 20.0)
 
     def test_invalid_values_are_not_zero_measurements(self):
         for value in (None, False, "5", -1, 101):

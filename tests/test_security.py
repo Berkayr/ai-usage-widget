@@ -219,10 +219,10 @@ class SecurityTests(unittest.TestCase):
         path = self.root / "pace-log.jsonl"
         append_history(path, [{"event": "initial"}])
         first_read, second_started, second_done = Event(), Event(), Event()
-        read_text = Path.read_text
+        read_bytes = Path.read_bytes
 
         def pause_after_first_read(target, *args, **kwargs):
-            value = read_text(target, *args, **kwargs)
+            value = read_bytes(target, *args, **kwargs)
             if target == path and not first_read.is_set():
                 first_read.set()
                 self.assertTrue(second_started.wait(5))
@@ -234,7 +234,7 @@ class SecurityTests(unittest.TestCase):
             append_history(path, [{"event": "second"}])
             second_done.set()
 
-        with mock.patch.object(Path, "read_text", pause_after_first_read), ThreadPoolExecutor(2) as pool:
+        with mock.patch.object(Path, "read_bytes", pause_after_first_read), ThreadPoolExecutor(2) as pool:
             first = pool.submit(append_history, path, [{"event": "first"}])
             self.assertTrue(first_read.wait(5))
             second = pool.submit(second_append)
@@ -252,6 +252,26 @@ class SecurityTests(unittest.TestCase):
                 append_history(path, [{"event": "next"}])
         self.assertEqual(path.read_bytes(), previous)
         self.assertEqual(list(self.root.glob("*.tmp")), [])
+
+    def test_oversized_history_record_preserves_other_entries(self):
+        path = self.root / "pace-log.jsonl"
+        append_history(path, [{"event": "initial"}])
+        append_history(path, [{"event": "reset"}, {"detail": "x" * MAX_BYTES}])
+        events = [json.loads(line)["event"] for line in path.read_text().splitlines()]
+        self.assertEqual(events, ["initial", "reset"])
+
+    def test_corrupt_history_lines_do_not_block_appending(self):
+        path = self.root / "pace-log.jsonl"
+        append_history(path, [{"event": "first"}, {"event": "second"}])
+        first, second = path.read_bytes().splitlines(keepends=True)
+        invalid_utf8 = first.replace(b"first", b"\xff")
+        deeply_nested = b"[" * 2000 + b"0" + b"]" * 2000 + b"\n"
+        for invalid in (invalid_utf8, deeply_nested):
+            with self.subTest(byte_length=len(invalid)):
+                path.write_bytes(first + invalid + second)
+                append_history(path, [{"event": "third"}])
+                events = [json.loads(line)["event"] for line in path.read_bytes().splitlines()]
+                self.assertEqual(events, ["first", "second", "third"])
 
     def test_private_json_and_history_permissions(self):
         atomic_json(self.root/"private.json", {"fixture":True})

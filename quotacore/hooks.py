@@ -7,11 +7,13 @@ import subprocess
 import sys
 import threading
 import signal
+import time
 from datetime import datetime, timezone
 from typing import Any
 
-from .paths import atomic_json, data_path
-from .providers.gemini import windows_from_usage
+from .paths import atomic_json, data_path, file_lock, read_json_store
+from .providers.common import number
+from .providers.gemini import snapshot_path, windows_from_usage
 
 
 def _claude(payload: Any) -> dict[str, Any] | None:
@@ -46,6 +48,18 @@ def _agy(payload: Any) -> dict[str, Any] | None:
     if not windows:
         return None
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "plan": plan, "windows": windows}
+
+
+def _write_claude_observation(result: dict[str, Any]) -> None:
+    path = data_path("claude-observation.json")
+    with file_lock(path):
+        try:
+            previous_epoch = number(read_json_store(path).get("epoch"))
+        except (ValueError, RecursionError):
+            previous_epoch = None
+        if previous_epoch is not None and result["epoch"] < previous_epoch <= time.time():
+            return
+        atomic_json(path, result)
 
 
 MAX_CHAIN_OUTPUT = 64 * 1024
@@ -111,7 +125,10 @@ def run_hook(provider: str, chain: list[str] | None = None, *, chain_shell: str 
         payload = json.loads(raw)
         result = _claude(payload) if provider == "claude" else _agy(payload)
         if result:
-            atomic_json(data_path("claude-observation.json" if provider == "claude" else "gemini-kota.json"), result)
+            if provider == "claude":
+                _write_claude_observation(result)
+            else:
+                atomic_json(snapshot_path(), result)
     except Exception:
         pass
     if chain or chain_shell:

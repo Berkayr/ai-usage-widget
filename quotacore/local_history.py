@@ -10,9 +10,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from stat import S_ISREG
 from typing import Iterator
 
 HISTORY_DAYS = 180
+_MAX_TOKENS = 10 ** 12  # Larger counters are corrupt data, not usage.
 
 PRICES = {
     "claude-fable-5-1": (10, 50, .25), "claude-fable-5": (10, 50, 1),
@@ -25,7 +27,8 @@ PRICES = {
 
 
 def _price(model: str):
-    return next((PRICES[name] for name in sorted(PRICES, key=len, reverse=True) if model.startswith(name)), None)
+    base, _, suffix = model.rpartition("-")
+    return PRICES.get(base if re.fullmatch(r"[0-9]{8}", suffix) else model)
 
 
 def _machine(cwd) -> str:
@@ -117,14 +120,15 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
             try:
                 if any(part.startswith(".") for part in path.relative_to(root).parts[:-1]):
                     continue
-                if path.stat().st_mtime < cutoff.timestamp():
+                stat = path.stat()
+                if not S_ISREG(stat.st_mode) or stat.st_mtime < cutoff.timestamp():
                     continue
-                with path.open(encoding="utf-8") as handle:
+                with path.open("rb") as handle:
                     for line in handle:
-                        if '"usage"' not in line:
+                        if b'"usage"' not in line:
                             continue
                         try:
-                            entry = json.loads(line)
+                            entry = json.loads(line.decode("utf-8"))
                             msg = entry.get("message", {})
                             usage = msg.get("usage")
                             if entry.get("type") != "assistant" or not isinstance(usage, dict):
@@ -134,6 +138,8 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
                             stamp = entry.get("timestamp")
                             if not isinstance(model, str) or model == "<synthetic>" or not mid or not rid or not stamp:
                                 continue
+                            # Reject an escaped lone surrogate before it can break UTF-8 output.
+                            model.encode("utf-8")
                             machine = _machine(entry.get("cwd"))
                             key = (machine, mid, rid)
                             parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
@@ -155,11 +161,13 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
                                 hour = max(0, int(creation.get("ephemeral_1h_input_tokens", 0)))
                             else:
                                 five, hour = cache_write, 0
+                            if max(input_tokens, output, cache_read, cache_write, five, hour) > _MAX_TOKENS:
+                                continue
                             messages[key] = (parsed, model, machine, input_tokens, output, cache_read, cache_write,
                                              five, hour, usage.get("speed") == "fast")
-                        except (ValueError, TypeError, AttributeError, OverflowError):
+                        except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
                             continue
-            except (OSError, UnicodeDecodeError):
+            except OSError:
                 continue
     except OSError:
         return None
@@ -171,17 +179,18 @@ def claude_history(now: datetime | None = None, root: Path | str | None = None) 
 # Antigravity CLI conversation databases. The format is unofficial and may change without notice.
 _MAX_BLOB = 1 << 24      # larger protobuf blobs are treated as malformed
 _MAX_FIELDS = 100_000    # fields per message, and step ids per generation
-_MAX_TOKENS = 10 ** 12   # larger counters are corrupt data, not usage
 _MAX_GEMINI_MODELS = 1024  # additional names are counted under "unknown"
 
 
 def _varint(buf: bytes, pos: int) -> tuple[int, int]:
     value = shift = 0
     while True:
-        if pos >= len(buf) or shift > 63:
+        if pos >= len(buf):
             raise ValueError("bad varint")
         byte = buf[pos]
         pos += 1
+        if shift == 63 and byte > 1:
+            raise ValueError("bad varint")
         value |= (byte & 0x7F) << shift
         if not byte & 0x80:
             return value, pos
@@ -198,7 +207,7 @@ def _fields(buf) -> list[tuple[int, int, int | bytes]]:
             raise ValueError("too many fields")
         key, pos = _varint(buf, pos)
         field, wire = key >> 3, key & 7
-        if field == 0:
+        if not 1 <= field < 2**29:
             raise ValueError("bad field number")
         if wire == 0:
             value, pos = _varint(buf, pos)
@@ -296,7 +305,7 @@ def _read_conversation(path: Path, stats: Counter) -> Iterator[tuple[datetime, s
         con.execute("BEGIN")
 
         @lru_cache(maxsize=4096)
-        def step_seconds(idx):
+        def step_stamp(idx):
             if idx > 2**63 - 1:
                 return None  # Protobuf IDs can exceed SQLite's signed integer range.
             row = con.execute(
@@ -307,10 +316,12 @@ def _read_conversation(path: Path, stats: Counter) -> Iterator[tuple[datetime, s
             if row is None:
                 return None
             try:
-                return _step_seconds(row[0])
-            except (ValueError, TypeError):
+                seconds = _step_seconds(row[0])
+                if seconds is not None:
+                    return datetime.fromtimestamp(seconds, timezone.utc).astimezone()
+            except (ValueError, TypeError, OverflowError, OSError):
                 stats["malformed"] += 1
-                return None
+            return None
 
         rows = con.execute(
             "SELECT CASE WHEN typeof(data) = 'blob' AND length(data) <= ? THEN data END "
@@ -326,17 +337,12 @@ def _read_conversation(path: Path, stats: Counter) -> Iterator[tuple[datetime, s
                 stats["malformed"] += 1
                 continue
             # The first dated step wins, or the previous generation supplies the time.
-            seconds = (step_seconds(step) for step in steps)
-            sec = next((value for value in seconds if value is not None), last)
-            if sec is None:
+            stamps = (step_stamp(step) for step in steps)
+            stamp = next((value for value in stamps if value is not None), last)
+            if stamp is None:
                 stats["undated"] += 1
                 continue
-            try:
-                stamp = datetime.fromtimestamp(sec, timezone.utc).astimezone()
-            except (OverflowError, OSError, ValueError):
-                stats["malformed"] += 1
-                continue
-            last = sec
+            last = stamp
             yield stamp, model, *usage
     finally:
         con.close()

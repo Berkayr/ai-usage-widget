@@ -98,6 +98,17 @@ class PoolAndLimitsTests(unittest.TestCase):
         self.assertEqual(by_id["3p-weekly"]["pool"], {"id": "claude-and-gpt-models", "label": "Claude and GPT models"})
         self.assertTrue(by_id["3p-weekly"]["hidden_by_default"])
 
+    def test_gemini_hook_updates_configured_snapshot(self):
+        path = data_path("custom") / "quota.json"
+        payload = {"quota": {"quota-5h": {"window": "5h", "remaining_fraction": 0.75}}}
+        with mock.patch.dict(os.environ, QUOTACORE_GEMINI_SNAPSHOT=str(path)), \
+             mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            self.assertEqual(run_hook("agy"), 0)
+            result = gemini.read_snapshot()
+        self.assertIsNotNone(result)
+        self.assertEqual(result["windows"][0]["used_percent"], 25.0)
+        self.assertFalse(data_path("gemini-kota.json").exists())
+
     def test_gemini_hook_writes_pools_and_old_file_without_pool_derives_pools(self):
         hook_payload = {
             "command": {
