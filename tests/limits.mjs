@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limitKey, applyLimits, normalizeLimitVisibility, visibleLimitMeters } from '../app/src/limits.js';
+import { limitKey, applyLimits, normalizeLimitVisibility, providerPools, visibleLimitMeters } from '../app/src/limits.js';
 import { orderedProviders, featuredProvider } from '../app/src/provider-layout.js';
 import { widgetProviders } from '../app/src/sizing.js';
 import { providerIndex } from '../app/src/themes/shared/identity.js';
@@ -79,6 +79,21 @@ test('automatic defaults never mutate input and keep hidden pools/extra windows 
   assert.deepEqual(result[0].windows.map(w => w.id), ['five_hour', 'seven_day']);
   assert.deepEqual(result[1].windows.map(w => w.id), ['gemini-5h', 'gemini-weekly']);
   assert.deepEqual(result[2].windows, []);
+});
+
+test('malformed snapshot windows leave valid quota visible in Settings and the widget', () => {
+  const session = { id: 'session', used_percent: 0 };
+  const extra = { id: 'extra', used_percent: 45, pool: { id: 'extra', label: 'Extra' } };
+  const provider = deepFreeze({
+    id: 'gemini',
+    windows: [null, session, 'obsolete', [], extra],
+  });
+  assert.deepEqual(providerPools(provider).map(pool => pool.windows), [[session], [extra]]);
+  assert.deepEqual(applyLimits([provider])[0].windows, [session, extra]);
+  assert.deepEqual(
+    applyLimits([provider], { separatePools: true }).map(card => card.windows),
+    [[session], [extra]],
+  );
 });
 
 test('unknown pool appears automatically when visible by default or when showExtraWindows is on', () => {
@@ -207,12 +222,20 @@ test('history totals stay on original providers even when separatePools is on or
   assert.equal(preserved.daily.at(-1).tokens, 250000);
 });
 
-test('normalizeLimitVisibility ignores non-booleans and ring/round renderers list >4 windows without dropping limits', () => {
+test('limit visibility accepts only bounded, boolean entries and counts valid settings toward its cap', () => {
   assert.deepEqual(normalizeLimitVisibility({ 'gemini/main': false, 'claude/fable': true, bad: 'yes', n: 1, nil: null, '': true }), {
     'gemini/main': false,
     'claude/fable': true,
   });
+  const longKey = 'claude/' + 'a'.repeat(121);
+  const valid = Object.fromEntries(Array.from({length:255}, (_, i) => [`claude/pool-${i}`, i % 2 === 0]));
+  assert.deepEqual(normalizeLimitVisibility({
+    [`${longKey}a`]:true, 'claude/pool\n':true, [longKey]:false, ...valid, 'claude/overflow':true,
+  }), {[longKey]:false, ...valid});
+  assert.deepEqual(normalizeLimitVisibility([true, false]), {});
+});
 
+test('ring and round renderers list more than four windows without dropping limits', () => {
   globalThis.document = { documentElement: { dataset: { dotCount: '20', shape: 'landscape' } }, querySelector: () => ({ clientWidth: 340 }) };
   globalThis.getComputedStyle = () => ({ fontSize: '16px' });
   const fiveWindows = applyLimits([{

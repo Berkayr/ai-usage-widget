@@ -45,7 +45,8 @@ def read(prev=None):
         except UnicodeEncodeError:
             continue
         pct = number(item.get("percentage"))
-        if pct is None:
+        if pct is None or pct < 0:
+            pct = None
             total, used = number(item.get("usage")), number(item.get("currentValue"))
             if total is not None and total > 0 and used is not None and used >= 0:
                 pct = max(0.0, min(1.0, used / total)) * 100

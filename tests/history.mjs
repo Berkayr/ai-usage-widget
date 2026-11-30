@@ -59,6 +59,76 @@ test('day details sum reported tokens and distinguish an absent account day from
   assert.match(fallback, /Total · 20,101 tokens · partial/);
   assert.match(fallback, /<dt>OpenAI Codex<\/dt><dd>101 tokens · local only<\/dd>/);
 });
+test('daily chart keeps valid measurements next to malformed rows', () => {
+  const history = {scope: 'account', daily: [
+    null,
+    {date: '2026-10-30', tokens: 42},
+    ['2026-10-31', 99],
+    {date: '2026-11-01', tokens: 0},
+  ]};
+  const now = new Date(2026, 10, 1);
+  assert.deepEqual(dailySeries(history, 3, now).map(row => row.tokens), [42, null, 0]);
+  const chart = bars(history, 3, false, now);
+  assert.match(chart, /title="2026-10-30 · 42"/);
+  assert.match(chart, /title="2026-11-01 · 0"/);
+});
+test('daily chart reserves a hover slot without drawing missing measurements', () => {
+  const history = {scope:'account', daily:[
+    {date:'2026-10-29', tokens:12},
+    {date:'2026-10-30', tokens:0},
+    {date:'2026-10-31', tokens:null},
+  ]};
+  const html = bars(history, 4, false, new Date(2026, 10, 1));
+  assert.match(html, /title="2026-10-29 · 12"[^>]*><div class="history-bar-fill" style="height:100%">/);
+  assert.match(html, /title="2026-10-30 · 0"[^>]*><div class="history-bar-fill" style="height:0%">/);
+  for (const date of ['2026-10-31', '2026-11-01']) {
+    assert.ok(html.includes(`title="${date} · No data" aria-label="${date} · No data"></div>`));
+  }
+});
+
+test('malformed daily token counts stay unknown and cannot replace a real reading', () => {
+  const now = new Date(2026, 10, 2);
+  for (const options of [{scope:'account'}, {scope:'local', missing_days_unknown:true}, {scope:'local'}]) {
+    const history = {...options, daily:[
+      {date:'2026-10-31', tokens:41},
+      {date:'2026-10-31', tokens:'unavailable'},
+      {date:'2026-11-01', tokens:0},
+      {date:'2026-11-02', tokens:-1},
+    ]};
+    assert.deepEqual(dailySeries(history, 3, now).map(row => row.tokens), [41, 0, null]);
+    const chart = bars(history, 3, false, now);
+    assert.match(chart, /title="2026-11-01 · 0"/);
+    assert.match(chart, /title="2026-11-02 · No data"/);
+  }
+});
+test('selectable daily bars keep empty days focusable and preserve provider colors on measured days', () => {
+  const history = {scope:'all', tools:[{id:'codex'},{id:'claude'}], daily:[
+    {date:'2026-10-30', tokens:12, by_provider:{claude:7,codex:5}},
+    {date:'2026-10-31', tokens:0},
+    {date:'2026-11-01', tokens:null},
+  ]};
+  const html = bars(history, 3, false, new Date(2026, 10, 1), true);
+  assert.match(html, /role="group" aria-label="[^"]*Left and Right arrow keys, Home or End/);
+  assert.match(html, /<button [^>]*data-day="2026-10-30"[^>]*><span class="history-bar-fill"[^>]*height:100%/);
+  assert.ok(html.includes('<i style="flex:5;background:var(--provider-1, var(--accent))"></i>' +
+    '<i style="flex:7;background:var(--provider-0, var(--accent))"></i>'));
+  assert.match(html, /data-day="2026-10-31"[^>]*><span class="history-bar-fill"[^>]*height:0%/);
+  assert.match(html, /<button [^>]*data-day="2026-11-01" title="2026-11-01 · No data" aria-label="2026-11-01 · No data" aria-pressed="false" tabindex="0"><\/button>/);
+});
+
+test('day details agree with the daily chart when provider records are malformed', () => {
+  const date = '2026-11-01';
+  const tools = [
+    {id:'claude',history:{scope:'local',daily:[null,{date,tokens:'unavailable'},{date,tokens:12}]}},
+    {id:'codex',history:{scope:'account',daily:[{date,tokens:-1}]}},
+    {id:'gemini',history:{scope:'account'}},
+  ];
+  const html = dayDetails(tools,date);
+  assert.match(html, /Total · 12 tokens · partial/);
+  assert.match(html, /<dt>claude<\/dt><dd>12 tokens<\/dd>/);
+  assert.match(html, /<dt>codex<\/dt><dd>No data<\/dd>/);
+  assert.match(html, /<dt>gemini<\/dt><dd>No data<\/dd>/);
+});
 test('panel opens inward at either edge and follows free placement',()=>{
   assert.equal(panelOnLeft({position:'Top right'}),true);assert.equal(panelOnLeft({position:'Bottom left'}),false);
   assert.equal(panelOnLeft({position:'Free',placement:{xRatio:.8}}),true);assert.equal(panelOnLeft({position:'Free',placement:{x_ratio:.2}}),false);
@@ -114,4 +184,44 @@ test('Today hides hourly data computed on a previous local day',async()=>{
   assert.match(hourlyBars(history,now),/unavailable/);
   assert.equal(aggregateHistory([{id:'claude',history}],1,now).today_hourly,undefined);
   assert.doesNotMatch(hourlyBars({...history,computed_at:now.toISOString()},now),/unavailable/);
+});
+
+test('Today distinguishes an unrecorded local day from measured zero in hourly history', async () => {
+  const {hourlyBars, aggregateHistory} = await import('../app/src/history.js');
+  const now = new Date(2026, 10, 19, 2);
+  const history = {
+    scope: 'local', missing_days_unknown: true, computed_at: now.toISOString(),
+    daily: [{date: '2026-11-18', tokens: 20}], today_hourly: Array(24).fill(0),
+  };
+  const combined = () => aggregateHistory([{id: 'claude', history}], 1, now);
+  assert.match(hourlyBars(history, now), /Hourly data unavailable/);
+  assert.equal(combined().today_hourly, undefined);
+  history.daily.push({date: '2026-11-19', tokens: 0});
+  assert.match(hourlyBars(history, now), /02:00 · 0/);
+  assert.deepEqual(combined().today_hourly, Array(24).fill(0));
+});
+
+test('history formatting retains small values and treats invalid totals as zero', () => {
+  assert.deepEqual([999, 1000, 1250, 1_000_000, 1_000_000_000].map(formatTokens),
+    ['999', '1K', '1.3K', '1M', '1.00B']);
+  assert.deepEqual([0.05, 99.5, 100.5].map(formatMoney), ['$0.05', '$99.50', '$101']);
+  for (const invalid of [-1, Infinity, '1200', null]) {
+    assert.equal(formatTokens(invalid), '0');
+    assert.equal(formatMoney(invalid), '$0.00');
+  }
+});
+
+test('daily history crosses the year boundary and preserves gaps in incomplete local logs', async () => {
+  const {aggregateHistory} = await import('../app/src/history.js');
+  const history = {scope:'local', missing_days_unknown:true, daily:[
+    {date:'2026-12-31', tokens:0},
+    {date:'2027-01-01', tokens:25, partial:true},
+  ]};
+  const now = new Date(2027, 0, 1, 0, 5);
+  const rows = aggregateHistory([{id:'claude', history}], 3, now).daily;
+  assert.deepEqual(rows.map(({date, tokens, partial}) => [date, tokens, partial]), [
+    ['2026-12-30', null, true],
+    ['2026-12-31', 0, false],
+    ['2027-01-01', 25, true],
+  ]);
 });

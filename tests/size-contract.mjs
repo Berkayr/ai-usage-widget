@@ -20,6 +20,16 @@ test('renamed presets and explicit choices survive theme changes',()=>{
  assert.equal(widgetWidth({theme:'system'},6),340);
 });
 
+test('native null fine tuning uses the same preset size as an omitted value', () => {
+ for (const [sizePreset, scale] of Object.entries(sizePresets)) {
+  const partial = {sizePreset};
+  assert.deepEqual(normalizeSize({...partial, fineTune:null}), normalizeSize(partial));
+  assert.equal(normalizeSize({...partial, fineTune:null}).scale, scale);
+ }
+ assert.equal(normalizeSize({sizePreset:'Large', fineTune:50}).scale, 60);
+ assert.equal(normalizeSize({scale:90, fineTune:null}).scale, 90);
+});
+
 test('five sizes use proportional boxes, including the independent strip orientation',()=>{
  assert.equal(Object.keys(sizePresets).length,5);
  for(const count of [0,1,3,6])for(const sizePreset of Object.keys(sizePresets)) {

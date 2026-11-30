@@ -13,7 +13,7 @@ from typing import Any
 
 from .paths import atomic_json, data_path, file_lock, read_json_store
 from .providers.common import number, timestamp
-from .providers.gemini import snapshot_path, windows_from_usage
+from .providers.gemini import snapshot_path, windows_from_usage, write_snapshot
 
 
 def _claude(payload: Any) -> dict[str, Any] | None:
@@ -39,6 +39,7 @@ def _claude(payload: Any) -> dict[str, Any] | None:
 def _agy(payload: Any) -> dict[str, Any] | None:
     if not isinstance(payload, dict):
         return None
+    checked_at = datetime.now(timezone.utc).isoformat()
     windows, plan = windows_from_usage(payload)
     if not windows:
         quota = payload.get("quota")
@@ -47,7 +48,7 @@ def _agy(payload: Any) -> dict[str, Any] | None:
             windows, plan = windows_from_usage({"command": {"data": {"groups": groups, "plan_tier": payload.get("plan_tier")}}})
     if not windows:
         return None
-    return {"checked_at": datetime.now(timezone.utc).isoformat(), "plan": plan, "windows": windows}
+    return {"checked_at": checked_at, "plan": plan, "windows": windows}
 
 
 def _write_claude_observation(result: dict[str, Any]) -> None:
@@ -130,7 +131,7 @@ def run_hook(provider: str, chain: list[str] | None = None, *, chain_shell: str 
     raw = b""
     try:
         data = getattr(sys.stdin, "buffer", sys.stdin).read(MAX_HOOK_INPUT + 1)
-        raw = data.encode("utf-8") if isinstance(data, str) else data
+        raw = data.encode("utf-8", errors="surrogateescape") if isinstance(data, str) else data
         if len(raw) > MAX_HOOK_INPUT:
             return 125
         payload = json.loads(raw.decode("utf-8"))
@@ -139,7 +140,7 @@ def run_hook(provider: str, chain: list[str] | None = None, *, chain_shell: str 
             if provider == "claude":
                 _write_claude_observation(result)
             else:
-                atomic_json(snapshot_path(), result)
+                write_snapshot(snapshot_path(), result)
     except Exception:
         pass
     if chain or chain_shell:

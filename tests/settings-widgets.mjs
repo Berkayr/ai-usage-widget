@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {effectiveWidget, splitWidget, widgetChangeCount, newWidgetId, overrideKeys, overrideCategories, canOverride} from '../app/src/settings-widgets.js';
+import {differingKeys, equalSettings} from '../app/src/settings-compare.js';
 const fixture = () => ({theme:'system', position:'Top right', reservedTop:null,
   taskbar:{enabled:false}, providerOrder:['a'], linux:{layer:'bottom', margin:12, monitor:null},
   placement:{monitor:'Display', xRatio:1, yRatio:0},
@@ -30,6 +31,31 @@ test('unrelated edits preserve explicit overrides, including equal values, and i
   assert.equal(result.widgets[0].overrides.linux.margin,12);
   assert.equal(result.widgets[0].overrides.reservedTop,undefined);
   result.reservedTop=40;assert.equal(effectiveWidget(result,'side').reservedTop,40);
+});
+test('clearing inherited pool visibility is a saved widget change', () => {
+  const root = {...fixture(), limitVisibility: {'codex/main': false}};
+  const edited = effectiveWidget(root, 'side');
+  edited.limitVisibility = {};
+  const draft = splitWidget(root, 'side', edited);
+  assert.deepEqual(effectiveWidget(draft, 'side').limitVisibility, {});
+  assert.equal(widgetChangeCount(draft, root), 1);
+  assert.equal(equalSettings(draft, root), false);
+  assert.equal(equalSettings(draft, structuredClone(draft)), true);
+});
+test('clearing inherited color and work area settings is saved as a widget override', () => {
+  const root = {...fixture(), accent: '#123456', reservedTop: 32};
+  const edited = {...effectiveWidget(root, 'side'), accent: null, reservedTop: null};
+  const draft = splitWidget(root, 'side', edited);
+  assert.deepEqual(draft.widgets[0].overrides, {accent: null, reservedTop: null});
+  assert.equal(equalSettings(draft, root), false);
+  assert.equal(widgetChangeCount(draft, root), 2);
+  assert.deepEqual(differingKeys(draft, root), ['widgets']);
+  const persisted = JSON.parse(JSON.stringify(draft));
+  assert.equal(equalSettings(draft, persisted), true);
+  assert.equal(effectiveWidget(persisted, 'side').accent, null);
+  assert.equal(effectiveWidget(persisted, 'side').reservedTop, null);
+  const inherited = splitWidget(persisted, 'side', {...edited, accent: root.accent, reservedTop: root.reservedTop});
+  assert.equal(equalSettings(inherited, root), true);
 });
 test('unsaved count spans root, additions/removals and multiple widget fields',()=>{
   const saved=fixture(), root=structuredClone(saved);

@@ -1,6 +1,21 @@
 """Memory acceptance must reject both sustained leaks and transient growth."""
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 from scripts.soak_metrics import MIB, check_memory, memory_metrics
+
+
+@unittest.skipUnless(sys.platform == 'linux', 'The native soak launcher is Linux-only')
+class SoakLauncherTests(unittest.TestCase):
+    def test_launcher_rejects_watcher_override_without_long_mode(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            ['bash', 'scripts/memory-soak.sh', '--watcher-unavailable'],
+            cwd=root, capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('--watcher-unavailable requires --long', result.stderr)
 
 
 class SoakMetricsTests(unittest.TestCase):

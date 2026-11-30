@@ -154,6 +154,73 @@ class BarTests(unittest.TestCase):
             self.assertIsNone(result['percentage'])
             self.assertIn('CL ?', result['text'])
 
+    def test_malformed_provider_ids_do_not_hide_valid_rows(self):
+        self.value['providers'][:0] = [{'id': value, 'state': 'OK'}
+                                      for value in ([], {}, 42, True, '')]
+        (Path(self.temp.name) / 'snapshot.json').write_text(json.dumps(self.value))
+        result = json.loads(render('json'))
+        self.assertEqual([p['id'] for p in result['providers']], ['claude'])
+        self.assertEqual(result['percentage'], 34)
+
+    def test_invalid_unicode_in_legacy_snapshot_does_not_block_panel_output(self):
+        self.value['providers'][0]['windows'][0]['label'] = 'Séance\ud800'
+        self.value['providers'][0]['plan'] = 'Example\udfff'
+        self.value['providers'].append({'id': 'legacy\ud800', 'state': 'OK'})
+        path = Path(self.temp.name) / 'snapshot.json'
+        path.write_text(json.dumps(self.value), encoding='utf-8')
+        for format_name in ('json', 'waybar', 'plain', 'polybar', 'i3blocks'):
+            with self.subTest(format=format_name):
+                with io.TextIOWrapper(io.BytesIO(), encoding='utf-8') as stdout:
+                    with redirect_stdout(stdout):
+                        self.assertEqual(main(['bar', '--format', format_name]), 0)
+                    stdout.flush()
+                    output = stdout.buffer.getvalue().decode('utf-8')
+                self.assertIn('CL 34%', output)
+                if format_name in ('json', 'waybar'):
+                    panel = json.loads(output)
+                    self.assertIn('Séance\ufffd', panel['tooltip'])
+                    self.assertEqual(panel['percentage'], 34)
+
+    def test_large_integer_snapshot_percentage_does_not_overflow(self):
+        self.value['providers'][0]['windows'][0]['used_percent'] = 10**400
+        (Path(self.temp.name) / 'snapshot.json').write_text(json.dumps(self.value))
+        self.assertEqual(json.loads(render('json'))['percentage'], 100)
+
+    def test_nonfinite_legacy_metadata_does_not_make_panel_json_unreadable(self):
+        self.value['generated_at'] = [float('inf')]
+        self.value['providers'][0]['plan'] = float('nan')
+        self.value['providers'][0]['windows'].append({
+            'kind': {'legacy': float('-inf')}, 'label': 'Other', 'used_percent': 20,
+        })
+        self.value['providers'].append({'id': 'codex', 'state': float('nan')})
+        (Path(self.temp.name) / 'snapshot.json').write_text(json.dumps(self.value), encoding='utf-8')
+
+        def reject_constant(value):
+            self.fail(f"Non-JSON number in panel output: {value}")
+
+        result = json.loads(render('json', ['claude', 'codex']), parse_constant=reject_constant)
+        self.assertEqual(result['percentage'], 34)
+        self.assertIsNone(result['generated_at'])
+        self.assertIsNone(result['providers'][0]['plan'])
+        self.assertIsNone(result['providers'][0]['windows'][-1]['kind'])
+        self.assertEqual(result['providers'][1]['state'], 'SOURCE_UNAVAILABLE')
+
+    def test_recursion_error_in_snapshot_or_settings_uses_fallback(self):
+        snapshot = Path(self.temp.name) / 'snapshot.json'
+        snapshot.write_text(json.dumps(self.value))
+        with patch('quotacore.bar.json.loads', side_effect=[RecursionError(), {}]):
+            self.assertEqual(render(), 'Quota ?')
+        self.write_settings('{}')
+        with patch('quotacore.bar.json.loads', side_effect=[self.value, RecursionError()]):
+            self.assertIn('CL 34%', render())
+
+    def test_unknown_provider_uses_its_label_and_uppercase_id(self):
+        self.value['providers'][0].update(id='example', label='Example Provider')
+        result = report(self.value, now=self.now)
+        self.assertEqual(result['providers'][0]['label'], 'Example Provider')
+        self.assertEqual(result['providers'][0]['short'], 'EXAMPLE')
+        self.assertEqual(result['text'], 'EXAMPLE 34% · 2h41')
+
     def test_stale_and_auth_state(self):
         self.value['providers'][0].update(state='STALE', stale=True)
         self.assertIn('[stale]', report(self.value, ['claude'])['text'])

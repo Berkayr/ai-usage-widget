@@ -17,6 +17,10 @@ LABELS = {"claude": "Claude", "codex": "Codex", "gemini": "Gemini", "copilot": "
 RESET_DUE = "Reset due"
 
 
+def _text(value):
+    return value if isinstance(value, str) else None
+
+
 def remaining(value, now):
     try:
         seconds = (datetime.fromisoformat(value.replace("Z", "+00:00")) - now).total_seconds()
@@ -128,7 +132,7 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
     rows, details, percentages = [], [], []
     for key in providers:
         p = records.get(key, {})
-        state = p.get("state", "SOURCE_UNAVAILABLE")
+        state = _text(p.get("state")) or "SOURCE_UNAVAILABLE"
         if old_snapshot and state in ("OK", "STALE"):
             state = "STALE"
         stale = bool(p.get("stale")) or state == "STALE"
@@ -156,7 +160,7 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
                 reset += " · stale"
             label = str(w.get("label") or w.get("id") or "Quota").replace("\n", " ")
             line = f"{label}: {text} · {reset}"
-            all_windows.append({"label": label, "used_percent": used, "remaining": reset, "text": line, "kind": w.get("kind"), "hidden": bool(w.get("hidden_by_default")), "estimated": bool(w.get("estimated"))})
+            all_windows.append({"label": label, "used_percent": used, "remaining": reset, "text": line, "kind": _text(w.get("kind")), "hidden": bool(w.get("hidden_by_default")), "estimated": bool(w.get("estimated"))})
         # Every usable window was hidden by choice; drop non-error states so "?" is not read as a failure.
         skip_compact = key not in compact_providers or (hidden_pool and not all_windows and state in ("OK", "STALE"))
         label = LABELS.get(key) or str(p.get("label") or key).replace("\n", " ")
@@ -178,12 +182,12 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             prefix = ("S " if w["kind"] == "session" else "W ") if window == "both" else ""
             bits.append(prefix + (("~" if w.get("estimated") else "") + f"{pct:.0f}%" if pct is not None else "?") + " · " + w["remaining"])
         compact = SHORT.get(key, key.upper()) + " " + (" / ".join(bits) or "?") + (" [stale]" if stale else "")
-        rows.append({"id": key, "label": label, "short": SHORT.get(key, key.upper()), "plan": p.get("plan"), "percentage": max((w["used_percent"] for w in selected if w["used_percent"] is not None), default=None), "text": compact, "state": state, "stale": stale, "windows": all_windows})
+        rows.append({"id": key, "label": label, "short": SHORT.get(key, key.upper()), "plan": _text(p.get("plan")), "percentage": max((w["used_percent"] for w in selected if w["used_percent"] is not None), default=None), "text": compact, "state": state, "stale": stale, "windows": all_windows})
         if not show_all_limits:
             details.append(heading + "\n" + "\n".join(w["text"] for w in all_windows))
     percentage = max(percentages) if percentages else None
     severity = "crit" if percentage is not None and percentage >= 80 else "warn" if percentage is not None and percentage >= 50 else "ok"
-    return {"text": " | ".join(r["text"] for r in rows) or "Quota ?", "tooltip": "\n\n".join(details), "class": severity, "percentage": percentage, "providers": rows, "generated_at": snapshot.get("generated_at")}
+    return {"text": " | ".join(r["text"] for r in rows) or "Quota ?", "tooltip": "\n\n".join(details), "class": severity, "percentage": percentage, "providers": rows, "generated_at": _text(snapshot.get("generated_at"))}
 
 
 def render(format="plain", providers=None, window="session"):
@@ -202,7 +206,7 @@ def render(format="plain", providers=None, window="session"):
         result["text"] = html.escape(result["text"])
         result["tooltip"] = html.escape(result["tooltip"])
     if format in ("json", "waybar"):
-        text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        text = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     else:
         text = result["text"].replace("\n", " ")
     text = re.sub(r"[\ud800-\udfff]", "\ufffd", text)

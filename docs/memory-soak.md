@@ -1,7 +1,12 @@
 # Snapshot watcher regression check
 
-Build with `cd app && npx tauri build --debug --no-bundle`, then run
-`scripts/memory-soak.sh` from the repository root in a Linux desktop session.
+In a Linux desktop session, build and run from the repository root:
+
+```sh
+npm --prefix app run tauri -- build --debug --no-bundle
+bash scripts/memory-soak.sh
+```
+
 Use `--binary PATH` for another built executable and `--output /tmp/soak-result`
 to retain synthetic measurements and diagnostic logs. `--monitor DP-2` selects
 a connector; legacy numeric monitor indices are also accepted.

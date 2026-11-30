@@ -1,0 +1,193 @@
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from quotacore import hooks
+from quotacore.providers import gemini
+
+
+class HookTests(unittest.TestCase):
+    def test_chain_forwards_original_bytes(self):
+        command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"]
+        for raw in (b'{\r\n"label": "caf\xc3\xa9"\r\n}\r\n', b"invalid utf-8: \xff\r\n"):
+            with self.subTest(raw=raw):
+                stdout = io.BytesIO()
+                with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="surrogateescape") as stdin:
+                    with mock.patch("sys.stdin", stdin), mock.patch("sys.stdout", mock.Mock(buffer=stdout)):
+                        code = hooks.run_hook("claude", command)
+                self.assertEqual(code, 0)
+                self.assertEqual(stdout.getvalue(), raw)
+
+    def test_input_limit_counts_original_bytes_before_chaining(self):
+        limit = 1024 * 1024
+        for raw, expected_code in ((b"\r\n" * (limit // 2), 0), (b"\r\n" * (limit // 2) + b" ", 125)):
+            with self.subTest(size=len(raw)), \
+                 io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8") as stdin, \
+                 mock.patch("sys.stdin", stdin), \
+                 mock.patch.object(hooks, "_chain", return_value=(0, b"")) as chain:
+                self.assertEqual(hooks.run_hook("claude", ["fixture"]), expected_code)
+                self.assertEqual(chain.call_count, int(expected_code == 0))
+
+    def test_exact_stdout_limit_preserves_output_and_chain_exit_status(self):
+        script = "import sys; sys.stdout.buffer.write(b'x' * (64 * 1024)); sys.exit(7)"
+        code, output = hooks._chain([sys.executable, "-c", script], "")
+        self.assertEqual(code, 7)
+        self.assertEqual(output, b"x" * (64 * 1024))
+
+    def test_chain_closes_stdin_after_write_failure(self):
+        with mock.patch.object(hooks.subprocess, "Popen") as popen:
+            process = popen.return_value
+            process.stdin = mock.Mock(spec=io.BufferedWriter)
+            process.stdin.write.side_effect = BrokenPipeError
+            process.stdout.read.side_effect = [b"finished", b""]
+            process.wait.return_value = 7
+            with mock.patch.object(hooks, "os", SimpleNamespace(name="nt")):
+                self.assertEqual(hooks._chain(["fixture"], "payload"), (7, b"finished"))
+            process.stdin.close.assert_called_once_with()
+
+    def test_chain_reaps_child_when_pipe_worker_cannot_start(self):
+        real_start = threading.Thread.start
+        for failing_worker in (0, 1):
+            starts = iter(range(2))
+
+            def start(thread):
+                if next(starts) == failing_worker:
+                    raise RuntimeError("fixture thread startup failure")
+                real_start(thread)
+
+            with self.subTest(failing_worker=failing_worker), \
+                 mock.patch.object(hooks, "os", SimpleNamespace(name="nt")), \
+                 mock.patch.object(hooks.subprocess, "Popen") as popen, \
+                 mock.patch.object(threading.Thread, "start", autospec=True, side_effect=start):
+                process = popen.return_value
+                process.stdout.read.return_value = b""
+                with self.assertRaisesRegex(RuntimeError, "fixture thread startup failure"):
+                    hooks._chain(["fixture"], "payload")
+                process.kill.assert_called_once_with()
+                process.wait.assert_called_once()
+                process.stdout.close.assert_called_once_with()
+                process.stdin.close.assert_called_once_with()
+
+    def test_claude_observation_keeps_valid_usage_with_invalid_reset(self):
+        invalid_resets = (float("nan"), float("inf"), -(10 ** 400), 1e30, True, "1900000000")
+        for reset in invalid_resets:
+            payload = {"rate_limits": {
+                "five_hour": {"used_percentage": 10, "resets_at": reset},
+                "seven_day": {"used_percentage": 25, "resets_at": 1900000000},
+            }}
+            with self.subTest(reset=reset), tempfile.TemporaryDirectory() as root, \
+                 mock.patch.dict(os.environ, {"QUOTACORE_HOME": root}), \
+                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                self.assertEqual(hooks.run_hook("claude"), 0)
+                raw = hooks.data_path("claude-observation.json").read_text(encoding="utf-8")
+                observation = json.loads(raw)
+                self.assertNotIn("five_reset", observation)
+                self.assertEqual(observation["five"], 10)
+                self.assertEqual(observation["seven"], 25)
+                self.assertEqual(observation["seven_reset"], 1900000000)
+
+    def test_legacy_agy_hook_updates_snapshot_at_configured_path(self):
+        payload = {"plan_tier": "Example tier", "quota": {
+            "fixture": {"remaining_fraction": 0.75, "window": "5h"},
+            "unmeasured": {"remaining_fraction": None},
+        }}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "custom" / "gemini.json"
+            with mock.patch.dict(os.environ, {"QUOTACORE_HOME": root, "QUOTACORE_GEMINI_SNAPSHOT": str(path)}), \
+                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                self.assertEqual(hooks.run_hook("agy"), 0)
+                result = gemini.read_snapshot()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["plan"], "Example tier")
+                self.assertEqual([(window["id"], window["used_percent"]) for window in result["windows"]],
+                                 [("fixture", 25.0)])
+                self.assertFalse(hooks.data_path("gemini-kota.json").exists())
+
+    @unittest.skip("The normalized output limit and oversized-input policy need a compatibility decision")
+    def test_agy_normalization_bounds_published_snapshot_size(self):
+        group = {"name": "x" * 8192, "buckets": [
+            {"id": f"fixture-{index}", "remaining_fraction": 0.75, "window": "5h"}
+            for index in range(128)
+        ]}
+        raw = json.dumps({"command": {"data": {"groups": [group]}}})
+        limit = 1024 * 1024
+        self.assertLess(len(raw.encode("utf-8")), limit)
+
+        with mock.patch("sys.stdin", io.StringIO(raw)), \
+             mock.patch.object(hooks, "snapshot_path", return_value=Path("fictional.json")), \
+             mock.patch.object(hooks, "write_snapshot") as write:
+            self.assertEqual(hooks.run_hook("agy"), 0)
+        for call in write.call_args_list:
+            self.assertLessEqual(len(json.dumps(call.args[1], ensure_ascii=False).encode("utf-8")), limit)
+
+    @unittest.skip("The normalization policy for malformed display labels must cover both Gemini writers")
+    def test_agy_bad_plan_text_does_not_discard_usable_quota(self):
+        payload = {"plan_tier": "\ud800", "quota": {
+            "fixture": {"remaining_fraction": 0.75, "window": "5h"},
+        }}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "gemini.json"
+            with mock.patch.dict(os.environ, {"QUOTACORE_GEMINI_SNAPSHOT": str(path)}), \
+                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                self.assertEqual(hooks.run_hook("agy"), 0)
+                result = gemini.read_snapshot()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["windows"][0]["used_percent"], 25.0)
+
+    def test_delayed_older_claude_observation_keeps_newer_snapshot(self):
+        older_captured = threading.Event()
+        release_older = threading.Event()
+        parse = hooks._claude
+
+        def read(_size):
+            percent = 10 if threading.current_thread() is older else 20
+            return json.dumps({"rate_limits": {"five_hour": {"used_percentage": percent}}})
+
+        def capture(payload):
+            result = parse(payload)
+            result["epoch"] = result["five"]
+            if threading.current_thread() is older:
+                older_captured.set()
+                if not release_older.wait(timeout=2):
+                    return None
+            return result
+
+        older = threading.Thread(target=hooks.run_hook, args=("claude",))
+        with tempfile.TemporaryDirectory() as root, \
+             mock.patch.dict(os.environ, {"QUOTACORE_HOME": root}), \
+             mock.patch("sys.stdin", SimpleNamespace(read=read)), \
+             mock.patch.object(hooks, "_claude", side_effect=capture):
+            older.start()
+            try:
+                self.assertTrue(older_captured.wait(timeout=2))
+                self.assertEqual(hooks.run_hook("claude"), 0)
+            finally:
+                release_older.set()
+                older.join(timeout=2)
+            self.assertFalse(older.is_alive())
+            raw = hooks.data_path("claude-observation.json").read_text(encoding="utf-8")
+            self.assertEqual(json.loads(raw)["five"], 20)
+
+    def test_claude_observation_replaces_unusable_previous_snapshot(self):
+        payload = {"rate_limits": {"five_hour": {"used_percentage": 0}}}
+        for previous in (b"\xff", b"{", b'{"epoch": 1e30, "five": 10}'):
+            with self.subTest(previous=previous), tempfile.TemporaryDirectory() as root, \
+                 mock.patch.dict(os.environ, {"QUOTACORE_HOME": root}), \
+                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                path = hooks.data_path("claude-observation.json")
+                path.write_bytes(previous)
+                self.assertEqual(hooks.run_hook("claude"), 0)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["five"], 0)
+
+    @unittest.skip("Changing the hook exit status for an unlaunchable chain needs a CLI contract decision")
+    def test_missing_chain_program_reports_failure(self):
+        with mock.patch("sys.stdin", io.StringIO("{}")), \
+             mock.patch.object(hooks.subprocess, "Popen", side_effect=FileNotFoundError):
+            self.assertNotEqual(hooks.run_hook("claude", ["missing-fixture"]), 0)

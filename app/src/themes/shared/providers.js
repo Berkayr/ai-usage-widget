@@ -34,13 +34,20 @@ export function mountProviders(parent, config, save, onSaved = () => {}) {
   const button = document.createElement('button');
   button.textContent = config.initialized ? 'Save providers' : 'Start';
   button.onclick = async () => {
+    if (button.disabled) return;
+    const selected = checks.filter(([, input]) => input.checked).map(([id]) => id);
     button.disabled = true;
+    for (const [, input] of checks) input.disabled = true;
+    status.textContent = 'Saving provider choices…';
     try {
-      await save(checks.filter(([, input]) => input.checked).map(([id]) => id));
+      await save(selected);
       status.textContent = 'Provider choices saved.';
       await onSaved();
     } catch (error) { status.textContent = `Unable to save provider choices: ${error}`; }
-    finally { button.disabled = false; }
+    finally {
+      button.disabled = false;
+      for (const [, input] of checks) input.disabled = false;
+    }
   };
   const actions = document.createElement('div');
   actions.className = 'provider-consent-actions';

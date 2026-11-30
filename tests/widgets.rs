@@ -238,3 +238,35 @@ fn widget_corner_and_position_fields_are_independent() {
     assert_eq!(reloaded.reserved_top, root.reserved_top);
     assert_eq!(reloaded.lock_position, root.lock_position);
 }
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn malformed_shared_linux_options_do_not_break_windows_widget_edits() {
+    for invalid in [Value::Null, json!(false), json!("legacy"), json!([])] {
+        let mut root = fixture();
+        root.linux = invalid;
+        let mut edited = effective(&root, "side-2").unwrap();
+        assert_eq!(edited.linux["margin"], 24);
+        assert_eq!(edited.linux["layer"], "bottom");
+        edited.linux["monitor"] = json!("Synthetic display");
+        let saved = split(&root, "side-2", &edited).unwrap();
+        assert_eq!(saved.linux["monitor"], "Synthetic display");
+        assert_eq!(saved.linux["margin"], 12);
+        assert_eq!(effective(&saved, "side-2").unwrap().linux["margin"], 24);
+    }
+}
+
+#[test]
+fn sync_coalesces_requests_and_restarts_after_becoming_idle() {
+    let mut requests = SyncRequests::Idle;
+    assert!(requests.request());
+    for _ in 0..100 {
+        assert!(!requests.request());
+    }
+    assert!(requests.complete());
+    assert!(!requests.request());
+    assert!(requests.complete());
+    assert!(!requests.complete());
+    assert!(requests.request());
+    assert!(!requests.complete());
+}

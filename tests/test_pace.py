@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import unittest
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from quotacore.bar import remaining
+from quotacore.providers.common import timestamp
 
 from quotacore.pace import calculate_pace, reset_events, window_length
 
@@ -216,6 +220,65 @@ class PaceTests(unittest.TestCase):
         self.assertEqual([(event["window"], event["unused"]) for event in events],
                          [("weekly", 70)])
 
+    def test_invalid_capture_time_uses_last_success(self):
+        snapshot = fixture(20, state="STALE")
+        snapshot["providers"][0].update(captured_at=42, last_success_at=NOW.isoformat())
+        result = self.pace(snapshot)
+        self.assertEqual(result["profile"], "SPARE")
+        self.assertEqual(result["age_minutes"], 0)
 
+    def test_invalid_reset_time_skips_only_its_window(self):
+        snapshot = fixture(20)
+        windows = snapshot["providers"][0]["windows"]
+        windows.insert(0, {**windows[0], "id": "broken", "resets_at": {"time": "invalid"}})
+        self.assertEqual([window["id"] for window in self.pace(snapshot)["windows"]], ["weekly"])
+
+    def test_custom_ceiling_accepts_numeric_strings(self):
+        result = self.pace(fixture(20), ceilings={"codex": "80"})
+        self.assertEqual(result["windows"][0]["ceiling"], 80)
+        self.assertEqual(result["windows"][0]["gap"], 20)
+
+
+
+class ResetTimeTests(unittest.TestCase):
+    def test_local_midnight_can_be_on_the_previous_utc_day(self):
+        reset = timestamp("2030-01-08T00:00:00+02:00")
+        self.assertEqual(reset, "2030-01-07T22:00:00+00:00")
+        now = datetime.fromisoformat("2030-01-07T23:45:00+02:00")
+        self.assertEqual(remaining(reset, now), "0h15")
+        self.assertEqual(remaining(reset, now + timedelta(minutes=15)), "Reset due")
+
+    def test_spring_gap_and_autumn_fold_use_elapsed_time(self):
+        try:
+            zone = ZoneInfo("Europe/Warsaw")
+        except ZoneInfoNotFoundError:
+            self.skipTest("Europe/Warsaw time-zone data is unavailable")
+        cases = [
+            (datetime(2026, 3, 29, 1, 45, tzinfo=zone),
+             datetime(2026, 3, 29, 3, 15, tzinfo=zone), "2026-03-29T01:15:00+00:00"),
+            (datetime(2026, 10, 25, 2, 45, tzinfo=zone),
+             datetime(2026, 10, 25, 2, 15, tzinfo=zone, fold=1), "2026-10-25T01:15:00+00:00"),
+        ]
+        for now, reset, expected_utc in cases:
+            with self.subTest(now=now, reset=reset):
+                normalized = timestamp(reset.isoformat())
+                self.assertEqual(normalized, expected_utc)
+                self.assertEqual(remaining(normalized, now), "0h30")
+                snap = fixture(25, minutes=300, wid="session")
+                snap["providers"][0]["windows"][0]["resets_at"] = normalized
+                window = calculate_pace(snap, now=now)["providers"][0]["windows"][0]
+                self.assertEqual(window["hours_left"], 0.5)
+                self.assertEqual(window["elapsed"], 0.9)
+
+    def test_expired_reset_rolls_over_multiple_windows(self):
+        snap = fixture(42, minutes=300, wid="session")
+        reset = "2030-01-07T18:30:00+02:00"
+        snap["providers"][0]["windows"][0]["resets_at"] = reset
+        self.assertEqual(remaining(reset, NOW), "Reset due")
+        window = calculate_pace(snap, now=NOW)["providers"][0]["windows"][0]
+        self.assertTrue(window["rolled"])
+        self.assertEqual(window["used"], 0)
+        self.assertEqual(window["hours_left"], 2.5)
+        self.assertEqual(datetime.fromisoformat(window["resets_at"]), NOW + timedelta(hours=2.5))
 if __name__ == "__main__":
     unittest.main()

@@ -256,3 +256,297 @@ class CodexHistoryTests(unittest.TestCase):
             exchange.side_effect = OSError
             self.assertEqual(codex.read(prev)["history"], baseline)
             self.assertEqual(opened, [root / "rollout-interactive.jsonl"])
+
+    def write_rollout(self, rows):
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-test.jsonl"
+        path.write_bytes(b"\n".join(rows))
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+    @staticmethod
+    def token_event(stamp, total):
+        return json.dumps({
+            "timestamp": stamp, "type": "event_msg",
+            "payload": {"type": "token_count", "info": {"total_token_usage": {"total_tokens": total}}},
+        }).encode("utf-8")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires named pipes")
+    def test_rollout_replaced_by_fifo_does_not_block_usage_history(self):
+        self.place(self.custom / "sessions", "rollout-interactive.jsonl")
+        replaced = self.custom / "sessions" / "rollout-replaced.jsonl"
+        replaced.touch()
+        os.utime(replaced, (NOW.timestamp(), NOW.timestamp()))
+        path_stat, path_open, os_open = Path.stat, Path.open, os.open
+
+        def stat_then_replace(path, *args, **kwargs):
+            status = path_stat(path, *args, **kwargs)
+            if path == replaced:
+                path.unlink()
+                os.mkfifo(path)
+            return status
+
+        def guard_path_open(path, *args, **kwargs):
+            self.assertNotEqual(path, replaced, "Path.open would wait for a pipe writer")
+            return path_open(path, *args, **kwargs)
+
+        def guard_os_open(path, flags, *args, **kwargs):
+            if Path(path) == replaced:
+                self.assertTrue(flags & os.O_NONBLOCK)
+            return os_open(path, flags, *args, **kwargs)
+
+        with (patch.object(Path, "stat", stat_then_replace),
+              patch.object(Path, "open", guard_path_open),
+              patch.object(os, "open", guard_os_open)):
+            result = codex_local_history(NOW)
+        self.assertEqual(sum(result["today_hourly"]), 50)
+
+    def test_pre_window_event_still_sets_the_cumulative_baseline(self):
+        self.write_rollout([
+            self.token_event("2026-01-01T12:00:00Z", 500),
+            self.token_event("2026-11-30T14:00:00Z", 525),
+        ])
+        result = codex_local_history(NOW)
+        self.assertEqual([row["tokens"] for row in result["daily"]], [25])
+
+    def test_backed_up_rollout_is_counted_if_preferred_copy_disappears(self):
+        from quotacore.codex_history import _open_usage_log
+
+        name = "rollout-interactive.jsonl"
+        self.place(self.custom / "sessions", name)
+        self.place(self.home / ".codex" / "archived_sessions", name)
+        preferred = self.custom / "sessions" / name
+        with preferred.open("ab") as handle:
+            handle.write(b"\n")
+        os.utime(preferred, (NOW.timestamp(), NOW.timestamp()))
+        archived = self.home / ".codex" / "archived_sessions" / name
+
+        def open_after_move(path):
+            if path == preferred:
+                preferred.unlink()
+            return _open_usage_log(path)
+
+        with patch("quotacore.codex_history._open_usage_log", side_effect=open_after_move) as opened:
+            result = codex_local_history(NOW)
+        self.assertEqual([call.args[0] for call in opened.call_args_list], [preferred, archived])
+        self.assertEqual(sum(result["today_hourly"]), 50)
+
+    def test_backed_up_rollout_is_counted_if_preferred_copy_has_no_token_events(self):
+        name = "rollout-interactive.jsonl"
+        archive = self.home / ".codex" / "archived_sessions"
+        self.place(archive, name)
+        self.place(self.custom / "sessions", name)
+        preferred = self.custom / "sessions" / name
+        size = (archive / name).stat().st_size
+        preferred.write_bytes(b'{"type":"session_meta"}'.ljust(size + 1) + b"\n")
+        os.utime(preferred, (NOW.timestamp(), NOW.timestamp()))
+
+        result = codex_local_history(NOW)
+        self.assertEqual(sum(result["today_hourly"]), 50)
+
+    def test_quota_refresh_without_usage_keeps_saved_account_history(self):
+        from quotacore.__main__ import main, write_snapshot
+        from quotacore.paths import data_path, edit_config
+
+        self.allow_history()
+        self.place(self.custom / "sessions", "rollout-interactive.jsonl")
+        with edit_config() as config:
+            config["initialized"] = True
+            config["providers"]["codex"]["enabled"] = True
+
+        def exchange_result(percent, tokens):
+            quota = {"rateLimits": {"primary": {"usedPercent": percent}}}
+            usage = None if tokens is None else {
+                "dailyUsageBuckets": [{"startDate": "2026-11-29", "tokens": tokens}],
+                "summary": {"lifetimeTokens": tokens},
+            }
+            return quota, usage
+
+        path = data_path("snapshot.json")
+        replies = [exchange_result(5, 9), exchange_result(10, None), exchange_result(15, 12)]
+        with (patch.object(codex, "detect", return_value=True),
+              patch.object(codex, "_exchange", side_effect=replies)):
+            for percent, tokens in ((5, 9), (10, 9), (15, 12)):
+                with self.subTest(percent=percent):
+                    if percent == 10:
+                        main(["local-history", "off", "--provider", "codex"])
+                    write_snapshot()
+                    saved = json.loads(path.read_text(encoding="utf-8"))
+                    record = next(row for row in saved["providers"] if row["id"] == "codex")
+                    self.assertEqual(record["state"], "OK")
+                    self.assertEqual(record["windows"][0]["used_percent"], percent)
+                    history = record.get("history", {})
+                    account_row = {"date": "2026-11-29", "tokens": tokens}
+                    self.assertEqual(history.get("scope"), "account")
+                    self.assertEqual(history["summary"]["lifetime_tokens"], tokens)
+                    if percent == 5:
+                        self.assertIn(account_row, history["daily"])
+                        self.assertTrue(any(row.get("source") == "local" for row in history["daily"]))
+                    else:
+                        self.assertEqual(history["daily"], [account_row])
+                        self.assertNotIn("local", history)
+
+    def test_unusable_usage_reply_keeps_saved_account_history(self):
+        quota = {"rateLimits": {"primary": {"usedPercent": 18}}}
+        saved = {"history": {
+            "scope": "account", "summary": {"lifetime_tokens": 9},
+            "daily": [{"date": "2026-11-29", "tokens": 9}],
+        }}
+        cases = (
+            ({}, 9),
+            ({"summary": {"lifetimeTokens": False},
+              "dailyUsageBuckets": [{"startDate": "2026-11-29", "tokens": -1}]}, 9),
+            ({"summary": {"lifetimeTokens": 0},
+              "dailyUsageBuckets": [{"startDate": "2026-11-29", "tokens": 0}]}, 0),
+        )
+        for usage, tokens in cases:
+            with (self.subTest(usage=usage),
+                  patch.object(codex, "detect", return_value=True),
+                  patch.object(codex, "_exchange", return_value=(quota, usage))):
+                record = codex.read(saved)
+                self.assertEqual(record["state"], "OK")
+                self.assertEqual(record["windows"][0]["used_percent"], 18)
+                history = record["history"]
+                self.assertEqual(history["scope"], "account")
+                self.assertEqual(history["summary"]["lifetime_tokens"], tokens)
+                self.assertEqual(history["daily"], [{"date": "2026-11-29", "tokens": tokens}])
+
+    def test_corrupt_account_cache_preserves_stale_quota_and_valid_days(self):
+        valid = {"date": "2026-11-29", "tokens": 90}
+        previous = {"windows": [{"used_percent": 4}], "history": {
+            "scope": "account", "daily": [None, {"date": 123, "tokens": 50}, valid,
+                                          {"date": "2026-11-2", "tokens": 50},
+                                          {"date": "2026-11-28", "tokens": -1},
+                                          {"date": "2026-11-27", "tokens": 10 ** 400}],
+        }}
+        with (patch.object(codex, "detect", return_value=True),
+              patch.object(codex, "_exchange", side_effect=OSError)):
+            record = codex.read(previous)
+        self.assertEqual(record["state"], "STALE")
+        self.assertEqual(record["windows"], previous["windows"])
+        self.assertEqual(record["history"]["daily"], [valid])
+
+    def test_corrupt_cached_account_metadata_does_not_block_snapshot_write(self):
+        from quotacore.__main__ import write_snapshot
+        from quotacore.paths import data_path, edit_config
+
+        with edit_config() as config:
+            config["initialized"] = True
+            config["providers"]["codex"]["enabled"] = True
+        path = data_path("snapshot.json")
+        day = {"date": "2026-11-29", "tokens": 90}
+        for source, account_day in (("\ud800", day), ("app-server", {**day, "source": "\ud800"})):
+            previous = {"id": "codex", "windows": [{"used_percent": 4}], "history": {
+                "scope": "account", "source": source, "unit": "tokens",
+                "daily": [account_day, {"date": "2026-11-30", "tokens": 30, "source": "local"}],
+            }}
+            path.write_text(json.dumps({"providers": [previous]}), encoding="utf-8")
+            with (self.subTest(source=source), patch.object(codex, "detect", return_value=True),
+                  patch.object(codex, "_exchange", side_effect=OSError)):
+                write_snapshot()
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                record = next(row for row in saved["providers"] if row["id"] == "codex")
+                self.assertEqual(record["state"], "STALE")
+                self.assertEqual(record["windows"][0]["used_percent"], 4)
+                self.assertEqual(record["history"]["source"], "app-server")
+                self.assertEqual(record["history"]["daily"], [day])
+
+    def test_account_summary_rejects_negative_counters_and_preserves_zero(self):
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        day = {"startDate": "2026-11-29", "tokens": 90}
+        usage = {"summary": {
+            "lifetimeTokens": -1, "peakDailyTokens": 90,
+            "currentStreakDays": 0, "longestStreakDays": -2,
+        }, "dailyUsageBuckets": [day]}
+        expected = {"lifetime_tokens": None, "peak_daily_tokens": 90,
+                    "current_streak_days": 0, "longest_streak_days": None}
+        with (patch.object(codex, "detect", return_value=True),
+              patch.object(codex, "_exchange", return_value=(quota, usage))):
+            live = codex.read()
+        daily = [{"date": day["startDate"], "tokens": 90}]
+        with self.subTest(source="live"):
+            self.assertEqual(live["history"]["summary"], expected)
+            self.assertEqual(live["history"]["daily"], daily)
+
+        live["history"]["summary"].update(lifetime_tokens=-1, longest_streak_days=-2)
+        with (self.subTest(source="cache"), patch.object(codex, "detect", return_value=True),
+              patch.object(codex, "_exchange", side_effect=OSError)):
+            stale = codex.read(live)
+            self.assertEqual(stale["state"], "STALE")
+            self.assertEqual(stale["history"]["summary"], expected)
+            self.assertEqual(stale["history"]["daily"], daily)
+
+    def test_invalid_account_summary_alone_is_not_usage_history(self):
+        usage = {"summary": {"lifetimeTokens": -1, "currentStreakDays": True}}
+        self.assertIsNone(codex.history_from_usage(usage))
+
+    def test_future_account_days_do_not_evict_valid_usage(self):
+        today = NOW.date()
+        current = {"startDate": today.isoformat(), "tokens": 100}
+        future = [{"startDate": (today + timedelta(days=offset)).isoformat(), "tokens": 42}
+                  for offset in range(1, codex.HISTORY_DAYS + 1)]
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        cached = {"history": {"scope": "account", "daily": [
+            {"date": today.isoformat(), "tokens": 90},
+        ]}}
+        for buckets, expected in (([current, *future], 100), (future, 90)):
+            usage = {"dailyUsageBuckets": buckets}
+            with (self.subTest(expected=expected), patch.object(codex, "detect", return_value=True),
+                  patch.object(codex, "_exchange", return_value=(quota, usage))):
+                result = codex.read(cached)
+                self.assertEqual(result["state"], "OK")
+                self.assertEqual(result["history"]["daily"], [{"date": today.isoformat(), "tokens": expected}])
+
+    def test_corrupt_hourly_cache_does_not_block_snapshot_write(self):
+        from quotacore.__main__ import write_snapshot
+        from quotacore.paths import data_path, edit_config
+
+        self.allow_history()
+        with edit_config() as config:
+            config["initialized"] = True
+            config["providers"]["codex"]["enabled"] = True
+        self.write_rollout([self.token_event("2026-11-30T14:00:00Z", 30)])
+        path = data_path("snapshot.json")
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        for hourly in ([0] * 23 + ["\ud800"], [0] * 23, [0] * 23 + [True], [0] * 23 + [-1]):
+            previous = {"id": "codex", "history": {"local": {
+                "computed_at": NOW.isoformat(), "today_hourly": hourly,
+                "daily": [{"date": "2026-11-30", "tokens": 99, "source": "local"}],
+            }}}
+            path.write_text(json.dumps({"providers": [previous]}), encoding="utf-8")
+            with (self.subTest(hourly=hourly),
+                  patch.object(codex, "detect", return_value=True),
+                  patch.object(codex, "_exchange", return_value=(quota, None))):
+                write_snapshot()
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                record = next(row for row in saved["providers"] if row["id"] == "codex")
+                self.assertEqual(record["windows"][0]["used_percent"], 4)
+                self.assertEqual(record["history"]["daily"][0]["tokens"], 30)
+                self.assertEqual(len(record["history"]["today_hourly"]), 24)
+                self.assertEqual(sum(record["history"]["today_hourly"]), 30)
+
+    def test_corrupt_daily_cache_does_not_block_snapshot_write(self):
+        from quotacore.__main__ import write_snapshot
+        from quotacore.paths import data_path, edit_config
+
+        self.allow_history()
+        with edit_config() as config:
+            config["initialized"] = True
+            config["providers"]["codex"]["enabled"] = True
+        self.write_rollout([self.token_event("2026-11-30T14:00:00Z", 30)])
+        path = data_path("snapshot.json")
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        for invalid in ("\ud800", float("inf"), float("nan"), 10 ** 400):
+            previous = {"id": "codex", "history": {"local": {
+                "computed_at": NOW.isoformat(), "today_hourly": [99] + [0] * 23,
+                "daily": [{"date": "2026-11-30", "tokens": 99, "source": invalid}],
+            }}}
+            path.write_text(json.dumps({"providers": [previous]}), encoding="utf-8")
+            with (self.subTest(invalid=invalid), patch.object(codex, "detect", return_value=True),
+                  patch.object(codex, "_exchange", return_value=(quota, None))):
+                write_snapshot()
+                saved = json.loads(path.read_text(encoding="utf-8"), parse_constant=self.fail)
+                record = next(row for row in saved["providers"] if row["id"] == "codex")
+                self.assertEqual(record["windows"][0]["used_percent"], 4)
+                self.assertEqual(record["history"]["daily"][0]["tokens"], 30)
+                self.assertEqual(record["history"]["daily"][0]["source"], "local")

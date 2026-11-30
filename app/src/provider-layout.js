@@ -1,5 +1,11 @@
 import { pctOf } from './themes/dot-matrix/render.js';
 
+export function providersInSnapshot(snapshot) {
+  const providers = snapshot?.providers;
+  return Array.isArray(providers) ? providers.filter(provider =>
+    typeof provider?.id === 'string' && provider.id.trim() && typeof provider.state === 'string') : [];
+}
+
 export function orderedProviders(providers, settings) {
   const order = settings.providerOrder || [];
   const hidden = settings.hiddenProviders || [];

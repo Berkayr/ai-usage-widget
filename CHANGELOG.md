@@ -49,6 +49,7 @@ Notable changes are recorded here.
 * **All limits** shows additional quotas and balances, including Claude model limits and extra Codex and Gemini pools, in a scrollable widget panel.
 * The Codex section shows the reported reset credit count and the next available expiry when Codex supplies dates. Wide Portrait cards can also show the count.
 * Codex history can fill gaps from local session logs with explicit permission and offers three- and six-month ranges.
+* Select a day in a multi-day **All tools** chart to see per-tool totals. Missing days show an empty slot that can be selected with the keyboard.
 * On Linux, the local command queue can wait for provider quota before running a command.
 
 ### Changed
@@ -63,11 +64,10 @@ Notable changes are recorded here.
 * Quota windows leave invalid usage percentages unknown and retain valid reset times.
 * Quota meters omit unrepresentable measurements so the shared snapshot remains readable.
 * Status-line hooks stop and reap the chained command if a pipe worker cannot start.
-* Claude keeps valid quota readings when the subscription plan cannot be written to the shared snapshot.
-* Claude status-line updates keep valid unexpired scoped quotas and skip cached windows that cannot be written to the shared snapshot.
+* Claude and Copilot keep valid quota readings when the subscription plan cannot be written to the shared snapshot.
+* Claude status-line updates keep valid unexpired scoped quotas, omit invalid capture timestamps, and skip cached windows that cannot be written to the shared snapshot.
 * Copilot uses the account reset date when a quota window has no valid reset date of its own.
 * Quota providers reject malformed credentials before sending HTTP requests.
-* Daily quotes keep the last successful card when the HTTP response ends before its declared length.
 * Gemini keeps the last quota reading when a local snapshot has neither a usage percentage nor a valid reset time.
 * Shared quota snapshots discard cached values that contain integers too large for the desktop reader.
 * Claude and Codex keep counting usage after a log entry with a timestamp the operating system cannot convert.
@@ -75,12 +75,12 @@ Notable changes are recorded here.
 * OpenAI and Anthropic monthly spend reports reject responses that contain a next-page cursor without a pagination flag.
 * Claude local usage history counts detailed cache writes when the aggregate is missing and ignores records whose detailed counts exceed the reported aggregate.
 * OpenRouter leaves account credit balances unknown when subtraction overflows in either direction.
-* Codex keeps the last account usage history when quotas refresh but the optional usage request fails.
+* Codex keeps the last account usage history when quotas refresh but the optional usage request fails or returns unusable data.
 * Claude local usage history ignores rows with invalid token counts so they cannot replace valid usage from the same request.
 * Quota pace ignores future capture times when deciding whether an old reading is recent enough to use.
 * Codex ignores malformed subscription plan fields so they cannot make the shared quota snapshot unreadable.
 * Codex retains valid cached account totals when unrelated fields in the previous history are corrupt.
-* Z.ai skips quota percentages derived from negative counters and preserves measured percentages.
+* Z.ai uses valid counters to recover a missing or negative percentage and preserves measured zeroes.
 * OpenAI and Anthropic monthly spend reports reject invalid or non-USD currencies instead of publishing mixed-currency totals as USD.
 * Pace reports keep valid provider profiles when another provider's state has an invalid type.
 * Claude and Codex usage history skips log files replaced by named pipes during collection.
@@ -117,10 +117,10 @@ Notable changes are recorded here.
 * Panel output clamps very large integer percentages to the existing 0–100 range without aborting.
 * Pace calculations ignore Boolean usage values so they cannot change quota recommendations.
 * Pace reports preserve other quota windows when a rolled reset date is out of range.
-* Pace calculations use the current snapshot when the saved profile data has an invalid shape.
+* Pace calculations use the current snapshot when the saved profile data has an invalid shape and clamp usage to 0–100%.
 * Malformed Wikidata date fields no longer discard the daily quote pool or other valid anniversaries.
 * Panel output uses its existing fallbacks when snapshot or visibility JSON exceeds the decoder's nesting limit.
-* Quota collection skips loading provider HTTP helpers when every provider is disabled.
+* Quota collection skips loading provider HTTP helpers when every provider is disabled. Provider registry membership checks also avoid loading provider adapters.
 * Malformed Wikidata author metadata no longer hides valid daily quotes or anniversaries.
 * Daily quotes recover from JSON nesting errors in API responses and the local cache.
 * Daily quote anniversaries require the Wikidata Gregorian calendar identifier.
@@ -147,10 +147,48 @@ Notable changes are recorded here.
 * JetBrains quota collection skips a file replaced by a named pipe during opening and reads the next available quota file.
 * Stale quota records discard fields and rows that would prevent the shared snapshot from being written as valid UTF-8 JSON.
 * Codex usage history ignores out-of-range token counters in rollouts, account replies, and cached readings.
-* Codex quota refreshes keep reading when an app-server reply contains a malformed result.
-* Gemini preserves quota percentages when converting extreme finite remaining fractions.
-* Codex and Gemini preserve measured usage without treating oversized window durations as weekly quotas.
+* Codex preserves measured usage without treating oversized window durations as weekly quotas.
 * HTTP protocol errors in quota providers no longer interrupt collection for other providers.
+
+* Delayed Gemini statusline and manual refresh updates preserve newer saved quota readings.
+* Codex account history discards future daily buckets before applying its 180-day limit.
+* OpenAI and Anthropic no longer show the previous month's spend when a refresh in a new UTC month fails.
+* Gemini usage history counts a generation when a valid step timestamp follows a future timestamp.
+* DeepSeek, Moonshot, SiliconFlow, and OpenRouter retain their last readings as stale when a refresh returns an invalid primary balance response.
+* Usage history preserves valid daily token counts and marks malformed counts as unknown.
+* Concurrent daily quote requests on Windows share the cached result even when the first request takes longer than the initial file-lock retry window.
+* Usage history keeps hourly data unavailable on days without local records and still shows measured zeros.
+* OpenAI and Anthropic retain the last complete monthly spend as stale when a report page is malformed.
+* Usage history only shows a price estimate when the selected period contains priced data.
+* Additional widgets can save cleared color and work area overrides independently of Main.
+* Saved size presets use their standard scale when fine tuning is unset.
+* Panel JSON stays readable when a legacy snapshot contains malformed quota metadata.
+* Codex keeps waiting for account usage after a malformed app-server reply.
+* Late font readiness no longer schedules a layout update after the widget is disposed.
+* Screen fitting uses the same manual reservation limits and pixel rounding as native window placement.
+* Usage history keeps daily totals and usable breakdowns when saved computer or model entries are malformed.
+* Invalid optional daily quote cache fields no longer block the next daily refresh or discard usable fallback quotes.
+* JetBrains keeps valid credits when the refill date is malformed.
+* JetBrains reports unsupported quota files when the XML encoding is unknown or quota JSON is too deeply nested.
+* Codex ignores malformed app-server lines and server requests when waiting for quota responses.
+* Malformed quota window entries no longer prevent valid windows from appearing in the widget or Settings.
+* The widget, Settings, and refresh feedback keep valid readings when a snapshot contains malformed provider rows.
+* Unknown saved palette names consistently fall back to the theme's default palette.
+* Settings saves an explicit reset of inherited pool visibility for an additional widget.
+* Codex starts Windows command shims with the default interpreter when COMSPEC is empty.
+* Copilot reports malformed quota data as a response error instead of treating the account as unsubscribed.
+* Daily Wikiquote lookups close HTTP error response bodies.
+* SiliconFlow rejects Boolean response codes instead of treating false as a successful balance report.
+* Z.ai skips malformed window types so valid quota windows can still be saved.
+* Z.ai keeps valid quota measurements when a reset timestamp is too large to convert.
+* Z.ai reports 100% usage when a calculated quota percentage overflows above the limit.
+* In Settings, Revert restores the settings saved on disk when Save reports a verification mismatch.
+* Corrected the Linux Settings lifecycle, memory soak, and headless acceptance documentation.
+* Renaming the snapshot file away from its usual path no longer prompts the widget to reread it when the file watcher reports both paths.
+* JetBrains finds quota files under the default Linux config directory when XDG_CONFIG_HOME is empty or relative, and handles configured paths that contain wildcard characters.
+* Codex uses another known copy of a session log when the preferred copy yields no usable events and preserves the cumulative token baseline across the history cutoff.
+* Quota snapshots preserve other providers when Gemini returns metadata that cannot be written as UTF-8 JSON.
+* The widget reports provider settings that were read but could not be applied, keeps applicable first-launch choices visible, and lets you retry.
 
 ## [0.2.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.0...v0.2.1) (2026-11-28)
 

@@ -182,6 +182,8 @@ Choose a layout in **Settings → History**:
 - **Click a card:** expand one card for a 30-day chart and Today / 7d / 30d totals; Enter or Space works too.
 - **Side panel:** an attached panel with a provider selector and Today, 7 days, 30 days, 3 months and 6 months views; the arrow remembers its open state.
 
+In the side panel, select a day in a multi-day **All tools** chart to see its total and a per-tool breakdown. Use the Left and Right arrow keys, Home or End to move between days. Empty slots are selectable and show **No data**.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/history-light.png">
   <img src="docs/screenshots/history.png" alt="Under-card chart, expanded Claude card and side panel with model shares, heatmap and computer totals; fictional data" width="1400">
@@ -192,7 +194,7 @@ Claude history comes only from Claude Code logs available on **this computer**, 
 
 Optional extras include **API price equivalents** (estimates, not your subscription bill), model shares, an activity heatmap in the side panel, and computer splitting when logs contain two distinct machine types. Synced logs may include other computers; two computers of the same type cannot be distinguished. Model/activity breakdowns cover available parsed records; charts and price totals follow the selected range.
 
-Codex uses **account-wide** daily totals where available. Enable **Read Codex session logs** and save to fill gaps with this computer’s recorded session tokens. The widget labels local totals and leaves days without records blank. Antigravity CLI (Gemini) history is opt-in and comes from local conversation logs, without prices; that log format is unofficial and may break. History display is separate from permission to read local logs. See [history configuration](docs/configuration.md#widget-usage-history).
+Codex uses **account-wide** daily totals where available. Enable **Read Codex session logs** and save to fill gaps with this computer’s recorded session tokens. The widget labels local totals. Missing days leave a break in the chart and show **No data** on hover. A recorded zero shows **0**. Antigravity CLI (Gemini) history is opt-in and comes from local conversation logs, without prices; that log format is unofficial and may break. History display is separate from permission to read local logs. See [history configuration](docs/configuration.md#widget-usage-history).
 
 ## Supported tools
 
@@ -255,9 +257,11 @@ activation. See the [queue setup instructions](docs/plans/queue.md).
 
 The widget reads a local JSON snapshot. A separate Python collector calls the enabled providers through their APIs, installed CLIs or local quota caches and writes that snapshot. Panel integrations read the same file; passive reads do not collect quotas. [Set up providers and authentication](docs/providers.md) before enabling real collection.
 
+If the widget reports a provider settings error, choose **Retry** to load and apply the settings again.
+
 ## Privacy & security
 
-First launch asks which providers to track; all providers stay disabled until you choose **Start**. CLI users run `quotacore init`. New providers default off. The widget reads a local snapshot. Collection can contact provider services using existing credentials: Claude's `~/.claude/.credentials.json`, Codex/agy CLI-managed authentication, GitHub CLI's token, or API keys for OpenRouter, DeepSeek, Z.ai, Moonshot, SiliconFlow, OpenAI Admin and Anthropic Admin from environment variables or local `secrets.json`. JetBrains reads a local quota XML file.
+First launch asks which providers to track. All providers stay disabled until you choose **Start**. For CLI setup, use `quotacore init` with a deb or rpm install. From the repository root, run `python3 -m quotacore init` on Linux or `py -3 -m quotacore init` on Windows. New providers default off. The widget reads a local snapshot. Collection can contact provider services using existing credentials: Claude's `~/.claude/.credentials.json`, Codex/agy CLI-managed authentication, GitHub CLI's token, or API keys for OpenRouter, DeepSeek, Z.ai, Moonshot, SiliconFlow, OpenAI Admin and Anthropic Admin from environment variables or local `secrets.json`. JetBrains reads a local quota XML file.
 
 Requests retrieve usage or balances; the collector does not submit prompts or request model completions. Optional Claude and Codex local history read session logs only after explicit permission; conversation text is not retained or sent. Codex account totals are available independently of the log permission. Passive panel reads make no network requests; explicit refresh runs the collector. There is no application telemetry or analytics code. Third-party CLIs retain their own networking behavior. Snapshots, observations and pace history stay local and can contain sensitive usage metadata; do not attach raw files to issues. See the [security model](docs/security-model.md) for credential destinations, plaintext key storage, process limits, retention and verification; [provider data boundaries](docs/providers.md) describe adapter support.
 

@@ -4,8 +4,10 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from errno import EACCES, EDEADLK, EINVAL
 from http.client import BadStatusLine, HTTPResponse, IncompleteRead
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
@@ -208,6 +210,139 @@ class QuoteTests(unittest.TestCase):
                 results=list(pool.map(lambda _:quote.daily_quote(enabled=True,today=TODAY), range(4)))
             self.assertTrue(all(r['cards'] for r in results))
             self.assertEqual(http.call_count,quote.MAX_PAGES + 1)
+
+    def test_cached_quote_survives_malformed_anniversary_metadata(self):
+        card = {'quote': 'Invented', 'author': 'Example', 'reason': 'Daily pick',
+                'source_url': 'https://en.wikiquote.org/wiki/Example', 'license': 'CC BY-SA 4.0'}
+        for metadata, reason in ((None, 'Daily pick'), ([], 'Daily pick'),
+                                 ({'died': ['invalid'], 'born': 'Born on this day, 1769'},
+                                  'Born on this day, 1769')):
+            with self.subTest(metadata=metadata):
+                quote.atomic_json(quote.data_path('quote-cache.json'), {
+                    'attempt_date': TODAY.isoformat(), 'cards': [{**card, 'anniversaries': metadata}],
+                })
+                with patch.object(quote, 'request', side_effect=AssertionError('Network')):
+                    result = quote.daily_quote(enabled=True, today=TODAY)
+                self.assertEqual(result['cards'][0]['quote'], card['quote'])
+                self.assertEqual(result['cards'][0]['reason'], reason)
+
+    def test_corrupt_optional_cache_fields_do_not_block_daily_refresh(self):
+        path = quote.data_path('quote-cache.json')
+        card = {'quote': 'Invented', 'author': 'Example', 'reason': 'Daily pick',
+                'source_url': 'https://en.wikiquote.org/wiki/Example', 'license': 'CC BY-SA 4.0',
+                'work': '\ud800', 'anniversaries': {'born': 'Born on this day, 1769', 'died': '\ud800'}}
+        path.write_text(json.dumps({'attempt_date': '2026-11-02', 'date': '2026-11-02', 'cards': [card]}),
+                        encoding='utf-8')
+        with patch.object(quote, 'fetch', side_effect=OSError('Offline')) as fetch:
+            result = quote.daily_quote(enabled=True, today=TODAY)
+            fetch.assert_called_once_with(TODAY)
+        self.assertEqual(result['status'], 'offline')
+        self.assertEqual(result['date'], '2026-11-02')
+        self.assertEqual(result['cards'][0]['quote'], 'Invented')
+        self.assertEqual(result['cards'][0]['reason'], 'Born on this day, 1769')
+        self.assertNotIn('work', result['cards'][0])
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['attempt_date'], TODAY.isoformat())
+
+    def test_decoder_depth_error_is_a_bad_api_response(self):
+        with patch.object(quote, 'build_opener'), \
+             patch.object(quote.json, 'loads', side_effect=RecursionError()):
+            with self.assertRaises(ValueError):
+                quote.request('en.wikiquote.org', {'action': 'query'})
+
+    def test_cache_decoder_depth_error_uses_empty_cache(self):
+        path = quote.data_path('quote-cache.json')
+        path.write_text('{}', encoding='utf-8')
+        with patch.object(quote.json, 'loads', side_effect=RecursionError()):
+            self.assertEqual(quote.read_cache(path), {})
+
+    def test_surrogate_in_wikiquote_text_does_not_block_cache_write(self):
+        def response(host, params, **kwargs):
+            if host == 'en.wikiquote.org':
+                return {'parse': {'wikitext': RAW.replace('patience', 'patience\ud800')}}
+            return self.response(host, params)
+
+        with patch.object(quote, 'request', side_effect=response):
+            result = quote.daily_quote(enabled=True, today=TODAY)
+        self.assertEqual(result['status'], 'ok')
+        self.assertIn('patience\ufffd', result['cards'][0]['quote'])
+        with patch.object(quote, 'request', side_effect=AssertionError('Network')):
+            self.assertEqual(quote.daily_quote(enabled=True, today=TODAY), result)
+
+    def test_expired_round_request_does_not_contact_server(self):
+        with patch.object(quote, 'monotonic', return_value=40), \
+             patch.object(quote, 'request', side_effect=AssertionError('Network')):
+            with self.assertRaises(TimeoutError):
+                quote.round_request('en.wikiquote.org', {}, 40)
+
+    @unittest.skip('A wall-clock deadline needs a cancellable response read.')
+    def test_round_deadline_applies_to_an_in_progress_response(self):
+        clock = [39]
+
+        def slow_response(*args, **kwargs):
+            clock[0] = 42
+            return {'parse': {'wikitext': RAW}}
+
+        with patch.object(quote, 'monotonic', side_effect=lambda: clock[0]), \
+             patch.object(quote, 'request', side_effect=slow_response):
+            with self.assertRaises(TimeoutError):
+                quote.round_request('en.wikiquote.org', {}, 40)
+
+    def test_windows_waits_for_a_round_that_outlasts_lock_retry_window(self):
+        lock_path = quote.data_path('quote.lock')
+        locking = Mock(side_effect=[
+            OSError(EACCES, 'Lock is still held'),
+            OSError(EDEADLK, 'Lock retry window expired'),
+            None,
+            None,
+        ])
+        msvcrt = SimpleNamespace(locking=locking, LK_LOCK=1, LK_UNLCK=0)
+        expected = {'status': 'ok', 'cards': []}
+        with patch.dict('sys.modules', msvcrt=msvcrt), patch.object(os, 'name', 'nt'), \
+             patch.object(quote, 'data_path', return_value=lock_path), \
+             patch.object(quote, '_daily_quote', return_value=expected) as daily, \
+             patch.object(quote, 'sleep'):
+            self.assertEqual(quote.daily_quote(enabled=True, today=TODAY), expected)
+        daily.assert_called_once_with(enabled=True, mode='qotd', today=TODAY)
+        self.assertEqual([call.args[1] for call in locking.call_args_list],
+                         [msvcrt.LK_LOCK, msvcrt.LK_LOCK, msvcrt.LK_LOCK, msvcrt.LK_UNLCK])
+
+    def test_windows_does_not_retry_an_invalid_lock_operation(self):
+        lock_path = quote.data_path('quote.lock')
+        locking = Mock(side_effect=OSError(EINVAL, 'Invalid lock operation'))
+        msvcrt = SimpleNamespace(locking=locking, LK_LOCK=1, LK_UNLCK=0)
+        with patch.dict('sys.modules', msvcrt=msvcrt), patch.object(os, 'name', 'nt'), \
+             patch.object(quote, 'data_path', return_value=lock_path), \
+             patch.object(quote, '_daily_quote') as daily:
+            with self.assertRaises(OSError) as error:
+                quote.daily_quote(enabled=True, today=TODAY)
+        self.assertEqual(error.exception.errno, EINVAL)
+        self.assertEqual(locking.call_count, 1)
+        daily.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'nt', 'Requires native Windows file locks')
+    def test_windows_native_lock_retries_after_contention(self):
+        import msvcrt
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        lock_path = quote.data_path('quote.lock')
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        retried = Event()
+        with patch.object(quote, 'sleep', side_effect=lambda _: retried.set()), \
+             patch.object(quote, 'request', side_effect=self.response), \
+             ThreadPoolExecutor(max_workers=1) as pool, open(lock_path, 'w+b') as lock:
+            lock.write(b'0')
+            lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            result = pool.submit(quote.daily_quote, enabled=True, today=TODAY)
+            try:
+                self.assertTrue(retried.wait(20))
+                self.assertFalse(result.done())
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            self.assertEqual(result.result(timeout=5)['status'], 'ok')
 
 
 class HistoricalQuoteTests(unittest.TestCase):
@@ -563,3 +698,51 @@ class HistoricalQuoteTests(unittest.TestCase):
         self.assertEqual(lookups['Large'], 'failed: response exceeds 1 MiB limit')
         self.assertEqual(lookups['Late'], 'failed: time limit reached')
         self.assertEqual([c.kwargs['timeout'] for c in http.call_args_list], [8, 5])
+
+    @unittest.skip('Fixing the wiki link split changes the displayed author and work.')
+    def test_author_separator_inside_wiki_link_keeps_full_author(self):
+        raw = '{{QOTD|quote=Invented text|author=[[Example in Fiction]] in [[An Invented Book]]}}'
+        card = quote.daily_card(raw, 'Wikiquote:Quote of the day/November 3, 2026', TODAY)
+        self.assertEqual(card['author'], 'Example in Fiction')
+        self.assertEqual(card['work'], 'An Invented Book')
+
+    def test_invalid_cached_diagnostics_do_not_discard_todays_card(self):
+        card = self.card('Invented text', 'Invented Writer')
+        card.update(source_url='https://en.wikiquote.org/wiki/Example', license='CC BY-SA 4.0')
+        for field, value in [('anniversary_lookup', None), ('diagnostic', 42)]:
+            with self.subTest(field=field):
+                quote.atomic_json(quote.data_path('quote-cache.json'),
+                                  {'attempt_date': TODAY.isoformat(), 'status': 'ok',
+                                   'cards': [{**card, field: value}]})
+                with patch.object(quote, 'request', side_effect=AssertionError('Network')):
+                    result = quote.daily_quote(enabled=True, mode='born', today=TODAY)
+                self.assertEqual(result['cards'][0]['quote'], card['quote'])
+                self.assertIn('falling back to QOTD', result['cards'][0]['diagnostic'])
+
+    def test_invalid_wikidata_metadata_preserves_other_anniversaries(self):
+        def response(host, params, **kwargs):
+            if host == 'en.wikiquote.org':
+                return self.historical_response(host, params, **kwargs)
+            title = params['titles']
+            if title != 'Born Author':
+                return self.historical_response(host, params, **kwargs)
+            entity = self.entity(title, 'P569', 1949)
+            if field == 'descriptions':
+                entity['descriptions'] = {'en': {'value': None}}
+            elif field == 'claims':
+                entity['claims']['P570'] = [{'mainsnak': {'datavalue': {'value': None}}}]
+            entities = {'invalid': None} if field == 'entities' else {}
+            return {'entities': {**entities, 'Q1': entity}}
+
+        for field in ('descriptions', 'claims', 'entities'):
+            with self.subTest(field=field), patch.object(quote, 'request', side_effect=response):
+                cards = {c['author']: c for c in quote.fetch(TODAY)}
+                self.assertEqual(cards['Born Author']['anniversaries'], {'born': 'Born on this day, 1949'})
+                self.assertEqual(cards['Born Author']['author_description'], '')
+                self.assertEqual(cards['Died Author']['anniversaries'], {'died': 'Died on this day, 1957'})
+
+    def test_anniversary_ignores_non_gregorian_calendar_with_matching_suffix(self):
+        entity = self.entity('Born Author', 'P569', 1949)
+        value = entity['claims']['P569'][0]['mainsnak']['datavalue']['value']
+        value['calendarmodel'] = 'https://example.invalid/Q1985727'
+        self.assertIsNone(quote.anniversary(entity, 'P569', TODAY, 'Born'))

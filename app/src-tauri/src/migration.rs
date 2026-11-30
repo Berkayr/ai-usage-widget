@@ -15,12 +15,12 @@ pub fn run() -> Result<(), io::Error> {
 fn copy_settings(root: &Path) -> io::Result<()> {
     let dest = root.join("ai-usage");
     let marker = dest.join(".migration-v1");
-    if marker.exists() { return Ok(()); }
+    if marker.try_exists()? { return Ok(()); }
     fs::create_dir_all(&dest)?;
     for name in ["settings.json", "window.json"] {
         let source = root.join("ai-quota-widget").join(name);
         let target = dest.join(name);
-        if source.is_file() && !target.exists() {
+        if !target.try_exists()? && is_file(&source)? {
             let mut input = fs::File::open(source)?;
             let expected = input.metadata()?.len();
             publish_new(&target, |file| {
@@ -34,6 +34,14 @@ fn copy_settings(root: &Path) -> io::Result<()> {
     fs::write(marker, b"1")
 }
 
+fn is_file(path: &Path) -> io::Result<bool> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.is_file()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 fn publish_new(target: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
     super::private_publish(target, write, |temporary, path| {
         // Publish the completed file without replacing a new setting written in parallel.
@@ -45,19 +53,51 @@ fn publish_new(target: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()
 }
 
 #[cfg(target_os="linux")]
+fn legacy_login_enabled(text: &str) -> Option<bool> {
+    let mut owned = false;
+    let mut executable = false;
+    let mut enabled = true;
+    let entry = text.lines().map(str::trim)
+        .skip_while(|line| *line != "[Desktop Entry]").skip(1)
+        .take_while(|line| !line.starts_with('['));
+    for (key, value) in entry.filter_map(|line| line.split_once('=')) {
+        match (key.trim(), value.trim()) {
+            ("Name", name) => owned = name == "AI Quota Widget",
+            ("Exec", value) => executable = !value.is_empty(),
+            ("Hidden", "true") | ("X-GNOME-Autostart-enabled", "false") => enabled = false,
+            _ => {}
+        }
+    }
+    (owned && executable).then_some(enabled)
+}
+
+#[cfg(target_os = "linux")]
+fn publish_login(path: &Path, exe: &Path) -> io::Result<()> {
+    use io::Write;
+    let content = crate::linux::autostart_contents(exe).map_err(io::Error::other)?;
+    publish_new(path, |file| file.write_all(content.as_bytes()))
+}
+
+#[cfg(target_os="linux")]
 fn migrate_login(root: &Path) -> io::Result<()> {
     for name in ["ai-quota-widget.desktop", "dev.aiquota.widget.desktop"] {
         let old = root.join("autostart").join(name);
-        if !old.is_file() { continue; }
-        let text = fs::read_to_string(&old)?;
-        // Only claim entries bearing our old application name and an Exec field.
-        if !text.lines().any(|l| l == "Name=AI Quota Widget") || !text.lines().any(|l| l.starts_with("Exec=")) { continue; }
+        if !is_file(&old)? { continue; }
+        let text = match fs::read_to_string(&old) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        let Some(enabled) = legacy_login_enabled(&text) else { continue; };
         let new = root.join("autostart/ai-usage.desktop");
-        if !new.exists() {
-            let enabled = !text.lines().any(|l| matches!(l.trim(), "Hidden=true" | "X-GNOME-Autostart-enabled=false"));
-            crate::linux::write_autostart(&new, &std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).unwrap_or(std::env::current_exe()?), enabled).map_err(io::Error::other)?;
+        if enabled && !new.try_exists()? {
+            let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from)
+                .map_or_else(std::env::current_exe, Ok)?;
+            publish_login(&new, &exe)?;
         }
-        fs::remove_file(old)?;
+        match fs::remove_file(old) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            result => result?,
+        }
     }
     Ok(())
 }
@@ -146,6 +186,94 @@ mod tests {
         assert!(!root.join("ai-usage/window.json").exists());
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn source_metadata_error_leaves_migration_retryable() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-source-metadata");
+        let legacy = root.0.join("ai-quota-widget");
+        fs::create_dir(&legacy).unwrap();
+        let source = legacy.join("settings.json");
+        std::os::unix::fs::symlink("settings.json", &source).unwrap();
+        assert!(copy_settings(&root.0).is_err());
+        assert!(!root.0.join("ai-usage/.migration-v1").exists());
+        fs::remove_file(&source).unwrap();
+        fs::write(source, b"legacy").unwrap();
+        copy_settings(&root.0).unwrap();
+        assert_eq!(fs::read(root.0.join("ai-usage/settings.json")).unwrap(), b"legacy");
+    }
+
+    #[test]
+    fn missing_legacy_files_allow_migration_to_complete() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-no-legacy");
+        copy_settings(&root.0).unwrap();
+        let target = root.0.join("ai-usage");
+        assert_eq!(fs::read(target.join(".migration-v1")).unwrap(), b"1");
+        assert!(!target.join("settings.json").exists());
+        assert!(!target.join("window.json").exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn login_migration_leaves_unrelated_or_incomplete_desktop_entries() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-unrelated-login");
+        let autostart = root.0.join("autostart");
+        fs::create_dir(&autostart).unwrap();
+        let old = autostart.join("ai-quota-widget.desktop");
+        for text in [
+            "[Desktop Entry]\nName=Other\nExec=other\n[Desktop Action Legacy]\nName=AI Quota Widget\nExec=old\n",
+            "[Desktop Entry]\nName=AI Quota Widget\nExec=   \n",
+        ] {
+            fs::write(&old, text).unwrap();
+            migrate_login(&root.0).unwrap();
+            assert_eq!(fs::read_to_string(&old).unwrap(), text);
+            assert!(!autostart.join("ai-usage.desktop").exists());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn login_migration_preserves_disabled_and_existing_registration() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-disabled-login");
+        let autostart = root.0.join("autostart");
+        fs::create_dir(&autostart).unwrap();
+        let old = autostart.join("ai-quota-widget.desktop");
+        let new = autostart.join("ai-usage.desktop");
+        let disabled = "[Desktop Entry]\nName=AI Quota Widget\nExec=old\nHidden=true\n";
+        let existing = "[Desktop Entry]\nName=AI Usage\nExec=current\n";
+        fs::write(&old, disabled).unwrap();
+        migrate_login(&root.0).unwrap();
+        assert!(!old.exists());
+        assert!(!new.exists());
+        fs::write(&new, existing).unwrap();
+        fs::write(&old, disabled).unwrap();
+        migrate_login(&root.0).unwrap();
+        assert!(!old.exists());
+        assert_eq!(fs::read_to_string(&new).unwrap(), existing);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn login_publication_preserves_a_concurrently_created_registration() {
+        let root = crate::settings_tests::WriteTestDir::new("migration-login-publication");
+        let target = root.0.join("ai-usage.desktop");
+        let existing = b"[Desktop Entry]\nName=AI Usage\nExec=current\n";
+        assert!(!target.exists());
+        fs::write(&target, existing).unwrap();
+        publish_login(&target, Path::new("/example/ai-usage")).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), existing);
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn login_status_uses_only_the_main_desktop_entry() {
+        let entry = "[Desktop Entry]\n Name = AI Quota Widget \n Exec = old \n";
+        let action = "[Desktop Action Legacy]\nHidden=true\n";
+        assert_eq!(legacy_login_enabled(&format!("{entry}{action}")), Some(true));
+        assert_eq!(legacy_login_enabled(&format!("{entry}X-GNOME-Autostart-enabled = false\n{action}")), Some(false));
+    }
+
     #[cfg(target_os="linux")]
     #[test]
     fn migrates_only_our_login_entries() {

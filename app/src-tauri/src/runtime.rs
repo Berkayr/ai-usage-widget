@@ -25,8 +25,10 @@ impl Runtime {
     }
     pub fn collector(&self, root: &Path, operation: &str, extra: &[String]) -> Command {
         let mut command = self.command();
-        command.args(["-S", "-s", "-m", "quotacore", operation]).args(extra)
+        // Embedded Python can ignore environment variables through its ._pth file.
+        command.args(["-X", "utf8", "-S", "-s", "-m", "quotacore", operation]).args(extra)
             .current_dir(root).env("PYTHONPATH", root).env_remove("PYTHONHOME")
+            .env("PYTHONIOENCODING", "utf-8")
             .env("PYTHONDONTWRITEBYTECODE", "1").env("QUOTACORE_RUNTIME_SOURCE", self.source);
         command
     }
@@ -52,7 +54,13 @@ fn choose(root: &Path, override_path: Option<&OsStr>, windows: bool,
         Some(runtime)
     };
     if let Some(path) = override_path {
-        return validate(candidate("override", PathBuf::from(path), false), &mut version)
+        let path = Path::new(path);
+        let executable = if path.is_absolute() || path.file_name() == Some(path.as_os_str()) {
+            Some(path.to_path_buf())
+        } else {
+            std::path::absolute(path).ok()
+        };
+        return executable.and_then(|path| validate(candidate("override", path, false), &mut version))
             .ok_or_else(|| "QUOTACORE_PYTHON must name a working Python 3.10+ executable (no arguments).".into());
     }
     let embedded = root.join("python/python.exe");
@@ -97,6 +105,38 @@ mod tests {
         assert!(choose(root, Some(OsStr::new("missing")), false, |_| None).is_err());
     }
     #[test]
+    fn relative_override_uses_the_same_executable_for_probe_and_collection() {
+        let path = Path::new(".").join("fixture").join("custom-python");
+        let expected = std::env::current_dir().unwrap().join("fixture").join("custom-python");
+        let root = Path::new("resources");
+        let runtime = choose(root, Some(path.as_os_str()), cfg!(windows), |r| {
+            assert_eq!(r.command().get_program(), expected.as_os_str());
+            Some("Python 3.12.0".into())
+        }).unwrap();
+        let collection = runtime.collector(root, "doctor", &[]);
+        assert_eq!(collection.get_program(), expected.as_os_str());
+        assert_eq!(collection.get_current_dir(), Some(root));
+    }
+
+    #[test]
+    fn collector_configures_utf8_for_system_and_embedded_python() {
+        for source in ["system", "embedded"] {
+            let runtime = Runtime {
+                source,
+                executable: PathBuf::from("python"),
+                version: "Python 3.13.17".into(),
+                launcher: false,
+            };
+            let command = runtime.collector(Path::new("resources"), "doctor", &[]);
+            assert!(command.get_envs().any(|(key, value)| {
+                key == "PYTHONIOENCODING" && value == Some(OsStr::new("utf-8"))
+            }));
+            let mut args = command.get_args();
+            assert_eq!(args.next(), Some(OsStr::new("-X")));
+            assert_eq!(args.next(), Some(OsStr::new("utf8")));
+        }
+    }
+    #[test]
     fn falls_back_past_missing_and_old_system_versions() {
         let mut calls = Vec::new();
         let value = choose(Path::new("fictional"), None, true, |r| {
@@ -134,7 +174,6 @@ mod tests {
             for key in ["QUOTACORE_HOME", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
                 command.env(key, &state);
             }
-            command.env("PYTHONIOENCODING", "utf-8");
         }
 
         let start = Barrier::new(2);
@@ -184,13 +223,22 @@ mod tests {
         std::fs::create_dir_all(root.join("quotacore")).unwrap();
         std::fs::write(root.join("quotacore/__init__.py"), "").unwrap();
         std::fs::write(root.join("quotacore/__main__.py"),
-            "import json,os,sys; print(json.dumps({'source':os.environ['QUOTACORE_RUNTIME_SOURCE'],'site':'site' in sys.modules,'module':__file__}))").unwrap();
+            r#"import json, os, sys
+print(json.dumps({'source': os.environ['QUOTACORE_RUNTIME_SOURCE'],
+                  'site': 'site' in sys.modules, 'module': __file__,
+                  'utf8_mode': sys.flags.utf8_mode,
+                  'label': 'B\u0142\u0105d'}, ensure_ascii=False))
+"#).unwrap();
         // A sitecustomize in the resource directory must never run either.
         std::fs::write(root.join("sitecustomize.py"), "raise RuntimeError('site must be disabled')").unwrap();
         let runtime = choose(&root, None, false, probe).unwrap();
-        let bytes = super::super::collector::run(runtime.collector(&root, "doctor", &[]), Duration::from_secs(5)).unwrap();
+        let mut command = runtime.collector(&root, "doctor", &[]);
+        command.env("LC_ALL", "C").env("PYTHONCOERCECLOCALE", "0").env("PYTHONUTF8", "0");
+        let bytes = super::super::collector::run(command, Duration::from_secs(5)).unwrap();
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(value["source"], "system"); assert_eq!(value["site"], false);
+        assert_eq!(value["utf8_mode"], 1);
+        assert_eq!(value["label"], "Błąd");
         assert_eq!(Path::new(value["module"].as_str().unwrap()), root.join("quotacore/__main__.py"));
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -114,9 +114,23 @@ XS/S/M/L are descriptive responsive layouts, not selectable settings. Current CS
 
 ## Collector configuration
 
+The widget shows **Loading provider settings…** while checking provider
+configuration. If that check fails on startup, available quota readings stay
+visible alongside the error. If the widget reads the configuration but cannot
+apply it, it shows a separate error and keeps the first-launch provider choices
+visible when applicable. Choose **Retry** in the widget to check again. On Linux,
+the widget can receive keyboard focus while the error box is open, so you can
+reach **Retry** with the keyboard.
+When saving provider choices at first launch, wait for the save to finish
+before editing the choices again. Settings shows **Saving…** while applying
+provider and log-reading changes. If Settings cannot read the provider
+configuration, provider and log-reading controls stay unavailable until you
+reopen Settings and the read succeeds. **Settings → About** shows the result
+of the Python diagnostics check, including any error.
+
 Linux data: `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Linux config: `$XDG_CONFIG_HOME/quotacore` or `~/.config/quotacore`. On Windows both use `%LOCALAPPDATA%/quotacore`. `QUOTACORE_HOME` overrides both for the collector and the shared snapshot location for the widget.
 
-`config.json` configures enabled providers, display ordering and daemon collection interval (minimum 30 seconds; default 300). The native widget currently refreshes on startup and every 300 seconds independently of that daemon setting. Initial creation disables every provider until the shared consent screen or `quotacore init` is completed. `quotacore configure claude codex` explicitly selects providers, while `quotacore configure` disables all. Newly introduced providers and entries without `enabled` default off. Existing explicit configurations are preserved.
+`config.json` configures enabled providers, display ordering and daemon collection interval (minimum 30 seconds; default 300). The native widget currently refreshes on startup and every 300 seconds independently of that daemon setting. Initial creation disables every provider until the shared consent screen or `quotacore init` is completed. `quotacore configure claude codex` explicitly selects providers. To disable all providers, run `quotacore configure` without provider names. Newly introduced providers and entries without `enabled` default off. Existing explicit configurations are preserved.
 
 ```json
 {

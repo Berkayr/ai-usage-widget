@@ -133,9 +133,16 @@ fn collector(operation: &str, extra: &[String]) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn get_runtime_diagnostics() -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(|| collector("doctor", &[]))
+    run_collector_worker("Diagnostics worker unavailable", || collector("doctor", &[])).await
+}
+
+async fn run_collector_worker(
+    unavailable: &'static str,
+    collect: impl FnOnce() -> Result<Value, String> + Send + 'static,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(collect)
         .await
-        .map_err(|_| "Diagnostics worker unavailable".to_string())?
+        .map_err(|_| unavailable.to_string())?
 }
 
 #[tauri::command]
@@ -184,13 +191,12 @@ fn refresh(requested: Instant) -> RefreshResult {
 }
 async fn collect_provider_config(operation: &'static str, args: Vec<String>) -> Result<Value, String> {
     static PROVIDER_CONFIG_LOCK: Mutex<()> = Mutex::new(());
-    tauri::async_runtime::spawn_blocking(move || {
+    run_collector_worker("Provider config worker unavailable", move || {
         // Serialize the collector's read-modify-write operations on provider config.
         let _guard = PROVIDER_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         collector(operation, &args)
     })
     .await
-    .map_err(|_| "Provider config worker unavailable".to_string())?
 }
 
 #[tauri::command]
@@ -585,6 +591,30 @@ pub fn run() {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn collector_worker_runs_off_the_calling_thread() {
+        tauri::async_runtime::block_on(async {
+            let caller = thread::current().id();
+            let result = run_collector_worker("worker unavailable", move || {
+                assert_ne!(thread::current().id(), caller);
+                Ok(json!({"initialized": true}))
+            })
+            .await;
+            assert_eq!(result, Ok(json!({"initialized": true})));
+        });
+    }
+
+    #[test]
+    fn collector_worker_distinguishes_operation_and_join_errors() {
+        tauri::async_runtime::block_on(async {
+            let error = run_collector_worker("worker unavailable", || Err("collector timed out".into())).await;
+            assert_eq!(error, Err("collector timed out".into()));
+
+            let error = run_collector_worker("worker unavailable", || panic!("synthetic worker panic")).await;
+            assert_eq!(error, Err("worker unavailable".into()));
+        });
+    }
 
     pub(super) struct WriteTestDir(pub(super) PathBuf);
 

@@ -329,6 +329,23 @@ class GeminiHistoryTests(unittest.TestCase):
             with mock.patch("quotacore.local_history.gemini_history", side_effect=OSError("disk")):
                 self.assertNotIn("history", gemini.read(None))
 
+    def test_unusable_step_ids_keep_the_previous_generation_timestamp(self):
+        self.add("a.db", [gen_blob([1], **GOOD), gen_blob([2**63, 999], **GOOD)],
+                 {1: step_blob(at(1))})
+        messages, stats = self.messages()
+        self.assertEqual(stats["undated"], 0)
+        self.assertEqual([stamp.timestamp() for stamp, *_ in messages], [at(1), at(1)])
+
+    def test_future_step_does_not_hide_later_valid_step_in_the_same_generation(self):
+        self.add(
+            "a.db",
+            [gen_blob([1, 2], **GOOD), gen_blob([1, 3], inp=500), gen_blob([3], inp=20)],
+            {1: step_blob(at(-1)), 2: step_blob(at(1)), 3: step_blob()},
+        )
+        messages, _ = self.messages()
+        self.assertEqual([stamp.timestamp() for stamp, *_ in messages], [at(1), at(1)])
+        self.assertEqual(self.history()["totals"]["tokens"], 180)
+
 
 if __name__ == "__main__":
     unittest.main()

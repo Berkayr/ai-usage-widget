@@ -22,7 +22,7 @@ export function userPalettes(settings) {
   try { return validateUserPalettes(settings.userPalettes ?? []); } catch { return []; }
 }
 export function paletteChoices(theme, settings) {
-  return {...theme.palettes, ...Object.fromEntries(userPalettes(settings).map(p => [p.id, {...p.dark, name:p.name, light:p.light}]))};
+  return {__proto__: null, ...theme.palettes, ...Object.fromEntries(userPalettes(settings).map(p => [p.id, {...p.dark, name:p.name, light:p.light}]))};
 }
 export function selectedPalette(theme, settings) {
   return paletteChoices(theme, settings)[settings.palette] || Object.values(theme.palettes)[0];

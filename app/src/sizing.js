@@ -20,7 +20,7 @@ export function normalizeSize(value = {}, migrateLegacy = false) {
   const aliases = {Normal:'Medium', Huge:'X-Large'};
   let sizePreset = aliases[value.sizePreset] || value.sizePreset;
   const legacy = Number.isFinite(Number(value.scale)) ? Math.max(50, Math.min(300, Number(value.scale))) : 100;
-  let fineTune = Number(value.fineTune);
+  let fineTune = Number(value.fineTune ?? 100);
   if (!Object.hasOwn(sizePresets, sizePreset)) {
     sizePreset = Object.keys(sizePresets).reduce((a,b) => Math.abs(sizePresets[b]-legacy)<Math.abs(sizePresets[a]-legacy)?b:a, 'Medium');
     fineTune = legacy / sizePresets[sizePreset] * 100;
@@ -70,9 +70,12 @@ export function monitorFit(settings, count, monitor, platform = 'linux') {
 // Manual reservations replace the detected edge, in logical pixels on every OS.
 export function workAreaMonitor(monitor, settings, platform = 'linux') {
   const unit = platform === 'windows' ? monitor.scale || 1 : 1;
+  const reservation = (value, detected) => value == null
+    ? detected || 0
+    : Math.round(Math.min(1000, Math.max(0, Number(value) || 0)) * unit);
   const fullHeight=monitor.height+(monitor.detectedTop || 0)+(monitor.detectedBottom || 0);
-  const top = Math.min(fullHeight-1, settings.reservedTop == null ? monitor.detectedTop || 0 : Math.max(0, Number(settings.reservedTop) || 0) * unit);
-  const bottom = Math.min(fullHeight-top-1, settings.reservedBottom == null ? monitor.detectedBottom || 0 : Math.max(0, Number(settings.reservedBottom) || 0) * unit);
+  const top = Math.min(fullHeight-1, reservation(settings.reservedTop, monitor.detectedTop));
+  const bottom = Math.min(fullHeight-top-1, reservation(settings.reservedBottom, monitor.detectedBottom));
   const delta = top - (monitor.detectedTop || 0);
   return {...monitor, y:(monitor.y || 0)+delta, height:Math.max(1,monitor.height-delta-bottom+(monitor.detectedBottom || 0))};
 }

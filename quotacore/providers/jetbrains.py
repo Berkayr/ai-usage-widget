@@ -14,7 +14,8 @@ def quota_files():
     if os.name == "nt":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "JetBrains"
     else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "JetBrains"
+        config = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+        base = (config if config.is_absolute() else Path.home() / ".config") / "JetBrains"
     return [base / path for path in glob.iglob("*/options/AIAssistantQuotaManager2.xml", root_dir=base)]
 
 def detect(): return any(p.is_file() for p in quota_files())

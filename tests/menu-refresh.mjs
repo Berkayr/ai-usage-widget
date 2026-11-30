@@ -32,6 +32,15 @@ test('formats completion in local 24-hour time and ignores hidden providers', ()
     { message: 'Refresh failed · no fresh provider data', duration: 8000 });
 });
 
+test('formats valid refresh results alongside malformed provider rows', () => {
+  const expected = formatRefreshResult({ providers: [fresh] }, completed);
+  for (const malformed of [null, 'codex', [], {}, { id: ['codex'], state: 'OK' },
+    { id: 'gemini', state: { toString: null } }]) {
+    assert.deepEqual(formatRefreshResult({ providers: [malformed, fresh] }, completed), expected);
+  }
+  assert.deepEqual(formatRefreshResult({ providers: {} }, completed), formatRefreshResult(null, completed));
+});
+
 test('coalesces menu activation and releases the guard on resolve and reject', async () => {
   let pending;
   let calls = 0;

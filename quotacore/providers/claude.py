@@ -283,7 +283,7 @@ def _carry_scoped_windows(observation: dict[str, Any], prev: dict[str, Any] | No
     seen_ids = {w.get("id") for w in base if isinstance(w, dict)}
     carried = []
     prev_captured = prev.get("captured_at")
-    if not isinstance(prev_captured, str) or not can_write_snapshot_value(prev_captured):
+    if not isinstance(prev_captured, str) or timestamp(prev_captured) is None:
         prev_captured = None
     for window in prev["windows"]:
         if not isinstance(window, dict):

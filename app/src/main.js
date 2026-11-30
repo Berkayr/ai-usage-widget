@@ -4,7 +4,7 @@ import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
 import { applyAppearance } from './appearance.js';
 import { applyLimits, normalizeLimitVisibility, RESET_CREDIT_METER_ID, visibleLimitMeters } from './limits.js';
-import { orderedProviders, arrangeCards } from './provider-layout.js';
+import { orderedProviders, arrangeCards, providersInSnapshot } from './provider-layout.js';
 import { loadQuote, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
 import { providerIndex } from './themes/shared/identity.js';
@@ -13,7 +13,7 @@ import { renderRound } from './themes/shared/round.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
 import { hiddenStates } from './themes/dot-matrix/render.js';
 import { repairTextContrast } from './text-contrast.js';
-import { startupFailure } from './live-startup.js';
+import { createProviderLoader, startupFailure } from './live-startup.js';
 import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountProviders } from './themes/shared/providers.js';
@@ -140,6 +140,7 @@ document.querySelector('#app').innerHTML = `
   <main class="widget" id="widget">
     <header class="header"><div class="title-block"><div class="app-title">AI USAGE</div><div class="sync-line"><i class="beacon"></i><span id="updated">WAITING FOR DATA</span></div></div><button class="gear" id="gear" aria-label="Settings">⚙</button></header>
     <section id="provider-onboarding" hidden></section><div class="provider-list" id="providers"></div><p id="runtime-error" role="alert" hidden style="color:var(--textPrimary);font-size:var(--size-font-small);overflow-wrap:anywhere"></p>
+    <div id="provider-config-error" role="alert" hidden></div>
     <nav class="shape-pages" aria-label="Provider pages" hidden></nav>
     <section class="quote-section" id="quote" hidden aria-label="Daily quote"></section>
     <footer class="footer"><span>AI USAGE</span><span>SYSTEM</span></footer>
@@ -214,12 +215,13 @@ function draw(snapshot, noData = false) {
   drawFrame = requestAnimationFrame(() => {
     drawFrame = 0;
     if (disposed) return;
-    const snapshot = currentSnapshot;
-    const noData = currentNoData;
-    const filtered = settings.providerPreview && snapshot ? {...snapshot,providers:(snapshot.providers||[]).filter(p=>settings.providerPreview.includes(p.id))}:snapshot;
-    const visible = snapshotOld(snapshot) ? { ...snapshot, providers: (snapshot.providers || []).map(p => ({ ...p, stale: true, state: ['OK', 'STALE'].includes(p.state) ? 'STALE' : p.state })) } : filtered;
-    if (settings.providerPreview && visible?.providers) visible.providers=visible.providers.filter(p=>settings.providerPreview.includes(p.id));
-    const activeProviders = (visible?.providers || []).filter(p => !hiddenStates.has(String(p.state).toUpperCase()));
+    const onboarding = !$('#provider-onboarding').hidden;
+    const snapshot = onboarding ? null : currentSnapshot;
+    const noData = !onboarding && currentNoData;
+    let providers = providersInSnapshot(snapshot);
+    if (settings.providerPreview) providers = providers.filter(p => settings.providerPreview.includes(p.id));
+    if (snapshotOld(snapshot)) providers = providers.map(p => ({ ...p, stale: true, state: ['OK', 'STALE'].includes(p.state) ? 'STALE' : p.state }));
+    const activeProviders = providers.filter(p => !hiddenStates.has(p.state.toUpperCase()));
     updateAllLimits(orderedProviders(activeProviders, settings));
     const poolSettings = settings.showExtraWindows === true && !settings.separatePools
       ? {...settings, showExtraWindows: false} : settings;
@@ -241,7 +243,7 @@ function draw(snapshot, noData = false) {
     }
     const selectedBaseIds = new Set(selectedProviders.map(p => p.baseId || p.id));
     const historyProviders = round ? originalVisible.filter(p => selectedBaseIds.has(p.id)) : originalVisible;
-    const paged = round ? {...visible,providers:selectedProviders} : pages > 1 ? {...visible, providers:allProviders.slice(shapePage*4, shapePage*4+4)} : {...visible,providers:allProviders};
+    const paged = round ? {...snapshot,providers:selectedProviders} : pages > 1 ? {...snapshot, providers:allProviders.slice(shapePage*4, shapePage*4+4)} : {...snapshot,providers:allProviders};
     const pageNav = $('.shape-pages'); pageNav.hidden = pages <= 1; pageNav.replaceChildren();
     for (let page=0;page<pages && pages>1;page++) { const button=document.createElement('button'); button.textContent=`${page+1}`; button.setAttribute('aria-label', `Provider page ${page+1} of ${pages}`); button.setAttribute('aria-current', String(page===shapePage)); button.onclick=()=>{shapePage=page;draw(currentSnapshot,currentNoData);}; pageNav.append(button); }
     const resetCredits = settings.shape === 'portrait' && limitsTrigger
@@ -448,7 +450,7 @@ function closeAllLimits() {
 }
 function setMenuFocus(open) {
   // Passive Linux widgets accept keyboard focus only while a control needs it.
-  if (!isSample && desktopInfo?.platform === 'linux' && $('#provider-onboarding').hidden) {
+  if (!isSample && desktopInfo?.platform === 'linux' && $('#provider-onboarding').hidden && $('#provider-config-error').hidden) {
     invoke('set_linux_focus', { open, focus: open }).catch(() => {});
   }
 }
@@ -529,20 +531,23 @@ else {
     desktopInfo = await invoke('get_desktop_info');
     await refreshWorkArea();
     await subscribe('monitors-changed',()=>refreshWorkArea().catch(error=>showToast(String(error))));
-    async function loadProviders() {
-      const config = await invoke('get_provider_config');
-      const save = async providers => { await invoke('configure_providers', { providers }); };
-      const saved = async () => {
-        $('#provider-onboarding').hidden = true;
-        await loadProviders();
-        try { await invoke('refresh_now'); } catch (error) { showToast(String(error)); }
-      };
-      $('#provider-onboarding').hidden = config.initialized;
-      $('#providers').hidden = !config.initialized;
-      applySettings();
-      if (!config.initialized) mountProviders($('#provider-onboarding'), config, save, saved);
-    }
-    await loadProviders();
+    const onboarding = $('#provider-onboarding');
+    const configError = $('#provider-config-error');
+    const loading = document.createElement('p');
+    loading.setAttribute('role', 'status');
+    loading.textContent = 'Loading provider settings…';
+    onboarding.replaceChildren(loading);
+    onboarding.hidden = false;
+    $('#providers').hidden = true;
+    applySettings();
+    const loadProviders = createProviderLoader({
+      onboarding, providers: $('#providers'), configError, loading, invoke, mountProviders, applySettings,
+      redraw() {
+        document.documentElement.dataset.shape = onboarding.hidden ? settings.shape : 'portrait';
+        draw(currentSnapshot, !currentSnapshot);
+      },
+      showToast, createElement: tag => document.createElement(tag), isDisposed: () => disposed,
+    });
     await subscribe('provider-config-changed', loadProviders);
     await subscribe('snapshot', event => acceptSnapshot(event.payload.snapshot));
     const initial = await invoke('get_snapshot'); acceptSnapshot(initial.snapshot);
@@ -571,8 +576,11 @@ else {
     });
     await subscribe('taskbar-settings-changed', event => { settings.taskbar = { ...defaultTaskbar, ...event.payload }; applySettings(); });
     await subscribe('refresh-error', event => showToast(event.payload));
+    await loadProviders();
   } catch (error) {
     const failure = startupFailure(error, currentSnapshot);
+    $('#provider-onboarding').hidden = true;
+    $('#providers').hidden = false;
     $('#runtime-error').textContent = failure.message;
     $('#runtime-error').hidden = false;
     draw(failure.snapshot, failure.noData);

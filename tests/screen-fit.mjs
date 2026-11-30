@@ -23,6 +23,16 @@ test('manual reservations replace auto insets and handle zero and physical Windo
  assert.equal(workAreaMonitor({width:1920,height:1032,detectedBottom:48,scale:2},{reservedBottom:0},'windows').height,1080);
 });
 
+test('manual reservations use native pixel rounding and the native maximum',()=>{
+ const monitor={width:2560,height:2000,y:48,detectedTop:48,detectedBottom:32,scale:1.25};
+ const fractional=workAreaMonitor(monitor,{reservedTop:37,reservedBottom:9},'windows');
+ assert.equal(fractional.y,46);
+ assert.equal(fractional.height,2023);
+ const oversized=workAreaMonitor(monitor,{reservedTop:1300},'windows');
+ assert.equal(oversized.y,1250);
+ assert.equal(oversized.height,798);
+});
+
 test('monitor selection matches native fallback and legacy index rules',()=>{
  const monitors=[{name:'primary',primary:true},{name:'secondary'}];
  assert.equal(selectedWorkArea(monitors,{linux:{monitor:1}}).name,'secondary');

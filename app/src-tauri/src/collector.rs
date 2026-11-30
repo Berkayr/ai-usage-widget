@@ -97,4 +97,51 @@ mod tests {
         run(python("import subprocess;subprocess.Popen(['sleep','30']);print('fixture')"),Duration::from_secs(2)).unwrap();
         assert!(start.elapsed()<Duration::from_secs(2));
     }
+
+    #[test]
+    fn accepts_exact_stdout_limit_and_discards_stderr() {
+        let code = "import sys\n\
+                    sys.stderr.buffer.write(b'private' * 200000)\n\
+                    sys.stdout.buffer.write(b'x' * 1048576)";
+        let bytes = run(python(code), Duration::from_secs(5)).unwrap();
+        assert_eq!(bytes.len() as u64, MAX_OUTPUT);
+        assert!(bytes.iter().all(|&byte| byte == b'x'));
+    }
+
+    #[test]
+    fn rejects_stdout_one_byte_over_limit() {
+        let error = run(
+            python("import sys; sys.stdout.buffer.write(b'x' * 1048577)"),
+            Duration::from_secs(5),
+        ).unwrap_err();
+        assert_eq!(error, "Collector output exceeds 1 MiB");
+    }
+
+    #[test]
+    fn nonzero_exit_keeps_stdout_and_stderr_private() {
+        let error = run(
+            python("import sys; print('private stdout'); sys.exit('private stderr')"),
+            Duration::from_secs(5),
+        ).unwrap_err();
+        assert_eq!(error, "Collector failed; run quotacore doctor for local diagnostics");
+    }
+
+    #[test]
+    fn start_failure_keeps_the_executable_path_private() {
+        let command = Command::new("/dev/null/fictional-executable");
+        let error = run(command, Duration::from_secs(5)).unwrap_err();
+        assert_eq!(error, "Collector could not start");
+    }
+
+    #[test]
+    #[ignore = "The stdout grace period can extend the deadline when a pipe remains open"]
+    fn stdout_wait_respects_the_collection_deadline() {
+        let start = Instant::now();
+        let error = run(
+            python("import subprocess; subprocess.Popen(['sleep', '2'], start_new_session=True)"),
+            Duration::from_millis(500),
+        ).unwrap_err();
+        assert_eq!(error, "Collector output timed out");
+        assert!(start.elapsed() < Duration::from_millis(900));
+    }
 }

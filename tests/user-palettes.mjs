@@ -51,6 +51,15 @@ test('every theme ships at least two palettes with valid dark/light color tokens
   }
 });
 
+test('unrecognized saved palette names fall back even when inherited by ordinary objects', () => {
+  const theme = {palettes: {default: {name: 'Default', accent: '#123456'}}};
+  for (const palette of ['constructor', 'toString', '__proto__']) {
+    const settings = {palette};
+    assert.equal(selectedPalette(theme, settings), theme.palettes.default);
+    assert.equal(paletteChoices(theme, settings)[palette], undefined);
+  }
+});
+
 test('built-in alpha tokens stay intact; only custom palettes normalize RGB/alpha', () => {
  const base={...colors,bgTrackOff:'#0000001a',light:{...colors}};
  assert.equal(appearancePalette(base,'dark').bgTrackOff,'#0000001a');

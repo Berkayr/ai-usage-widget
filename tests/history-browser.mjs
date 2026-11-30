@@ -211,7 +211,7 @@ test('Usage history browser behavior', {skip}, async t => {
     codex.history={scope:'account',source:'app-server',local:{},computed_at:new Date().toISOString(),
       today_hourly:Array.from({length:24},(_,h)=>h===0?42000:0),
       daily:[{date:dateKey(140),tokens:96000},{date:dateKey(60),tokens:64000},{date:dateKey(12),tokens:105000},
-        {date:dateKey(0),tokens:42000,source:'local',partial:true}]};
+        {date:dateKey(8),tokens:0},{date:dateKey(0),tokens:42000,source:'local',partial:true}]};
     snapshot.providers=[codex];
     await __AI_USAGE_DEMO__.setSnapshot(snapshot);
     await __AI_USAGE_DEMO__.setSettings({theme:'crisp',appearance:'light',position:'Top left',historyMode:'panel',
@@ -220,8 +220,20 @@ test('Usage history browser behavior', {skip}, async t => {
     const panel=document.querySelector('.history-panel'),bars=[...panel.querySelectorAll('.history-bar')];
     if(!panel.querySelector('.history-kpis').textContent.includes('42K · local only'))throw Error('Codex local Today');
     if(bars.length!==${days})throw Error('Codex selected range: '+bars.length);
-    if(${days}>24 && (!bars.some(b=>b.title.endsWith('No data')) ||
-        bars[0].getBoundingClientRect().width===0))throw Error('Missing or collapsed daily bars');
+    if(${days}>24) {
+      const gap=bars.find(b=>b.title===dateKey(9)+' · No data');
+      const zero=bars.find(b=>b.title===dateKey(8)+' · 0')?.querySelector('.history-bar-fill');
+      if(!gap || gap.firstElementChild || !zero)throw Error('Gap and zero must render differently');
+      if(getComputedStyle(gap.parentElement).borderBottomColor!=='rgba(0, 0, 0, 0)' ||
+        getComputedStyle(zero,'::after').borderBottomStyle!=='solid')throw Error('Baseline must skip gaps and mark zero');
+      const body=panel.querySelector('.history-body'),scrollTop=body.scrollTop;
+      gap.scrollIntoView({block:'center'});await wait();
+      const {left,top,width,height}=gap.getBoundingClientRect();
+      if(width===0 || height===0 || document.elementFromPoint(left+width/2,top+height/2)!==gap) {
+        throw Error('Missing day must have a hover target');
+      }
+      body.scrollTop=scrollTop;await wait();
+    }
   })()`);
   for (const [label,days,filename] of [['Today',new Date().getHours()+1,'gecmis-codex-today'],
     ['3 months',90,'gecmis-3-months'],['6 months',180,'gecmis-6-months']]) {

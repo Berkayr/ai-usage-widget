@@ -2,6 +2,13 @@
 .history-scope,.history-note,.history-axis{color:var(--textSecondary);font-size:.625rem}
 .history-kpis{display:flex;gap:.5rem;margin:.65rem 0}.history-kpis>span{flex:1;color:var(--textSecondary)}.history-kpis b{display:block;font-size:1rem;color:var(--textPrimary)}
 .history-bars{display:flex;align-items:flex-end;gap:2px;height:6rem;margin-top:.5rem;border-bottom:1px solid var(--border)}.history-bars-dense{gap:.5px}.history-bar{display:flex;flex-direction:column-reverse;flex:1;min-width:0}.history-bar i{display:block;min-height:0}.history-axis{display:flex;justify-content:space-between}
+.history-days{--history-half-gap:1px;border-bottom-color:transparent}
+.history-days.history-bars-dense{--history-half-gap:.25px}
+.history-days .history-bar{align-self:stretch;position:relative}
+.history-bar-fill{display:flex;flex-direction:column-reverse;min-height:0}
+.history-bar-fill::after{content:'';position:absolute;bottom:-1px;inset-inline:calc(-1 * var(--history-half-gap));border-bottom:1px solid var(--border)}
+.history-bar:first-child .history-bar-fill::after{inset-inline-start:0}
+.history-bar:last-child .history-bar-fill::after{inset-inline-end:0}
 .history-mini .history-bars{height:1.5rem}.history-mini .history-axis{display:none}.history-mini-label{margin-top:.4rem;font-size:.625rem}.history-mini-label b{float:right;font-size:.5625rem;color:var(--textSecondary)}
 .history-card-hint{display:block;font: .625rem/1.5 Inter,sans-serif;color:var(--accent);grid-column:1/-1;margin-top:.3rem}.provider-card[aria-expanded]{cursor:pointer}.provider-card[aria-expanded]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .history-model-bar{display:flex;height:.5rem;gap:2px;border-radius:3px;overflow:hidden}.history-legend{display:flex;flex-wrap:wrap;gap:.3rem .65rem;font-size:.625rem;margin:.5rem 0}.history-legend span:before{content:'';display:inline-block;width:.4rem;height:.4rem;background:var(--series);margin-right:.3rem}
@@ -29,7 +36,8 @@
   appearance:none;box-sizing:border-box;border:0;padding:0;background:transparent;
   height:100%;cursor:pointer;-webkit-app-region:no-drag;
 }
-.history-day-chart .history-bar>span{display:flex;flex-direction:column-reverse;pointer-events:none}
+.history-day-chart .history-bar-fill{pointer-events:none}
+.history-day-chart .history-bar-fill::after{bottom:0;inset-inline:0}
 .history-day-chart [aria-pressed=true]{position:relative;background:color-mix(in srgb,var(--accent) 35%,transparent)}
 .history-day-chart [aria-pressed=true]::after{
   content:'';position:absolute;top:0;left:50%;transform:translateX(-50%);

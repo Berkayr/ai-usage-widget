@@ -235,14 +235,12 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
     buckets = payload.get("dailyUsageBuckets")
     daily = {}
     if isinstance(buckets, list):
+        today = datetime.now().astimezone().date().isoformat()
         for bucket in buckets:
             if not isinstance(bucket, dict):
                 continue
             day, tokens = bucket.get("startDate"), bucket.get("tokens")
-            try:
-                if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
-                    continue
-            except ValueError:
+            if not _valid_history_date(day) or day > today:
                 continue
             if not is_uint64(tokens):
                 continue
@@ -254,8 +252,15 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
             "summary": summary, "daily": daily}
 
 
+def _valid_history_date(day: Any) -> bool:
+    try:
+        return isinstance(day, str) and date.fromisoformat(day).isoformat() == day
+    except ValueError:
+        return False
+
+
 def _has_usage_bucket(row: Any) -> bool:
-    return isinstance(row, dict) and isinstance(row.get("date"), str) and is_uint64(row.get("tokens"))
+    return isinstance(row, dict) and _valid_history_date(row.get("date")) and is_uint64(row.get("tokens"))
 
 
 def _local_history(now, previous_history):
@@ -290,8 +295,9 @@ def _with_history(record, account, previous_history):
         history = {"scope": "local", "source": "codex-session-logs", "unit": "tokens"}
     else:
         # A cached account history can also contain an earlier local summary.
-        history = {key: account[key] for key in ("scope", "source", "unit")
-                   if isinstance(account.get(key), str) and can_write_snapshot_value(account[key])}
+        history = {"scope": "account", "source": "app-server", "unit": "tokens"}
+        history.update({key: account[key] for key in ("scope", "source", "unit")
+                   if isinstance(account.get(key), str) and can_write_snapshot_value(account[key])})
         summary = account.get("summary")
         if isinstance(summary, dict):
             history["summary"] = {key: value if is_uint64(value) else None
@@ -435,10 +441,9 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload, usage = _exchange()
         windows, plan = windows_from_response(payload)
-        if usage is None and previous_history.get("scope") == "account":
+        account = history_from_usage(usage)
+        if account is None and previous_history.get("scope") == "account":
             account = previous_history
-        else:
-            account = history_from_usage(usage)
     except Exception as exc:  # noqa: BLE001
         state = exc.state if isinstance(exc, RateLimitsError) else "SOURCE_UNAVAILABLE"
         error = "Codex app-server unavailable"

@@ -1,9 +1,11 @@
-// Canonical JSON ignores absent optional values and empty option objects.
+// A null override clears an inherited value, while a missing key inherits it.
 export function canonical(value, path = '') {
+  if (value === null && path.startsWith('widgets.overrides.'))
+    return null;
   if (value == null)
     return undefined;
   if (Array.isArray(value))
-    return value.map(item => canonical(item) ?? null);
+    return value.map(item => canonical(item, path) ?? null);
   if (typeof value !== 'object')
     return value;
   const entries =
@@ -17,12 +19,14 @@ export function canonical(value, path = '') {
             return normalized === undefined ? [] : [ [ key, normalized ] ];
           })
           .sort(([ a ], [ b ]) => a.localeCompare(b));
-  return entries.length ? Object.fromEntries(entries) : undefined;
+  // An empty visibility map explicitly clears inherited pool choices.
+  return entries.length || path === 'limitVisibility' || path.endsWith('.limitVisibility')
+    ? Object.fromEntries(entries) : undefined;
 }
-export function equalSettings(a, b) {
-  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+export function equalSettings(a, b, path = '') {
+  return JSON.stringify(canonical(a, path)) === JSON.stringify(canonical(b, path));
 }
-export function differingKeys(a, b) {
+export function differingKeys(a, b, path = '') {
   return [...new Set([...Object.keys(a), ...Object.keys(b) ]) ].filter(
-      key => !equalSettings({[key] : a[key]}, {[key] : b[key]}));
+      key => !equalSettings({[key] : a[key]}, {[key] : b[key]}, path));
 }

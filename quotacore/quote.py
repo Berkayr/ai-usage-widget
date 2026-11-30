@@ -4,12 +4,14 @@ import html
 import json
 import re
 from datetime import date
+from errno import EACCES, EDEADLK
 from http.client import HTTPException, HTTPResponse
-from time import monotonic
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.parse import urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from .paths import data_path, atomic_json
+from .providers.common import can_write_snapshot_value
 
 MODES = ('qotd', 'born', 'died', 'on-this-day', 'mixed')
 MONTHS = 'January February March April May June July August September October November December'.split()
@@ -129,9 +131,9 @@ def anniversary(entity, prop, today, verb):
                 and calendar in GREGORIAN_CALENDARS and isinstance(stamp, str)):
             dates.add(stamp)
     if len(dates) == 1:
-        m = re.fullmatch(r'\+(\d+)-(\d{2})-(\d{2})T.*', dates.pop())
+        m = re.fullmatch(r'\+([0-9]+)-([0-9]{2})-([0-9]{2})T.*', dates.pop())
         if m and (int(m[2]), int(m[3])) == (today.month, today.day):
-            return f'{verb} on this day, {int(m[1])}'
+            return f"{verb} on this day, {m[1].lstrip('0') or '0'}"
     return None
 
 def round_request(host, params, deadline):
@@ -330,8 +332,17 @@ def daily_quote(*, enabled=False, mode='qotd', today=None):
         if os.name == 'nt':
             import msvcrt
             if lock.tell() == 0: lock.write(b'0'); lock.flush()
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            # The CRT stops retrying after ten seconds, even if the daily round is still running.
+            while True:
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                except OSError as error:
+                    if error.errno not in (EACCES, EDEADLK):
+                        raise
+                    sleep(0.1)
+                else:
+                    break
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -370,14 +381,27 @@ def read_cache(path):
         cache = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(cache, dict) or not isinstance(cache.get('cards'), list): cache = {}
         if cache:
-            cache['cards'] = [c for c in cache['cards'] if isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ('quote', 'author', 'reason', 'source_url', 'license'))]
-            for card in cache['cards']:
-                for key in ('diagnostic', 'anniversary_lookup'):
+            cards = cache.pop('cards')
+            cache = _writable_fields(cache)
+            cache['cards'] = []
+            for card in cards:
+                if not isinstance(card, dict):
+                    continue
+                if isinstance(card.get('quote'), str):
+                    card['quote'] = clean(card['quote'])
+                had_anniversaries = 'anniversaries' in card
+                anniversaries = card.pop('anniversaries', None)
+                card = _writable_fields(card)
+                if not all(isinstance(card.get(key), str) for key in ('quote', 'author', 'reason', 'source_url', 'license')):
+                    continue
+                if had_anniversaries:
+                    card['anniversaries'] = (
+                        {kind: reason for kind, reason in _writable_fields(anniversaries).items() if isinstance(reason, str)}
+                        if isinstance(anniversaries, dict) else {}
+                    )
+                for key in ('anniversary_lookup', 'diagnostic'):
                     if not isinstance(card.get(key), str):
                         card.pop(key, None)
-                if 'anniversaries' in card and not isinstance(card['anniversaries'], dict):
-                    del card['anniversaries']
-                card['quote'] = clean(card['quote'])
                 # Upgrade today's existing cache without another network round.
                 parts = card['reason'].split('; ')
                 reasons = [part for part in parts if part.startswith((
@@ -387,5 +411,10 @@ def read_cache(path):
                     diagnostics = [card.get('diagnostic', '')] + [part for part in parts if part not in reasons]
                     if any(diagnostics):
                         card['diagnostic'] = '; '.join(filter(None, diagnostics))
+                cache['cards'].append(card)
     except (OSError, ValueError, RecursionError): cache = {}
     return cache
+
+
+def _writable_fields(value):
+    return {key: item for key, item in value.items() if can_write_snapshot_value({key: item})}

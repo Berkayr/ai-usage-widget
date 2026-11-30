@@ -138,6 +138,9 @@
 .provider-consent-actions button { padding:.5rem 1rem; color:var(--textPrimary); background:var(--bgCard); border:1px solid var(--border); border-radius:.25rem; cursor:pointer; font:inherit; }
 .provider-consent-actions .setting-note { margin:.25rem 0 0; color:var(--chromeSecondary, var(--textSecondary)); }
 #provider-onboarding[hidden], #providers[hidden] { display:none !important; }
+#provider-config-error:not([hidden]) { display:flex; align-items:center; gap:.375rem; color:var(--textPrimary); font-size:var(--size-font-small); }
+#provider-config-error p { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+:root:is([data-shape=circle],[data-shape=pill]) #provider-config-error { width:60%; margin:0 auto .625rem; }
 
 .provider-choice strong, .provider-choice small { display:block; }
 .provider-choice strong { font-weight:700; }

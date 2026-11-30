@@ -14,8 +14,9 @@ A new installation starts with every provider disabled. The shared **Choose what
 to track** screen lists access disclosures and unchecked choices across all 17
 themes. **Start** persists the choices; only selected providers can then collect.
 The same controls remain in settings. CLI users run `quotacore init` (interactive)
-or `quotacore configure claude codex` (explicit selection); `quotacore configure`
-disables everything. Existing configurations retain their explicit provider
+or `quotacore configure claude codex` (explicit selection). See
+[collector configuration](configuration.md#collector-configuration) for how to
+disable every provider. Existing configurations retain their explicit provider
 entries. Providers introduced by an upgrade default disabled.
 
 Before consent, detection checks directory/file existence and executable paths;

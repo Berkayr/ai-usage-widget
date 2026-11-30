@@ -1,0 +1,6 @@
+<application>
+  <component name="AIAssistantQuotaManager2">
+    <option name="quotaInfo" value="{&quot;type&quot;:&quot;Available&quot;,&quot;tariffQuota&quot;:{&quot;current&quot;:125000,&quot;maximum&quot;:500000},&quot;topUpQuota&quot;:{&quot;available&quot;:0}}" />
+    <option name="nextRefill" value="{&quot;next&quot;:&quot;2030-01-01T00:00:00+01:00&quot;}" />
+  </component>
+</application>

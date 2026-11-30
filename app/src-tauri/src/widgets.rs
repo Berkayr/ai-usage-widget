@@ -30,8 +30,28 @@ pub(crate) fn command_window(window: tauri::WebviewWindow, id: Option<&str>) -> 
     window.app_handle().get_webview_window(&label).ok_or_else(|| "Widget window unavailable".into())
 }
 
-// Window construction runs off the event thread (required by WebView2).
-static SYNC: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[derive(PartialEq, Eq)]
+enum SyncRequests {
+    Idle,
+    Running,
+    Pending,
+}
+
+impl SyncRequests {
+    fn request(&mut self) -> bool {
+        let start = *self == Self::Idle;
+        *self = if start { Self::Running } else { Self::Pending };
+        start
+    }
+
+    fn complete(&mut self) -> bool {
+        let repeat = *self == Self::Pending;
+        *self = if repeat { Self::Running } else { Self::Idle };
+        repeat
+    }
+}
+
+static SYNC: std::sync::Mutex<SyncRequests> = std::sync::Mutex::new(SyncRequests::Idle);
 
 pub(crate) fn on_main<T: Send + 'static>(app: &tauri::AppHandle, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -71,9 +91,11 @@ fn destroy(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 pub(crate) fn sync(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
-        let _guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    if !SYNC.lock().unwrap_or_else(|e| e.into_inner()).request() { return; }
+    // Window construction runs off the event thread (required by WebView2).
+    std::thread::spawn(move || loop {
         if let Err(error) = sync_windows(&app) { eprintln!("Widget sync failed: {error}"); }
+        if !SYNC.lock().unwrap_or_else(|e| e.into_inner()).complete() { break; }
     });
 }
 
@@ -170,11 +192,20 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
     }).collect())
 }
 
+fn widget_root_value(root: &Settings) -> Result<Value, String> {
+    let mut value = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    // Non-Linux builds retain this section as untyped JSON.
+    if !value["linux"].is_object() {
+        value["linux"] = serde_json::to_value(Settings::default().linux).map_err(|e| e.to_string())?;
+    }
+    Ok(value)
+}
+
 pub(crate) fn effective(root: &Settings, id: &str) -> Result<Settings, String> {
     if id == MAIN_ID { return Ok(root.clone()); }
     let widget = checked(root.widgets.iter().find(|w| w.id == id)
         .ok_or("Unknown widget id")?.clone())?;
-    let mut value = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    let mut value = widget_root_value(root)?;
     for (key, field) in widget.overrides {
         if key == "linux" {
             for (key, field) in field.as_object().expect("checked linux overrides") {
@@ -192,7 +223,7 @@ pub(crate) fn split(root: &Settings, id: &str, edited: &Settings) -> Result<Sett
     if id == MAIN_ID { return Ok(edited.clone()); }
     let before = serde_json::to_value(effective(root, id)?).map_err(|e| e.to_string())?;
     let after = serde_json::to_value(edited).map_err(|e| e.to_string())?;
-    let mut value = serde_json::to_value(root).map_err(|e| e.to_string())?;
+    let mut value = widget_root_value(root)?;
     let mut widget = root.widgets.iter().find(|w| w.id == id).expect("effective checked id").clone();
     widget.placement = edited.placement.clone();
     for (key, field) in after.as_object().expect("Settings object") {

@@ -7,11 +7,12 @@ import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
+from stat import S_ISREG
 from typing import Any
 
-from ..paths import data_path
+from ..paths import atomic_json, data_path, file_lock
 from ..schema import iso_now, provider_record
-from .common import failed_record, history_is_fresh, kind_for, make_window, number, quota_minutes, slugify, timestamp
+from .common import can_write_snapshot_value, failed_record, history_is_fresh, kind_for, make_window, number, quota_minutes, slugify, timestamp
 
 META = {"id": "gemini", "label": "Google Gemini", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://github.com/google-gemini/gemini-cli"}
 
@@ -151,12 +152,22 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
     return windows, plan if isinstance(plan, str) else None
 
 
-def read_snapshot() -> dict[str, Any] | None:
+def _open_nonblocking(path, flags):
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+
+def _read_snapshot(path: Path) -> dict[str, Any] | None:
+    with open(path, encoding="utf-8-sig", opener=_open_nonblocking) as handle:
+        info = os.fstat(handle.fileno())
+        if not S_ISREG(info.st_mode):
+            raise OSError("Not a regular quota file")
+        data = json.load(handle)
+    return _snapshot_record(data, info.st_mtime)
+
+
+def read_snapshot(path: Path | None = None) -> dict[str, Any] | None:
     try:
-        with snapshot_path().open(encoding="utf-8-sig") as handle:
-            data = json.load(handle)
-            modified_at = os.fstat(handle.fileno()).st_mtime
-        return _snapshot_record(data, modified_at)
+        return _read_snapshot(path if path is not None else snapshot_path())
     except (OSError, ValueError, RecursionError):
         return None
 
@@ -193,7 +204,7 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
             pct = number(item.get("used_percent", item.get("usedPercent")))
             minutes = _window_minutes(item.get("window"))
             if minutes is None and isinstance(item.get("window_minutes"), int):
-                minutes = quota_minutes(item["window_minutes"])
+                minutes = quota_minutes(item["window_minutes"]) or None
             if pct is None and item.get("remaining_fraction") is not None:
                 remaining = number(item.get("remaining_fraction"))
                 pct = (1 - remaining) * 100 if remaining is not None and 0 <= remaining <= 1 else None
@@ -225,18 +236,26 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
         age = float("inf")
     if age < 0 or age > 7 * 24 * 60 * 60:
         return None
-    return provider_record("gemini", "Google Gemini", plan=plan, state="OK", source=source,
-                           captured_at=captured, last_success_at=captured, windows=windows)
+    record = provider_record("gemini", "Google Gemini", plan=plan, state="OK", source=source,
+                             captured_at=captured, last_success_at=captured, windows=windows)
+    if not can_write_snapshot_value(record):
+        raise ValueError("Unwritable agy snapshot")
+    return record
+
+
+def write_snapshot(path: Path, result: dict[str, Any]) -> None:
+    with file_lock(path):
+        previous = read_snapshot(path)
+        captured = timestamp(result["checked_at"])
+        if previous is None or (captured is not None and previous["captured_at"] <= captured):
+            atomic_json(path, result)
 
 
 def _read_quota(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     if not detect():
         return provider_record("gemini", "Google Gemini", state="NOT_INSTALLED", error="agy not detected")
     try:
-        with snapshot_path().open(encoding="utf-8-sig") as handle:
-            data = json.load(handle)
-            modified_at = os.fstat(handle.fileno()).st_mtime
-        value = _snapshot_record(data, modified_at)
+        value = _read_snapshot(snapshot_path())
         if value:
             return value
     except OSError:
@@ -293,6 +312,7 @@ def refresh_gemini(timeout: float = 45.0) -> int:
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode != 0:
             return result.returncode or 1
+        checked_at = iso_now()
         try:
             windows, plan = windows_from_usage(json.loads(result.stdout))
         except (ValueError, RecursionError):
@@ -309,9 +329,7 @@ def refresh_gemini(timeout: float = 45.0) -> int:
                     break
         if not windows:
             return 1
-        snapshot_path().parent.mkdir(parents=True, exist_ok=True)
-        from ..paths import atomic_json
-        atomic_json(snapshot_path(), {"checked_at": iso_now(), "plan": plan, "windows": windows, "source": "agy-usage"})
+        write_snapshot(snapshot_path(), {"checked_at": checked_at, "plan": plan, "windows": windows, "source": "agy-usage"})
         return 0
     except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
         return 1

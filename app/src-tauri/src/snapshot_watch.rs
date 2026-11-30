@@ -3,11 +3,16 @@ use notify::{event::{ModifyKind, RenameMode}, Event, EventKind};
 use std::{hash::{Hash, Hasher}, path::Path};
 
 pub fn relevant(event: &Event, path: &Path) -> bool {
+    if matches!(event.kind, EventKind::Modify(ModifyKind::Name(RenameMode::Both))) {
+        // Notify lists the source first and the destination second.
+        return event.paths.get(1).is_some_and(|destination| destination == path);
+    }
+
     // ReadDirectoryChangesW reports content writes as Modify(Any); explicit
     // metadata/access events stay excluded, and the fingerprint rejects no-op writes.
     let changed = matches!(event.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Data(_))
         | EventKind::Modify(ModifyKind::Any)
-        | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Both | RenameMode::Any)));
+        | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)));
     changed && event.paths.iter().any(|p| p == path)
 }
 
@@ -37,6 +42,36 @@ mod tests {
             assert!(!relevant(&Event::new(kind).add_path("/fixture/snapshot.json.tmp".into()),path));
         }
     }
+
+    #[test]
+    fn atomic_rename_into_snapshot_path_wakes_reader() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path("/fixture/snapshot.json.tmp".into())
+            .add_path(path.into());
+
+        assert!(relevant(&event, path));
+    }
+
+    #[test]
+    fn rename_away_from_snapshot_path_does_not_wake_reader() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(path.into())
+            .add_path("/fixture/snapshot.json.bak".into());
+
+        assert!(!relevant(&event, path));
+    }
+
+    #[test]
+    fn paired_rename_requires_a_destination_path() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)));
+
+        assert!(!relevant(&event, path));
+        assert!(!relevant(&event.add_path(path.into()), path));
+    }
+
     #[test]
     fn atomic_rename_into_snapshot_path_wakes_reader() {
         let path = Path::new("/fixture/snapshot.json");
@@ -90,5 +125,35 @@ mod tests {
         let first=Some(serde_json::json!({"generated_at":"fixture", "providers":[1]}));
         assert!(state.changed(&first)); assert!(!state.changed(&first));
         assert!(state.changed(&Some(serde_json::json!({"generated_at":"fixture", "providers":[2]}))));
+    }
+
+    #[test]
+    fn skips_formatting_only_changes() {
+        let mut state = Fingerprint::default();
+        let compact = Some(serde_json::from_str(r#"{"providers":[1]}"#).unwrap());
+        let formatted = Some(serde_json::from_str("{\n  \"providers\": [ 1 ]\n}").unwrap());
+        assert!(state.changed(&compact));
+        assert!(!state.changed(&formatted));
+    }
+
+    #[test]
+    fn fingerprint_emits_absence_and_reappearance_once_each() {
+        let mut state = Fingerprint::default();
+        let snapshot = Some(serde_json::json!({"generated_at": "fixture", "providers": [1]}));
+        assert!(state.changed(&snapshot));
+        assert!(state.changed(&None));
+        assert!(!state.changed(&None));
+        assert!(state.changed(&snapshot));
+        assert!(!state.changed(&snapshot));
+    }
+
+    #[test]
+    fn ambiguous_rename_requires_the_snapshot_path() {
+        let path = Path::new("/fixture/snapshot.json");
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Any)));
+        assert!(!relevant(&event, path));
+        let event = event.add_path("/fixture/other.json".into());
+        assert!(!relevant(&event, path));
+        assert!(relevant(&event.add_path(path.into()), path));
     }
 }

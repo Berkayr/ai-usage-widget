@@ -781,3 +781,26 @@ class ProviderFailures(unittest.TestCase):
                 if contents is not None:
                     self.xml.write_text(contents, encoding="utf-8-sig")
                 self.check_collection("jetbrains", state)
+
+    def test_unwritable_gemini_file_keeps_last_quota_and_allows_shared_write(self):
+        (self.root / "config.json").write_text(json.dumps({
+            "providers": {"gemini": {"enabled": True}, "jetbrains": {"enabled": True}},
+        }))
+        path = self.root / "snapshot.json"
+        initial = {r["id"]: r for r in write_snapshot()["providers"]}
+        malformed_snapshots = (
+            {"windows": [{"id": "new", "used_percent": 63}], "plan": "\ud800"},
+            {"command": {"data": {"groups": [{
+                "name": "\ud800", "buckets": [{"id": "new", "remaining_fraction": 0.37}],
+            }]}}},
+        )
+        for used, payload in enumerate(malformed_snapshots, start=2):
+            with self.subTest(payload=payload):
+                self.cache.write_text(json.dumps({"checked_at": iso_now(), **payload}), encoding="utf-8")
+                self.xml.write_text(QUOTA_XML.replace("100000", str(used * 100000)), encoding="utf-8")
+                write_snapshot()
+                records = {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))["providers"]}
+                self.assertEqual(records["gemini"]["state"], "SCHEMA_CHANGED")
+                self.assertEqual(records["gemini"]["windows"], initial["gemini"]["windows"])
+                self.assertEqual(records["gemini"]["last_success_at"], initial["gemini"]["last_success_at"])
+                self.assertEqual(records["jetbrains"]["meters"][0]["remaining"], 4 - used)

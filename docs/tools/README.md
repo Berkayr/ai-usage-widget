@@ -4,9 +4,11 @@ From the repository root:
 
 ## Acceptance suite
 
-Run the bounded control and behavior checks with:
+With the app dependencies installed, build the frontend and run the bounded
+control and behavior checks:
 
 ```sh
+npm --prefix app run build
 node docs/tools/acceptance/run.mjs
 ```
 
@@ -25,7 +27,7 @@ the WebDriver CI job is available.
 node docs/tools/screenshots.mjs
 ```
 
-Requires installed app dependencies (`app/node_modules`), Node with built-in `fetch` and `WebSocket` (Node 22.2+ required for built-in WebSocket and PNG CRC support), and `google-chrome-stable` on PATH. Override the executable using `CHROME_BIN`. No browser automation dependency is installed. The command builds the app, serves only documentation scenes/assets and the built frontend on an ephemeral loopback port, and drives headless Chrome through the DevTools Protocol.
+Requires installed app dependencies (`app/node_modules`), Node 22.13 or newer in the 22.x line (or Node 24 LTS), and `google-chrome-stable` on PATH. Override the executable using `CHROME_BIN`. No browser automation dependency is installed. The command builds the app, serves only documentation scenes/assets and the built frontend on an ephemeral loopback port, and drives headless Chrome through the DevTools Protocol.
 
 Every run uses a fresh temporary browser profile; locale, timezone and clock are fixed. The process never starts Tauri, quotacore, provider CLIs, or a real desktop session. The only quota input is [fixtures/quotas.json](fixtures/quotas.json), a wholly fictional dataset with `DEMO` plan labels. The fixture hook in `app/src/main.js` is gated on explicit `?sample`; it cannot override native production data without that query flag. Sample mode does not save native settings. Do not pass personal data into fixtures.
 
@@ -115,11 +117,14 @@ variable is ignored by release builds. Never run native
 soak on the main display.
 
 The warm-up opens Settings at 15s and closes it at 19s, before the 30-second
-baseline. Four measured cycles then open and close Settings. Linux destroys
-the webview on close and creates a new one on the next open. Windows hides
-and reuses the same webview. Each measured cycle injects 20 monitor notifications
-into the debounce path used by native monitor events. The output includes
-creation/reuse/open/close counts, coalesced monitor applications, and scope-local
+baseline. Four measured cycles then open and close Settings. On Linux, closing
+Settings destroys its webview. The next open creates a fresh one. This run
+requires five creations (including warm-up), zero reuses, four measured opens
+and four measured closes. The driver waits 16 seconds after each close before
+requesting another open. On Windows, closing Settings hides the window for reuse.
+Each measured cycle injects 20 monitor notifications into the debounce path
+used by native monitor events. The output includes the Settings counts,
+coalesced monitor applications, and scope-local
 `ps` PID/PPID/name/RSS plus WebKit WebProcess counts. No command
 lines are collected. At 30/50/70/90/110s it compares settled memory with the warmed
 30s baseline: each later cycle must retain at most **15 MiB total** over that
@@ -141,8 +146,15 @@ to save full-output PNGs of the initial 0% quota and the settled 22%, 33% and
 Choose a tight rectangle in output pixels containing the changing quota digits
 on a static background. Keep the pointer and Settings clear of that rectangle.
 
-In the same virtual setup with Pillow and Spectacle available, run
-`python3 scripts/memory_soak.py --settings-cycles 3 --kwin-pixel-references DIR --widget-region X Y WIDTH HEIGHT`.
+In the same virtual setup with Pillow and Spectacle available, run the following.
+Use the debug binary from the build above. Substitute the reference directory
+and the calibrated rectangle coordinates and dimensions for the placeholders.
+
+```sh
+python3 scripts/memory_soak.py --binary /tmp/ai-usage-test-target/debug/ai-usage \
+  --settings-cycles 3 --kwin-pixel-references DIR --widget-region X Y WIDTH HEIGHT
+```
+
 Each measured close triggers the next synthetic percentage. The driver captures
 the compositor output after the two-second JS acknowledgement window.
 `widget_pixels_after_close` reports each crop separately from
@@ -356,12 +368,14 @@ cargo test --offline live_desktop_work_area -- --ignored --nocapture
 This diagnostic requires access to the local session bus and GTK display and
 prints real geometry; keep its output outside the repository.
 
-Shape usability acceptance (headless, synthetic data only):
+Shape usability acceptance (headless, synthetic data only). The browser harness
+defaults to `/opt/google/chrome/chrome`. Set `CHROME_BIN` to the executable
+name or path if Chromium is installed elsewhere:
 
 ```sh
-CHROME_BIN=/opt/brave-origin-bin/brave node docs/tools/shape-final-check.mjs
-CHROME_BIN=/opt/brave-origin-bin/brave node docs/tools/onboarding-shape-check.mjs
-CHROME_BIN=/opt/brave-origin-bin/brave node docs/tools/shape-final-sheets.mjs
+node docs/tools/shape-final-check.mjs
+node docs/tools/onboarding-shape-check.mjs
+node docs/tools/shape-final-sheets.mjs
 python3 docs/tools/shape-final-sheets.py
 ```
 

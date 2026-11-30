@@ -20,6 +20,15 @@ def _utf8_text(value: object) -> str | None:
         return value
     return None
 
+def _quota_reset(record):
+    for key in ("quota_reset_date", "quotaResetDate"):
+        raw = record.get(key)
+        normalized = timestamp(raw)
+        if normalized is not None:
+            return raw, normalized
+    return None, None
+
+
 def read(prev=None):
     exe = _gh()
     if not exe: return provider_record("copilot", META["label"], state="NOT_INSTALLED", error="GitHub CLI not detected", category=META["category"], auth=META["auth"], experimental=True)
@@ -46,18 +55,18 @@ def read(prev=None):
             # A valid account response without quota snapshots: no active Copilot plan.
             return provider_record("copilot", META["label"], state="NO_SUBSCRIPTION", source="copilot-usage", error="No Copilot quota on this account", category=META["category"], auth=META["auth"], experimental=True)
         return failed_record(META, prev, "SCHEMA_CHANGED", "Unexpected Copilot quota response")
-    account_reset = data.get("quota_reset_date", data.get("quotaResetDate"))
-    normalized_account_reset = timestamp(account_reset)
+    account_reset = _quota_reset(data)
     windows, meters = [], []
     for keys, label in ((("premium_interactions", "premiumInteractions"), "Premium interactions"), (("chat",), "Chat")):
         key = keys[0]
         item = next((quota[k] for k in keys if isinstance(quota.get(k), dict)), None)
         if not isinstance(item, dict): continue
-        remaining = number(item.get("percent_remaining", item.get("percentRemaining")))
-        reset = item.get("quota_reset_date", item.get("quotaResetDate"))
-        normalized_reset = timestamp(reset)
+        remaining = number(item.get("percent_remaining"))
+        if remaining is None:
+            remaining = number(item.get("percentRemaining"))
+        reset, normalized_reset = _quota_reset(item)
         if normalized_reset is None:
-            reset, normalized_reset = account_reset, normalized_account_reset
+            reset, normalized_reset = account_reset
         if remaining is not None and 0 <= remaining <= 100:
             windows.append(make_window(key, label, 100 - remaining, normalized_reset, None, "other", pool=MAIN_POOL))
         used = number(item.get("credits_used", item.get("creditsUsed")))

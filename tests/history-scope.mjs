@@ -374,3 +374,44 @@ test('Codex Today distinguishes missing local records from an observed zero', ()
     assert.match(render(),/0 tokens today/);
   });
 });
+
+test('history price uses only the selected range and preserves a measured zero', () => {
+  withFakeDom(() => {
+    const today = {date:'2026-11-24', tokens:100, cost:null};
+    const history = {scope:'local', daily:[{date:'2026-11-23', tokens:200, cost:1.25}, today]};
+    const providers = [{id:'claude', history}];
+    const {widget,root} = buildShell(providers);
+    const render = days => {
+      mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+        historyPanelOpen:true},{days},()=>{},()=>{},NOW);
+      return widget.querySelector('.history-body').innerHTML;
+    };
+    assert.doesNotMatch(render(1), /class="history-price"/);
+    assert.match(render(7), /≈ \$1\.25 at API prices/);
+    today.cost = 0;
+    assert.match(render(1), /≈ \$0\.00 at API prices/);
+  });
+});
+
+test('usage history keeps daily totals and valid breakdown rows beside malformed data', () => {
+  withFakeDom(() => {
+    const history = {scope:'local', daily:[{date:'2026-11-24', tokens:100, by_machine:{a:40, b:60}}]};
+    const providers = [{id:'claude', history}];
+    const {widget,root} = buildShell(providers);
+    const render = () => {
+      mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+        historyPanelOpen:true,historyMachines:true},{days:7},()=>{},()=>{},NOW);
+      return widget.querySelector('.history-body').innerHTML;
+    };
+    history.machines = {};
+    history.models = 'invalid';
+    assert.match(render(), /Today<b>100<\/b>/);
+    history.machines = [null, {id:'a', tokens:40}, {id:'b', tokens:60}];
+    history.models = [null, {model:'fixture-model', tokens:100}];
+    const html = render();
+    assert.match(html, /Today<b>100<\/b>/);
+    assert.match(html, /flex:40/);
+    assert.match(html, /b · 60/);
+    assert.match(html, /fixture-model 100%/);
+  });
+});

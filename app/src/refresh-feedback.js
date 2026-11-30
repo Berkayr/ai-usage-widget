@@ -1,4 +1,5 @@
 import { hiddenStates, providerNames } from './themes/dot-matrix/render.js';
+import { providersInSnapshot } from './provider-layout.js';
 
 export const refreshProgress = { message: 'Refreshing…', duration: 0 };
 const reasonByState = new Map([
@@ -14,10 +15,11 @@ export function formatRefreshResult(snapshot, completed = new Date(), started = 
   const problems = [];
   const notes = [];
   let fresh = false;
-  for (const provider of snapshot?.providers ?? []) {
-    const state = String(provider.state).toUpperCase();
+  for (const provider of providersInSnapshot(snapshot)) {
+    const state = provider.state.toUpperCase();
     if (hiddenStates.has(state) || provider.enabled === false) continue;
-    const name = Object.hasOwn(providerNames, provider.id) ? providerNames[provider.id] : provider.label || provider.id || 'Provider';
+    const label = typeof provider.label === 'string' && provider.label;
+    const name = Object.hasOwn(providerNames, provider.id) ? providerNames[provider.id] : label || provider.id;
     if (state === 'OK' && provider.stale !== true) {
       const measuredNew = startFloor === undefined || (
         (typeof provider.captured_at === 'string' || provider.captured_at instanceof Date) &&

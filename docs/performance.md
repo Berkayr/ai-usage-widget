@@ -14,7 +14,7 @@ Build with `cd app && npx tauri build --no-bundle`, then from the repository roo
 python3 scripts/footprint.py \
   --binary app/src-tauri/target/release/ai-usage \
   --output /tmp/ai-usage-footprint.json
-bash scripts/memory-soak.sh
+bash scripts/memory-soak.sh --binary app/src-tauri/target/release/ai-usage
 ```
 
 `footprint.py` defaults to 180 seconds **per scenario**, with the first 30 seconds

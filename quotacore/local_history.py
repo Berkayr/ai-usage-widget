@@ -352,7 +352,7 @@ def _read_conversation(path: Path, now: datetime, stats: Counter) -> Iterator[tu
             "SELECT CASE WHEN typeof(data) = 'blob' AND length(data) <= ? THEN data END "
             "FROM gen_metadata ORDER BY idx", (_MAX_BLOB,)
         )
-        last = None
+        previous_stamp = None
         for (blob,) in rows:
             stats["gen_rows"] += 1
             try:
@@ -361,15 +361,23 @@ def _read_conversation(path: Path, now: datetime, stats: Counter) -> Iterator[tu
             except (ValueError, TypeError):
                 stats["malformed"] += 1
                 continue
-            # The first dated step wins, or the previous generation supplies the time.
-            stamps = (step_stamp(step) for step in steps)
-            stamp = next((value for value in stamps if value is not None), last)
+            # A future step does not hide a later usable timestamp.
+            has_future_step = False
+            for step in steps:
+                stamp = step_stamp(step)
+                if stamp is None:
+                    continue
+                if stamp <= now:
+                    break
+                has_future_step = True
+            else:
+                if has_future_step:
+                    continue
+                stamp = previous_stamp
             if stamp is None:
                 stats["undated"] += 1
                 continue
-            if stamp > now:
-                continue
-            last = stamp
+            previous_stamp = stamp
             yield stamp, model, *usage
     finally:
         con.close()

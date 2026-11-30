@@ -163,6 +163,21 @@ print(sys.argv[2], flush=True)
             with self.assertRaises(RuntimeError):
                 self.exchange(notice, LIMITS)
 
+    def test_quota_error_response_is_preserved(self):
+        error = {"code": 429, "message": "fixture"}
+        with self.assertRaises(codex.RateLimitsError) as failure:
+            self.exchange({"id": 2, "error": error}, LIMITS)
+        self.assertEqual(failure.exception.state, "RATE_LIMITED")
+
+    def test_malformed_usage_reply_does_not_discard_the_next_valid_reply(self):
+        usage = {"id": 3, "result": {"dailyUsageBuckets": [{"startDate": "2030-01-01", "tokens": 90}]}}
+        for malformed in ({"result": None}, {"result": []}, {"error": "invalid"}):
+            with self.subTest(malformed=malformed):
+                self.assertEqual(
+                    self.exchange({"id": 3, **malformed}, LIMITS, usage),
+                    (LIMITS["result"], usage["result"]),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ import json
 import os
 from collections import defaultdict
 from datetime import datetime, timezone
+from itertools import chain
 from pathlib import Path
 from stat import S_ISREG
 
@@ -20,7 +21,7 @@ def _session_roots():
 
 
 def _session_files(cutoff):
-    sessions = {}
+    sessions = defaultdict(list)
     for root in _session_roots():
         try:
             for path in root.rglob("rollout-*.jsonl"):
@@ -32,11 +33,11 @@ def _session_files(cutoff):
                     continue
                 # The same rollout can be moved to the archive or mirrored across homes.
                 rank = (stat.st_size, stat.st_mtime_ns)
-                if path.name not in sessions or rank > sessions[path.name][0]:
-                    sessions[path.name] = (rank, path)
+                sessions[path.name].append((rank, path))
         except OSError:
             continue
-    return (path for _, path in sessions.values())
+    for copies in sessions.values():
+        yield [path for _, path in sorted(copies, key=lambda copy: copy[0], reverse=True)]
 
 
 def _token_total(info, field):
@@ -88,14 +89,21 @@ def _rollout_events(path, now):
         return
 
 
+def _session_events(copies, cutoff, now):
+    for path in copies:
+        events = ((stamp, tokens) for stamp, tokens in _rollout_events(path, now) if stamp >= cutoff)
+        first = next(events, None)
+        if first is not None:
+            yield from chain((first,), events)
+            return
+
+
 def codex_local_history(now=None):
     now, cutoff = _window(now)
     daily = defaultdict(int)
     hourly = [0] * 24
-    for path in _session_files(cutoff):
-        for stamp, tokens in _rollout_events(path, now):
-            if stamp < cutoff:
-                continue
+    for copies in _session_files(cutoff):
+        for stamp, tokens in _session_events(copies, cutoff, now):
             day = stamp.date()
             daily[day.isoformat()] += tokens
             if day == now.date():

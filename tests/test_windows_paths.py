@@ -73,6 +73,11 @@ class WindowsPaths(unittest.TestCase):
         with patch.object(WindowsPath, "read_text", new=read_credentials, create=True):
             self.assertEqual(claude._oauth()["subscriptionType"], "fixture")
 
+    def test_empty_comspec_starts_codex_with_default_command_interpreter(self):
+        shim = WindowsPath(self.env["APPDATA"]) / "npm" / "codex.cmd"
+        with patch.dict(self.env, {"COMSPEC": ""}):
+            self.assertEqual(codex._command(str(shim)), f'"cmd.exe" /d /s /c ""{shim}" app-server"')
+
     def test_discovery_without_appdata_uses_profile_paths(self):
         roaming = WindowsPath.home() / "AppData" / "Roaming"
         shim = roaming / "npm" / "codex.cmd"

@@ -340,6 +340,36 @@ class ClaudeHistoryTests(unittest.TestCase):
                 self.assertNotIn("history", result)
                 self.assertEqual(result["windows"], prior["windows"])
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires named pipes")
+    def test_log_replaced_by_fifo_does_not_block_usage_history(self):
+        now = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        self.add("good.jsonl", [self.row()])
+        replaced = self.add("replaced.jsonl", [self.row("m2", "r2")])
+        os.utime(replaced, (now.timestamp(), now.timestamp()))
+        path_stat, path_open, os_open = Path.stat, Path.open, os.open
+
+        def stat_then_replace(path, *args, **kwargs):
+            status = path_stat(path, *args, **kwargs)
+            if path == replaced:
+                path.unlink()
+                os.mkfifo(path)
+            return status
+
+        def guard_path_open(path, *args, **kwargs):
+            self.assertNotEqual(path, replaced, "Path.open would wait for a pipe writer")
+            return path_open(path, *args, **kwargs)
+
+        def guard_os_open(path, flags, *args, **kwargs):
+            if Path(path) == replaced:
+                self.assertTrue(flags & os.O_NONBLOCK)
+            return os_open(path, flags, *args, **kwargs)
+
+        with (mock.patch.object(Path, "stat", stat_then_replace),
+              mock.patch.object(Path, "open", guard_path_open),
+              mock.patch.object(os, "open", guard_os_open)):
+            result = claude_history(now, self.root)
+        self.assertEqual(result["totals"]["tokens"], 160)
+
 
 class HistoryConsentCommandTests(unittest.TestCase):
     def test_permission_command_preserves_other_config_and_can_disable(self):

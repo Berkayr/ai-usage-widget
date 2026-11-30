@@ -8,7 +8,7 @@ import {getCurrentWindow} from '@tauri-apps/api/window';
 
 import sampleSnapshot from './sample-snapshot.json';
 import {applyLimits, normalizeLimitVisibility, providerPools} from './limits.js';
-import {orderedProviders} from './provider-layout.js';
+import {orderedProviders, providersInSnapshot} from './provider-layout.js';
 import {quotePrivacy} from './quote.js';
 import {differingKeys, equalSettings} from './settings-compare.js';
 import {layoutControls} from './settings-layout.js';
@@ -54,6 +54,12 @@ function normalizePlacement(value) {
   delete result.x_ratio;
   delete result.y_ratio;
   return result;
+}
+function normalizeSettingsPlacements(settings) {
+  if (settings.placement)
+    settings.placement = normalizePlacement(settings.placement);
+  for (const widget of settings.widgets || [])
+    widget.placement = normalizePlacement(widget.placement);
 }
 export const defaults = {
   ...historyDefaults,
@@ -112,7 +118,7 @@ export const defaults = {
 let rootDraft, selectedWidget = 'main';
 let draft = structuredClone(defaults), saved, providers, savedProviders,
     autostart = false, savedAutostart = false, closing = false, saving = false,
-    positionBefore = null;
+    loadingSession = false, positionBefore = null;
 const abort = new AbortController(), stops = [];
 let disposed = false, previewRunning = false, previewPending = new Map();
 function errorText(value) {
@@ -140,7 +146,7 @@ let previewWork = Promise.resolve();
 function preview(widgetId = selectedWidget, settings = draft) {
   // One worker drains the latest value; closing/reverting waits for the drain.
   previewPending.set(widgetId, {
-    settings: {...structuredClone(settings), providerPreview: structuredClone(providers ?? [])},
+    settings: {...structuredClone(settings), providerPreview: providerConfig ? structuredClone(providers) : null},
     widgetId, rootSettings: structuredClone(rootDraft)
   });
   if (previewRunning)
@@ -176,16 +182,18 @@ function mark() {
   const dirty = count > 0;
   if (dirty)
     saveMessage = '';
-  $('#revert').disabled = saving || !dirty;
-  $('#save').disabled = saving || !dirty;
+  $('#revert').disabled = panel.inert || !dirty;
+  $('#save').disabled = panel.inert || !dirty;
   const status = $('#status');
   status.textContent =
-      saving
+      loadingSession ? 'Loading settings…'
+      : saving
           ? 'Saving…'
           : saveFailure ||
                 (dirty ? `${count} unsaved changes`
                        : saveMessage || 'Changes preview live on the widget');
-  status.dataset.state = saving        ? 'saving'
+  status.dataset.state = loadingSession ? 'loading'
+                         : saving      ? 'saving'
                          : saveFailure ? 'failure'
                          : dirty       ? 'dirty'
                          : saveMessage ? 'success'
@@ -577,6 +585,7 @@ historyControls.insertAdjacentHTML('beforeend', `
 <label class="toggle-setting">Read Claude Code logs<input id="local-history" type="checkbox"></label>
 <label class="toggle-setting">Read Codex session logs<input id="local-history-codex" type="checkbox"></label>
 <label class="toggle-setting">Read Antigravity CLI logs<input id="local-history-gemini" type="checkbox"></label>
+<p id="history-permissions-status" class="setting-note" role="status" hidden></p>
 <label>Show history<select id="history-mode"><option value="under">Under each card</option><option value="card">Click a card</option><option value="panel">Side panel</option></select></label>
 <label>Panel layout<select id="history-panel-layout"><option value="stacked">Stacked</option><option value="single">One at a time</option></select></label>
 <figure id="history-preview" aria-label="Usage history preview"></figure>`);
@@ -671,8 +680,11 @@ function renderLimitPools() {
 function renderControls() {
   renderHistoryPreview();
   $('#history-panel-layout').disabled = draft.historyMode !== 'panel';
-  for (const [id, element] of Object.entries(historyProviders))
-    $(`#${element}`).checked = localHistory[id];
+  for (const [id, element] of Object.entries(historyProviders)) {
+    const input = $(`#${element}`);
+    input.checked = localHistory[id];
+    input.disabled = !providerConfig;
+  }
   $('#history-machines').disabled = !snapshotProviders.some(p => splitMachines(p.history,true));
   $('#history-machines-note').hidden = !$('#history-machines').disabled;
   renderLayout();
@@ -920,8 +932,15 @@ $('#start-at-login').onchange = event => {
   mark();
 };
 function renderProviders() {
-  if (!providerConfig)
+  if (!providerConfig) {
+    const status = document.createElement('p');
+    status.className = 'setting-note';
+    status.setAttribute('role', 'status');
+    status.textContent = providerConfigError;
+    $('#provider-settings').replaceChildren(status);
+    $('#provider-settings').onchange = null;
     return;
+  }
   const config = structuredClone(providerConfig);
   for (const [id, p] of Object.entries(config.providers))
     p.enabled = providers.includes(id);
@@ -943,7 +962,7 @@ function renderProviders() {
   };
 }
 let snapshotProviders = sample ? sampleSnapshot.providers : null;
-let providerConfig;
+let providerConfig, providerConfigError = '';
 let autostartAvailable = true;
 let desktopPlatform = sample && new URLSearchParams(location.search).get('platform') === 'windows' ? 'windows' : 'linux';
 let geometry = {
@@ -1133,7 +1152,7 @@ function populateMonitors() {
   }
 }
 async function save() {
-  if (saving || !changed())
+  if (panel.inert || !changed())
     return false;
   if (positionBefore) {
     error('Save or cancel placement first.');
@@ -1180,8 +1199,11 @@ async function save() {
       await settingsInvoke('save_settings', {settings : value});
       const loaded = await settingsInvoke('load_settings');
       const differences = differingKeys(value, loaded);
-      if (differences.length)
+      if (differences.length) {
+        normalizeSettingsPlacements(loaded);
+        saved = loaded;
         throw new Error('Saved settings differ: ' + differences.join(', '));
+      }
     }
     await preview();
     saved = value;
@@ -1227,8 +1249,12 @@ async function save() {
 
 $('#save').onclick = save;
 $('#revert').onclick = async () => {
+  if (panel.inert) return;
   saveFailure = '';
   if (localHistoryUnknown.size) {
+    panel.inert = true;
+    mark();
+    $('#status').textContent = 'Checking history permissions…';
     try {
       const config = await settingsInvoke('get_provider_config');
       for (const id of [...localHistoryUnknown]) {
@@ -1240,6 +1266,9 @@ $('#revert').onclick = async () => {
     } catch (e) {
       error(`History permission status could not be verified: ${e}`);
       return;
+    } finally {
+      panel.inert = false;
+      mark();
     }
   }
   rootDraft = structuredClone(saved);
@@ -1249,7 +1278,7 @@ $('#revert').onclick = async () => {
   autostart = savedAutostart;
   localHistory = {...savedLocalHistory};
   for (const element of Object.values(historyProviders))
-    $(`#${element}`).indeterminate = false;
+    $(`#${element}`).indeterminate = !providerConfig;
   $('#start-at-login').checked = autostart;
   positionBefore = null;
   renderProviders();
@@ -1280,6 +1309,7 @@ $('#close-save').onclick = async () => {
     await close();
 };
 $('#close-discard').onclick = async () => {
+  if (panel.inert) return;
   try {
     rootDraft = structuredClone(saved);
     providers = structuredClone(savedProviders);
@@ -1312,9 +1342,21 @@ async function subscription(promise) {
     stops.push(stop);
 }
 async function loadSession() {
+  if (saving || loadingSession) return;
+  loadingSession = true;
+  const picker = document.querySelector('.widget-picker');
   panel.inert = true;
-  $('#save').disabled = true;
-  $('#revert').disabled = true;
+  picker.inert = true;
+  try {
+    await readSession();
+    panel.inert = false;
+  } finally {
+    loadingSession = false;
+    picker.inert = panel.inert;
+    mark();
+  }
+}
+async function readSession() {
   $('#close-prompt').hidden = true;
   positionBefore = null;
   drag = null;
@@ -1327,7 +1369,7 @@ async function loadSession() {
   const paletteLoadError = draft.paletteLoadError;
   delete draft.paletteLoadError;
   draft.providerPreview = null;
-  draft.placement = normalizePlacement(draft.placement || {});
+  normalizeSettingsPlacements(draft);
   for (const key of ['taskbar', 'linux', 'placement'])
     draft[key] = {...defaults[key], ...draft[key]};
   if (!themes.some(t => t.id === draft.theme))
@@ -1338,7 +1380,7 @@ async function loadSession() {
   selectedWidget = 'main';
   draft = normalizeDraft(draft);
   for (const widget of draft.widgets || []) {
-    widget.placement = {...defaults.placement, ...normalizePlacement(widget.placement)};
+    widget.placement = {...defaults.placement, ...widget.placement};
     if (widget.overrides && 'limitVisibility' in widget.overrides) widget.overrides.limitVisibility = normalizeLimitVisibility(widget.overrides.limitVisibility);
     if (widget.overrides && 'separatePools' in widget.overrides) widget.overrides.separatePools = widget.overrides.separatePools === true;
   }
@@ -1347,15 +1389,14 @@ async function loadSession() {
   if (paletteLoadError) error(paletteLoadError);
   // Sample previews have no native side; they follow the platform query parameter.
   let queueAvailable = sample && (new URLSearchParams(location.search).get('platform') ?? 'linux') === 'linux';
+  providerConfigError = '';
   if (!sample) {
-    snapshotProviders =
-        (await settingsInvoke('get_snapshot')).snapshot?.providers ?? [];
+    snapshotProviders = providersInSnapshot((await settingsInvoke('get_snapshot')).snapshot);
     try {
-      providerConfig = await settingsInvoke('get_provider_config');
+      providerConfig = await invoke('get_provider_config');
     } catch (e) {
-      providerConfig =
-          {initialized : true, providers : {}, disclosures : {}, detected : {}};
-      error(`Provider settings unavailable: ${e}`);
+      providerConfig = null;
+      providerConfigError = `Provider settings unavailable: ${errorText(e)}`;
     }
     try {
       autostart = await settingsInvoke('get_autostart');
@@ -1392,11 +1433,17 @@ async function loadSession() {
       },
       detected : {}
     };
-  providers = Object.entries(providerConfig.providers)
+  providers = Object.entries(providerConfig?.providers ?? {})
                   .filter(([, p ]) => p.enabled && providerConfig.initialized)
                   .map(([ id ]) => id);
-  for (const id of Object.keys(historyProviders))
-    localHistory[id] = providerConfig.providers?.[id]?.local_history === true;
+  localHistoryUnknown.clear();
+  for (const [id, element] of Object.entries(historyProviders)) {
+    localHistory[id] = providerConfig?.providers?.[id]?.local_history === true;
+    $(`#${element}`).indeterminate = !providerConfig;
+  }
+  const historyStatus = $('#history-permissions-status');
+  historyStatus.textContent = providerConfigError;
+  historyStatus.hidden = !providerConfigError;
   savedLocalHistory = {...localHistory};
   if (sample) snapshotProviders = historySample.providers;
   savedProviders = structuredClone(providers);
@@ -1417,12 +1464,9 @@ async function loadSession() {
     error(e);
   }
   renderControls();
-  mark();
-  panel.inert = false;
-  mark();
 }
 function selectWidget(id) {
-  if (saving) return;
+  if (panel.inert) return;
   if (positionBefore) cancelPlacement();
   selectedWidget = id;
   positionBefore = null;
@@ -1464,7 +1508,7 @@ try {
         close();
     }));
     await subscription(listen('snapshot', event => {
-      snapshotProviders = event.payload.snapshot?.providers ?? [];
+      snapshotProviders = providersInSnapshot(event.payload.snapshot);
       renderControls();
       if (!sections.queue.hidden) queue.refresh();
     }));
@@ -1476,12 +1520,16 @@ try {
         listen('placement-action', event => event.payload === 'save'
                                                 ? savePosition()
                                                 : cancelPlacement()));
-    settingsInvoke('get_runtime_diagnostics')
+    const diagnostics = $('#runtime-diagnostics');
+    diagnostics.textContent = 'Loading Python diagnostics…';
+    invoke('get_runtime_diagnostics')
         .then(value => {
-          $('#runtime-diagnostics').textContent = `Python ${
+          diagnostics.textContent = `Python ${
               value.paths.python_version} (${value.paths.runtime_source})`;
         })
-        .catch(error);
+        .catch(e => {
+          diagnostics.textContent = `Python diagnostics unavailable: ${errorText(e)}`;
+        });
   }
 } catch (e) {
   error(e);

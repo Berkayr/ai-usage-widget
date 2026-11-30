@@ -1,0 +1,72 @@
+# AI Usage architecture
+
+The Python `quotacore` collector converts provider-specific data into a shared
+JSON snapshot. The Tauri desktop app reads that snapshot and sends it to the
+widget and Settings webviews. Linux panel integrations can read the same data
+through `quotacore bar` while the desktop app or a daemon writes snapshots.
+
+```mermaid
+flowchart LR
+    sources[Provider APIs, CLI output, and local files] --> adapters[quotacore provider adapters]
+    adapters --> collector[quotacore collection]
+    collector --> snapshot[(snapshot.json)]
+    snapshot --> tauri[Tauri snapshot reader]
+    tauri --> webviews[Widget and Settings webviews]
+    tauri --> taskbar[Windows taskbar]
+    snapshot --> bar[quotacore bar / Linux panels]
+```
+
+## Data flow
+
+1. `quotacore` reads provider consent and ordering from `config.json`. Enabled
+   adapters read the relevant API, CLI, or local cache. Adapters receive the
+   previous provider record so they can retain stale observations when supported.
+2. The [snapshot schema](../quotacore/schema.py) stores `schema`, `generated_at`,
+   and ordered provider records. Each record carries its identity, plan, source,
+   freshness and availability state, and quota windows or balance meters. Unknown
+   usage is `null`. Providers can attach optional usage history.
+3. `quotacore write` publishes `snapshot.json` by atomic replacement. A collection
+   that changes only `generated_at` keeps the existing file. A new provider
+   capture timestamp still counts as a change.
+4. The native app invokes `quotacore` for collection and serves the local snapshot
+   through `get_snapshot` and `snapshot` events. The widget applies visibility,
+   pool, ordering, and history settings before rendering. Settings previews
+   display drafts while Save persists provider and display settings separately.
+
+## Settings and diagnostics commands
+
+Tauri runs `get_provider_config`, `configure_providers`, `set_local_history`,
+and `get_runtime_diagnostics` as async commands. Collector process startup
+and waiting run on blocking workers, so the desktop event loop remains
+available while Python runs. The three provider configuration commands share
+a lock acquired on a worker to serialize desktop reads and writes. Runtime
+diagnostics do not take that lock.
+
+## File locations
+
+| Files | Linux | Windows |
+| --- | --- | --- |
+| Collector config and optional keys (`config.json`, `secrets.json`) | `$XDG_CONFIG_HOME/quotacore` or `~/.config/quotacore` | `%LOCALAPPDATA%/quotacore` |
+| Collector state (`snapshot.json`, provider caches, optional pace files) | `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore` | `%LOCALAPPDATA%/quotacore` |
+| Desktop preferences and window geometry (`settings.json`, `window.json`, `window-<id>.json`) | `$XDG_CONFIG_HOME/ai-usage` or `~/.config/ai-usage` | Windows Roaming AppData, normally `%APPDATA%/ai-usage` |
+
+`QUOTACORE_HOME` puts collector config and state in a single directory and
+points Tauri at its `snapshot.json`. Desktop preferences and geometry still use
+the platform config directory. See [Configuration](configuration.md) for the
+settings fields and the [Security model](security-model.md) for credential storage.
+
+## Refresh cycle
+
+- **Desktop collection.** At startup, the Tauri app starts a background
+  collection, then waits 300 seconds after each attempt. A manual refresh invokes
+  the same collector. The app reports collector failures and can still display a
+  readable snapshot from disk.
+- **Snapshot delivery.** Tauri reads the cached snapshot at startup, watches its
+  parent directory for snapshot changes, coalesces bursts of events, and uses a
+  five-minute fallback read. It emits a snapshot event when the parsed content
+  changes. A visible widget also reads the cache when shown and every five
+  minutes as recovery and to check freshness. Snapshots older than ten minutes
+  are marked stale in the widget.
+- **Standalone collection.** `quotacore daemon` writes independently of Tauri.
+  Its configured interval defaults to 300 seconds, with a 30-second minimum and
+  backoff for provider errors. `quotacore bar` only reads the shared snapshot.

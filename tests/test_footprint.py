@@ -38,6 +38,12 @@ class FootprintTests(unittest.TestCase):
         for key, module in PROVIDERS.items():
             self.assertEqual(METADATA[key], module.META)
 
+    def test_registry_membership_uses_metadata_without_importing_adapters(self):
+        with patch('quotacore.providers.import_module') as load:
+            self.assertIn('codex', PROVIDERS)
+            self.assertNotIn('unknown', PROVIDERS)
+            load.assert_not_called()
+
     def test_unchanged_collection_preserves_inode_and_time(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, QUOTACORE_HOME=root):
             first = {'schema': 1, 'generated_at': 'first', 'providers': [{'id': 'gemini', 'captured_at': 'old', 'state': 'OK'}]}

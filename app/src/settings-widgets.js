@@ -69,7 +69,7 @@ export function widgetChangeCount(root, saved) {
   for (const id of new Set([...current.keys(), ...previous.keys()])) {
     const a = current.get(id), b = previous.get(id);
     count += !a || !b ? 1 : differingKeys(a, b).filter(k => k !== 'overrides').length +
-      differingKeys(a.overrides, b.overrides).length;
+      differingKeys(a.overrides, b.overrides, 'widgets.overrides').length;
   }
   return count;
 }

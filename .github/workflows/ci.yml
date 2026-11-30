@@ -46,7 +46,8 @@ jobs:
         shell: bash
         run: |
           if grep -R "SKIP" packaging/aur; then echo "::warning::AUR checksum verification is disabled"; fi
-      - run: npm run build
+      - name: Build frontend for browser and Rust tests
+        run: npm run build
         working-directory: app
       - name: Settings and history browser tests
         if: runner.os == 'Linux'
@@ -62,7 +63,8 @@ jobs:
         run: node --test tests/native-webdriver.mjs
       - run: cargo check --locked
         working-directory: app/src-tauri
-      - run: cargo test --locked --lib
+      - name: Rust library tests
+        run: cargo test --locked --lib
         working-directory: app/src-tauri
   native-linux:
     runs-on: ubuntu-24.04

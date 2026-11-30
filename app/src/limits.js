@@ -37,10 +37,14 @@ export function normalizeLimitVisibility(value) {
   return result;
 }
 
+function quotaWindows(provider) {
+  if (!Array.isArray(provider?.windows)) return [];
+  return provider.windows.filter(window => window && typeof window === 'object' && !Array.isArray(window));
+}
+
 export function providerPools(provider) {
-  const windows = Array.isArray(provider?.windows) ? provider.windows : [];
   const pools = new Map();
-  for (const w of windows) {
+  for (const w of quotaWindows(provider)) {
     const pool = poolOf(w, provider);
     const key = `${provider?.id || ''}/${pool.id}`;
     if (!pools.has(pool.id)) pools.set(pool.id, { id: pool.id, label: pool.label, key, windows: [] });
@@ -70,7 +74,7 @@ export function applyLimits(providers, settings = {}) {
 
   for (const provider of providers) {
     if (!provider || typeof provider !== 'object') continue;
-    const windows = Array.isArray(provider.windows) ? provider.windows : [];
+    const windows = quotaWindows(provider);
     const pools = providerPools(provider);
     const mainKey = `${provider.id}/main`;
     const mainShown = Object.hasOwn(visibility, mainKey) ? visibility[mainKey] : true;
@@ -161,8 +165,8 @@ function legacyMeters(provider) {
   const copilot = provider.id === 'copilot';
   const legacy = Array.isArray(provider.meters) ? provider.meters.filter(Boolean) : [];
   const matched = new Set();
-  for (const w of (Array.isArray(provider.windows) ? provider.windows : [])) {
-    if (!w || (!Number.isFinite(w.used_percent) && !Number.isFinite(Date.parse(w.resets_at)))) continue;
+  for (const w of quotaWindows(provider)) {
+    if (!Number.isFinite(w.used_percent) && !Number.isFinite(Date.parse(w.resets_at))) continue;
     const pool = poolOf(w, provider), source = w.id || w.label || 'quota';
     if (provider.id === 'codex' && source === 'credits') continue;
     const identity = w.limit_identity || (provider.id === 'claude' && pool.id === 'main'

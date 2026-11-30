@@ -1,0 +1,125 @@
+{
+  "claude": {
+    "oauth": {"subscriptionType": "max"},
+    "usage": {
+      "five_hour": {"utilization": 37.5, "resets_at": "2030-01-01T02:30:00+02:00"},
+      "seven_day": {"utilization": 0, "resets_at": "2030-01-07T12:00:00Z"},
+      "seven_day_sonnet": {"utilization": 68}
+    }
+  },
+  "codex": {
+    "rateLimits": {
+      "limitId": "codex",
+      "limitName": null,
+      "primary": {"usedPercent": 27, "windowDurationMins": 300, "resetsAt": 1893456000},
+      "secondary": {"usedPercent": 62, "windowDurationMins": 10080},
+      "credits": null,
+      "planType": "plus"
+    },
+    "rateLimitsByLimitId": {
+      "codex": {"primary": {"usedPercent": 27, "windowDurationMins": 300, "resetsAt": 1893456000}},
+      "codex-spark": {
+        "limitId": "codex-spark",
+        "limitName": "Codex Spark",
+        "primary": {"usedPercent": 0, "windowDurationMins": 300, "resetsAt": 1893456000}
+      }
+    }
+  },
+  "gemini": {
+    "command": {
+      "name": "usage",
+      "data": {
+        "plan_tier": "Google AI Pro",
+        "groups": [
+          {
+            "name": "Gemini Pro",
+            "buckets": [
+              {"id": "pro-session", "window": "5h", "remaining_fraction": 0.75, "reset_time": "2030-01-01T00:00:00Z"},
+              {"id": "pro-weekly", "window": "weekly", "remaining_fraction": 0},
+              {"id": "pro-unknown", "window": "daily", "reset_time": "2030-01-01T00:00:00Z"}
+            ]
+          },
+          {
+            "name": "Gemini Flash",
+            "buckets": [{"id": "flash-weekly", "window": "weekly", "remaining_fraction": 1}]
+          }
+        ]
+      }
+    }
+  },
+  "copilot": {
+    "copilot_plan": "individual",
+    "quota_snapshots": {
+      "premium_interactions": {
+        "entitlement": 300,
+        "credits_used": 75,
+        "percent_remaining": 75,
+        "quota_reset_date": "2030-01-01T00:00:00Z"
+      },
+      "chat": {"percent_remaining": 100, "unlimited": true}
+    }
+  },
+  "zai": {
+    "code": 200,
+    "msg": "Operation successful",
+    "success": true,
+    "data": {
+      "limits": [
+        {"type": "TOKENS_LIMIT", "percentage": 42, "nextResetTime": 1893456000000},
+        {"type": "TIME_LIMIT", "usage": 100, "currentValue": 15},
+        {"type": "OTHER_LIMIT", "usage": 100}
+      ]
+    }
+  },
+  "deepseek": {
+    "is_available": true,
+    "balance_infos": [
+      {"currency": "USD", "total_balance": "7.25", "granted_balance": "2.00", "topped_up_balance": "5.25"},
+      {"currency": "CNY", "total_balance": "0.00", "granted_balance": "0.00", "topped_up_balance": "0.00"}
+    ]
+  },
+  "moonshot": {
+    "status": true,
+    "data": {"available_balance": 12.5, "voucher_balance": 2.5, "cash_balance": 10}
+  },
+  "siliconflow": {
+    "code": 20000,
+    "message": "OK",
+    "status": true,
+    "data": {"balance": "7.00", "chargeBalance": "1.25", "totalBalance": "8.25"}
+  },
+  "openrouter": {
+    "key": {"data": {"label": "fixture key", "limit": null, "limit_remaining": null, "usage": 2.5, "is_free_tier": false}},
+    "credits": {"data": {"total_credits": 20, "total_usage": 7.25}}
+  },
+  "openai_admin": {
+    "object": "page",
+    "data": [
+      {
+        "object": "bucket",
+        "start_time": 1893456000,
+        "end_time": 1893542400,
+        "results": [
+          {"object": "organization.costs.result", "amount": {"value": 2.5, "currency": "usd"}, "line_item": "model"},
+          {"object": "organization.costs.result", "amount": {"value": 0.75, "currency": "usd"}, "line_item": "storage"}
+        ]
+      }
+    ],
+    "has_more": false,
+    "next_page": null
+  },
+  "anthropic_admin": {
+    "data": [
+      {
+        "starting_at": "2030-01-01T00:00:00Z",
+        "ending_at": "2030-01-02T00:00:00Z",
+        "results": [
+          {"amount": "125", "currency": "USD", "cost_type": "tokens"},
+          {"amount": "37.5", "currency": "USD", "cost_type": "tokens"}
+        ]
+      }
+    ],
+    "has_more": false,
+    "next_page": null
+  }
+}

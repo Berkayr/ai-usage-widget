@@ -40,6 +40,9 @@ test('Settings sidebar browser behavior', {skip}, async t => {
       transformCallback:callback => {const id = ++next; callbacks.set(id, callback); return id;},
       invoke:async (cmd, args = {}) => {
         state.calls.push(cmd);
+        if (cmd === 'get_provider_config' && state.providerConfigWait) {
+          await state.providerConfigWait;
+        }
         if (cmd === state.fail) throw Error('Synthetic failure: ' + cmd);
         if (cmd === 'load_settings') {const value = structuredClone(disk); if (state.mismatch) delete value.fineTune; return value;}
         if (cmd === 'get_queue') return {
@@ -211,6 +214,24 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     paletteButton('Delete').click(); paletteButton('Delete palette').click();
     $('#save').click(); await wait();
     check(native.saves.at(-1).userPalettes.length === 0 && $('#save').disabled, 'Last palette deletion Save');
+    let resumeConfig;
+    native.providerConfigWait = new Promise(resolve => {resumeConfig = resolve;});
+    native.fail = 'get_provider_config';
+    const reopening = native.emit('settings-reopened');
+    check($('#status').dataset.state === 'loading' && $('#save').disabled && $('#settings').inert, 'Provider settings pending');
+    resumeConfig();
+    await reopening;
+    check($('#provider-settings').textContent.includes('Provider settings unavailable') && !$('#provider-settings input'), 'Failed read shows an error without editable provider choices');
+    check($('#local-history').disabled && $('#local-history').indeterminate, 'Failed read keeps history consent unknown');
+    const callsBeforeSave = native.calls.length;
+    $('#quote-enabled').click();
+    $('#save').click(); await wait();
+    check(native.saves.at(-1).quoteEnabled && $('#save').disabled, 'Other settings remain saveable');
+    check(!native.calls.slice(callsBeforeSave).some(c => ['configure_providers','set_local_history'].includes(c)), 'An unrelated Save preserves unknown permissions');
+    native.fail = null;
+    delete native.providerConfigWait;
+    await native.emit('settings-reopened');
+    check($('#provider-settings input') && !$('#local-history').disabled && !$('#local-history').indeterminate, 'Reopen recovers provider and history controls');
     return 'PASS: keyboard, Save/Revert, live preview without persistence, placement draft, errors, serde read-back, close/reopen, provider layout and user palettes';
   })()`));
   if (screenshots) {

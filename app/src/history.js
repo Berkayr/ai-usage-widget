@@ -5,22 +5,45 @@ export const historyDefaults = {historyEnabled:true, historyMode:'card', history
 const historyRanges = new Map([[1,'Today'],[7,'7 days'],[30,'30 days'],[90,'3 months'],[180,'6 months']]);
 const maxHistoryDays = 180;
 const number = value => Number.isFinite(value) && value > 0 ? value : 0;
+const hasTokenCount = value => Number.isFinite(value) && value >= 0;
 export function formatTokens(value) {
   const n = number(value);
   return n >= 1e9 ? `${(n/1e9).toFixed(2)}B` : n >= 1e6 ? `${+(n/1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n/1e3).toFixed(1)}K` : String(n);
 }
 export const formatMoney = value => `$${number(value).toFixed(number(value) >= 100 ? 0 : 2)}`;
 export const hasHistory = provider => ['local','account'].includes(provider?.history?.scope) && Array.isArray(provider.history.daily);
-const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 // A cached snapshot computed yesterday must not show its hours under today.
-const todayHourly = (history, now = new Date()) => Array.isArray(history?.today_hourly) && !(history.computed_at && dayKey(new Date(history.computed_at)) !== dayKey(now)) ? history.today_hourly : null;
-export const splitMachines = (history, enabled) => enabled === true && new Set((history?.machines || []).map(m=>m.id)).size >= 2;
+function todayHourly(history, now = new Date()) {
+  if (!Array.isArray(history?.today_hourly)) return null;
+  const today = dayKey(now);
+  if (history.computed_at && dayKey(new Date(history.computed_at)) !== today) return null;
+  if (history.missing_days_unknown && (!Array.isArray(history.daily) ||
+      !history.daily.some(row => row?.date === today && hasTokenCount(row.tokens)))) return null;
+  return history.today_hourly;
+}
+const namedRows = (rows, key) => Array.isArray(rows) ? rows.filter(row => typeof row?.[key] === 'string' && row[key].trim()) : [];
+function visibleMachines(history, enabled) {
+  if (enabled !== true) return [];
+  const rows = namedRows(history?.machines, 'id');
+  return new Set(rows.map(row => row.id)).size >= 2 ? rows : [];
+}
+export const splitMachines = (history, enabled) => visibleMachines(history, enabled).length > 0;
+function dailyEntries(history) {
+  const entries = new Map();
+  for (const row of Array.isArray(history?.daily) ? history.daily : []) {
+    if (typeof row?.date !== 'string') continue;
+    if (hasTokenCount(row.tokens) || row.tokens === null) entries.set(row.date, row);
+    else if (!entries.has(row.date)) entries.set(row.date, {tokens:null});
+  }
+  return entries;
+}
 export function dailySeries(history, days = 30, now = new Date()) {
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
-  const entries = new Map((history?.daily || []).map(d=>[d.date,d]));
+  const entries = dailyEntries(history);
   return Array.from({length:days}, (_,i)=>{
     const date = new Date(end); date.setDate(date.getDate() - days + i + 1);
-    const key = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+    const key = dayKey(date);
     return dailyRow(history,key,entries.get(key));
   });
 }
@@ -77,24 +100,30 @@ const color = i => `var(--provider-${i % 12}, var(--accent))`;
 export function bars(history, days, machines = false, now, selectable = false) {
   const rows = dailySeries(history,days,now), max = Math.max(1,...rows.map(r=>number(r.tokens)));
   const tools=history.tools || [];
-  const ids = tools.length ? tools.map(p=>p.id) : splitMachines(history,machines) ? history.machines.map(m=>m.id) : [];
+  const ids = tools.length ? tools.map(p=>p.id) : visibleMachines(history,machines).map(m=>m.id);
   const chartLabel = `Daily tokens for the last ${days} days` +
     (selectable ? '. Use Left and Right arrow keys, Home or End to select a day.' : '');
   const missing = selectable ? [] : rows.filter(row=>row.tokens == null);
-  return `<div class="history-bars${days > 30 ? ' history-bars-dense' : ''}${selectable ? ' history-day-chart' : ''}" role="${selectable ? 'group' : 'img'}" aria-label="${chartLabel}${missing.length ? '; No data: '+missing.map(row=>row.date).join(', ') : ''}">${rows.map(row=>{
+  const slotTag = selectable ? 'button' : 'div';
+  const fillTag = selectable ? 'span' : 'div';
+  return `<div class="history-bars history-days${days > 30 ? ' history-bars-dense' : ''}${selectable ? ' history-day-chart' : ''}" role="${selectable ? 'group' : 'img'}" aria-label="${chartLabel}${missing.length ? '; No data: '+missing.map(row=>row.date).join(', ') : ''}">${rows.map(row=>{
+    const date = esc(row.date);
+    const label = row.tokens == null ? 'No data' : formatTokens(row.tokens) +
+      (row.source === 'local' ? ' · local only' : row.partial ? ' · partial' : '');
+    const title = `${date} · ${label}`;
+    const slot = `<${slotTag}${selectable ? ' type="button"' : ''} class="history-bar"${selectable ? ` data-day="${date}"` : ''} title="${title}" aria-label="${title}"${selectable ? ` aria-pressed="false" tabindex="${row === rows.at(-1) ? 0 : -1}"` : ''}>`;
+    if (row.tokens == null) return `${slot}</${slotTag}>`;
+
     const values = ids.length ? ids.map(id=>number((tools.length ? row.by_provider : row.by_machine)?.[id])) : [number(row.tokens)];
     const rest = Math.max(0,number(row.tokens)-values.reduce((a,b)=>a+b,0));
     if (ids.length && rest) values.push(rest);
-    const label = row.tokens == null ? 'No data' : formatTokens(row.tokens) +
-      (row.source === 'local' ? ' · local only' : row.partial ? ' · partial' : '');
-    const title = `${esc(row.date)} · ${label}`, height = 100*number(row.tokens)/max;
+    const height = 100*number(row.tokens)/max;
     const segments = values.map((v,i)=>`<i style="flex:${v};background:${ids.length ? color(tools.length ? providerIndex(tools[i],i) : i) : 'var(--provider-identity, var(--accent))'}"></i>`).join('');
-    if (selectable) return `<button type="button" class="history-bar" data-day="${esc(row.date)}" title="${title}" aria-label="${title}" aria-pressed="false" tabindex="${row === rows.at(-1) ? 0 : -1}"><span aria-hidden="true" style="height:${height}%">${segments}</span></button>`;
-    return `<div class="history-bar" title="${title}" aria-label="${title}" style="height:${height}%">${segments}</div>`;
+    return `${slot}<${fillTag} class="history-bar-fill"${selectable ? ' aria-hidden="true"' : ''} style="height:${height}%">${segments}</${fillTag}></${slotTag}>`;
   }).join('')}</div><div class="history-axis"><span>${rows[0].date.slice(5)}</span><span>${rows.at(-1).date.slice(5)}</span></div>`;
 }
 export function dayDetails(tools, date) {
-  const rows = tools.map(({history})=>dailyRow(history,date,(history.daily ?? []).find(row=>row.date === date)));
+  const rows = tools.map(({history})=>dailyRow(history,date,dailyEntries(history).get(date)));
   const format = value => `${value.toLocaleString('en-US')} ${value === 1 ? 'token' : 'tokens'}`;
   return `<h3>Day details · <time datetime="${esc(date)}">${esc(date)}</time></h3><p class="history-day-total">Total · ${totalLabel(rows,format)}</p><dl>${tools.map((tool,i)=>{
     const row = rows[i];
@@ -194,11 +223,14 @@ function details(history, settings, days, panel, now) {
         providerRows[0].tokens != null && !providerRows[0].partial) value += ' · partial';
     return `<span style="--series:${color(providerIndex(p,i))}">${label} · ${value}</span>`;
   }).join('')}</div>`;
-  if (settings.historyCost && history.scope === 'local' && rows.some(d=>Number.isFinite(d.cost))) html += price(rows.slice(-days).reduce((s,d)=>s+number(d.cost),0),history);
-  if (splitMachines(history,settings.historyMachines)) html += `<div class="history-legend">${history.machines.map((m,i)=>`<span style="--series:${color(i)}">${esc(m.id)} · ${formatTokens(m.tokens)}</span>`).join('')}</div>`;
-  if (settings.historyModels && history.models?.length) {
-    const total = Math.max(1,sum(history.models));
-    html += `<h3>Models · all available history</h3><div class="history-model-bar">${history.models.map((m,i)=>`<i style="flex:${number(m.tokens)};background:${color(i)}"></i>`).join('')}</div><div class="history-legend">${history.models.map((m,i)=>`<span style="--series:${color(i)}">${esc(m.model)} ${Math.round(number(m.tokens)/total*100)}%${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</span>`).join('')}</div>`;
+  const selectedRows = rows.slice(-days);
+  if (settings.historyCost && history.scope === 'local' && selectedRows.some(d=>Number.isFinite(d.cost))) html += price(selectedRows.reduce((s,d)=>s+number(d.cost),0),history);
+  const machines = visibleMachines(history,settings.historyMachines);
+  if (machines.length) html += `<div class="history-legend">${machines.map((m,i)=>`<span style="--series:${color(i)}">${esc(m.id)} · ${formatTokens(m.tokens)}</span>`).join('')}</div>`;
+  const models = settings.historyModels ? namedRows(history.models, 'model') : [];
+  if (models.length) {
+    const total = Math.max(1,sum(models));
+    html += `<h3>Models · all available history</h3><div class="history-model-bar">${models.map((m,i)=>`<i style="flex:${number(m.tokens)};background:${color(i)}"></i>`).join('')}</div><div class="history-legend">${models.map((m,i)=>`<span style="--series:${color(i)}">${esc(m.model)} ${Math.round(number(m.tokens)/total*100)}%${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</span>`).join('')}</div>`;
   }
   if (panel && settings.historyHeatmap && history.scope === 'local' && Array.isArray(history.heatmap)) {
     const max = Math.max(1,...history.heatmap.flat().map(number));
@@ -208,7 +240,7 @@ function details(history, settings, days, panel, now) {
     });
     html += '</div>';
   }
-  if (panel && splitMachines(history,settings.historyMachines)) html += `<h3>Computers · all available history</h3>${history.machines.map(m=>`<p>${esc(m.id)} · ${formatTokens(m.tokens)}${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</p>`).join('')}`;
+  if (panel && machines.length) html += `<h3>Computers · all available history</h3>${machines.map(m=>`<p>${esc(m.id)} · ${formatTokens(m.tokens)}${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</p>`).join('')}`;
   if (history.local && history.scope === 'account') html += '<p class="history-note">When an account total is missing, Codex session logs supply this computer’s recorded tokens.</p>';
   else if (history.scope === 'account') html += '<p class="history-note">Account totals only. Model, computer and activity breakdowns are unavailable.</p>';
   return html;

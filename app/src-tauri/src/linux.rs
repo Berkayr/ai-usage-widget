@@ -272,7 +272,8 @@ pub const SCRIPT: &str = r#"(() => {
  let lastOpen;
  const update = () => { const panel = document.getElementById('settings');
  const consent=document.getElementById('provider-onboarding');
- const open=(!!panel && !panel.hidden) || (!!consent && !consent.hidden); if (open===lastOpen) return; lastOpen=open;
+ const retry=document.getElementById('provider-config-error');
+ const open=[panel,consent,retry].some(element => element && !element.hidden); if (open===lastOpen) return; lastOpen=open;
  window.__TAURI_INTERNALS__.invoke('set_linux_focus', {open}).catch(() => {}); };
  new MutationObserver(update).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden']}); update();
 })()"#;
@@ -322,12 +323,17 @@ pub fn set_autostart(enabled: bool) -> Result<(),String> {
 }
 pub(crate) fn write_autostart(path: &std::path::Path, exe: &std::path::Path, enabled: bool) -> Result<(),String> {
     if !enabled { return match fs::remove_file(path) { Ok(())=>Ok(()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e.to_string()) }; }
+    let content = autostart_contents(exe)?;
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e|e.to_string())?;
+    fs::write(path, content).map_err(|e|e.to_string())
+}
+
+pub(crate) fn autostart_contents(exe: &std::path::Path) -> Result<String, String> {
     // Quoted-argument escapes pass through key-file unescaping first, so they double (Desktop Entry spec).
     // shortcut: GIO looks up argv[0] literally and rejects a path with %, upgrade if such a path is reported.
     let escaped=exe.to_string_lossy().replace('\\',"\\\\\\\\").replace('"',"\\\\\"").replace('`',"\\\\`").replace('$',"\\\\$").replace('%',"%%");
     if escaped.contains(['\n','\r']) { return Err("Invalid executable path".into()); }
-    fs::create_dir_all(path.parent().unwrap()).map_err(|e|e.to_string())?;
-    fs::write(path,format!("[Desktop Entry]\nType=Application\nName=AI Usage\nExec=\"{escaped}\"\nIcon=ai-usage\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")).map_err(|e|e.to_string())
+    Ok(format!("[Desktop Entry]\nType=Application\nName=AI Usage\nExec=\"{escaped}\"\nIcon=ai-usage\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"))
 }
 
 #[cfg(test)]

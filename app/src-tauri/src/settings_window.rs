@@ -38,10 +38,23 @@ pub fn set_preview(app: &tauri::AppHandle, settings: Settings) -> Result<(), Str
     user_palettes::validate(&settings.user_palettes)?;
     *CURRENT.get_or_init(|| Mutex::new(load_settings())).lock().unwrap_or_else(|e| e.into_inner()) = settings;
     PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    for (label, _) in app.webview_windows() {
-        if widgets::id_from_label(&label).and_then(|id| widgets::effective(&current(), id)).is_ok() { apply_preview(app, current_for(&label), &label)?; }
+    apply_previews(app.webview_windows().into_keys(), |label| {
+        if widgets::id_from_label(&label).and_then(|id| widgets::effective(&current(), id)).is_ok() {
+            apply_preview(app, current_for(&label), &label)?;
+        }
+        Ok(())
+    })
+}
+
+fn apply_previews(
+    labels: impl IntoIterator<Item = String>,
+    mut apply: impl FnMut(String) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut result = Ok(());
+    for label in labels {
+        result = result.and(apply(label));
     }
-    Ok(())
+    result
 }
 pub fn is_previewing() -> bool { PREVIEWING.load(std::sync::atomic::Ordering::Relaxed) }
 #[tauri::command]
@@ -103,6 +116,11 @@ pub fn finish_settings(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(debug_assertions)]
 fn test_position() -> Option<(f64, f64)> {
     let value = std::env::var("AI_USAGE_SETTINGS_TEST_POSITION").ok()?;
+    parse_test_position(&value)
+}
+
+#[cfg(debug_assertions)]
+fn parse_test_position(value: &str) -> Option<(f64, f64)> {
     let (x, y) = value.split_once(',')?;
     let (x, y) = (x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?);
     (x.is_finite() && y.is_finite()).then_some((x, y))
@@ -186,6 +204,28 @@ fn open_during_destroy_records_one_reopen() {
     assert!(defer_open(&state));
     assert!(defer_open(&state));
     assert_eq!(state.get(), CloseState::Reopen);
+}
+
+#[cfg(test)]
+#[test]
+fn failed_preview_still_updates_the_remaining_widgets() {
+    let mut visited = Vec::new();
+    let result = apply_previews(["widget-one".into(), "main".into(), "widget-two".into()], |label| {
+        let result = if label == "main" { Ok(()) } else { Err(label.clone()) };
+        visited.push(label);
+        result
+    });
+    assert_eq!(visited, ["widget-one", "main", "widget-two"]);
+    assert_eq!(result, Err("widget-one".into()));
+}
+
+#[cfg(all(test, debug_assertions))]
+#[test]
+fn debug_position_accepts_signed_coordinates_and_rejects_non_finite_values() {
+    assert_eq!(parse_test_position(" -1920, 12.5 "), Some((-1920.0, 12.5)));
+    for invalid in ["", "12", "1,2,3", "2,", "NaN,0", "1,inf", "-inf,2"] {
+        assert_eq!(parse_test_position(invalid), None, "{invalid}");
+    }
 }
 
 // Opt-in debug instrumentation for the isolated native memory regression only.
