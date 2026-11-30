@@ -1,13 +1,26 @@
 //! Legacy names are confined to this one-time migration module.
 use std::{fs, io, path::Path};
 
-pub fn run() -> Result<(), io::Error> {
+pub fn run() {
     #[cfg(debug_assertions)]
-    if std::env::var_os("AI_USAGE_TEST_CONFIG_HOME").is_some() { return Ok(()); }
-    let root = dirs::config_dir().ok_or_else(|| io::Error::other("Config directory unavailable"))?;
-    copy_settings(&root)?;
+    if std::env::var_os("AI_USAGE_TEST_CONFIG_HOME").is_some() { return; }
+    if let Some(root) = dirs::config_dir() {
+        run_at(&root);
+    } else {
+        eprintln!("Legacy migration skipped: config directory unavailable");
+    }
+}
+
+fn run_at(root: &Path) {
+    if let Err(error) = migrate(root) {
+        eprintln!("Legacy migration failed: {error}");
+    }
+}
+
+fn migrate(root: &Path) -> io::Result<()> {
+    copy_settings(root)?;
     #[cfg(target_os="linux")]
-    migrate_login(&root)?;
+    migrate_login(root)?;
     #[cfg(windows)]
     crate::autostart::migrate().map_err(io::Error::other)?;
     Ok(())
@@ -195,12 +208,14 @@ mod tests {
         fs::create_dir(&legacy).unwrap();
         let source = legacy.join("settings.json");
         std::os::unix::fs::symlink("settings.json", &source).unwrap();
-        assert!(copy_settings(&root.0).is_err());
+        run_at(&root.0);
         assert!(!root.0.join("ai-usage/.migration-v1").exists());
+        assert!(fs::symlink_metadata(&source).unwrap().is_symlink());
         fs::remove_file(&source).unwrap();
         fs::write(source, b"legacy").unwrap();
-        copy_settings(&root.0).unwrap();
+        run_at(&root.0);
         assert_eq!(fs::read(root.0.join("ai-usage/settings.json")).unwrap(), b"legacy");
+        assert_eq!(fs::read(root.0.join("ai-usage/.migration-v1")).unwrap(), b"1");
     }
 
     #[test]

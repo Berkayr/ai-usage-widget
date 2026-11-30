@@ -270,3 +270,22 @@ fn sync_coalesces_requests_and_restarts_after_becoming_idle() {
     assert!(requests.request());
     assert!(!requests.complete());
 }
+
+#[test]
+fn sync_services_pending_requests_and_restarts_after_a_worker_panics() {
+    let requests = std::sync::Mutex::new(SyncRequests::Idle);
+    assert!(requests.lock().unwrap().request());
+    let mut attempts = 0;
+    sync_until_idle(&requests, || {
+        attempts += 1;
+        if attempts == 1 {
+            assert!(!requests.lock().unwrap().request());
+            panic!("Synthetic widget sync panic");
+        }
+        Ok(())
+    });
+    assert_eq!(attempts, 2);
+    assert!(requests.lock().unwrap().request());
+    sync_until_idle(&requests, || panic!("Synthetic widget sync panic with no pending request"));
+    assert!(requests.lock().unwrap().request());
+}

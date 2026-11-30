@@ -141,6 +141,7 @@ document.querySelector('#app').innerHTML = `
     <header class="header"><div class="title-block"><div class="app-title">AI USAGE</div><div class="sync-line"><i class="beacon"></i><span id="updated">WAITING FOR DATA</span></div></div><button class="gear" id="gear" aria-label="Settings">⚙</button></header>
     <section id="provider-onboarding" hidden></section><div class="provider-list" id="providers"></div><p id="runtime-error" role="alert" hidden style="color:var(--textPrimary);font-size:var(--size-font-small);overflow-wrap:anywhere"></p>
     <div id="provider-config-error" role="alert" hidden></div>
+    <p id="provider-config-status" role="status"></p>
     <nav class="shape-pages" aria-label="Provider pages" hidden></nav>
     <section class="quote-section" id="quote" hidden aria-label="Daily quote"></section>
     <footer class="footer"><span>AI USAGE</span><span>SYSTEM</span></footer>
@@ -533,15 +534,9 @@ else {
     await subscribe('monitors-changed',()=>refreshWorkArea().catch(error=>showToast(String(error))));
     const onboarding = $('#provider-onboarding');
     const configError = $('#provider-config-error');
-    const loading = document.createElement('p');
-    loading.setAttribute('role', 'status');
-    loading.textContent = 'Loading provider settings…';
-    onboarding.replaceChildren(loading);
-    onboarding.hidden = false;
-    $('#providers').hidden = true;
-    applySettings();
     const loadProviders = createProviderLoader({
-      onboarding, providers: $('#providers'), configError, loading, invoke, mountProviders, applySettings,
+      onboarding, providers: $('#providers'), configError, loading: $('#provider-config-status'),
+      invoke, mountProviders, applySettings,
       redraw() {
         document.documentElement.dataset.shape = onboarding.hidden ? settings.shape : 'portrait';
         draw(currentSnapshot, !currentSnapshot);
@@ -603,10 +598,11 @@ if (new URLSearchParams(location.search).has('sample') && window.__QUOTA_DOCS_FI
       for (const [id, provider] of Object.entries(config.providers)) provider.enabled = ids.includes(id);
       window.__QUOTA_DOCS_PROVIDER_SELECTION__ = ids;
     };
-    $('#provider-onboarding').hidden = config.initialized;
-    $('#providers').hidden = !config.initialized;
-      applySettings();
-    if (!config.initialized) mountProviders($('#provider-onboarding'), config, save, () => { $('#provider-onboarding').hidden = true; $('#providers').hidden = false; applySettings(); });
+    const needsConsent = config.initialized === false;
+    $('#provider-onboarding').hidden = !needsConsent;
+    $('#providers').hidden = needsConsent;
+    applySettings();
+    if (needsConsent) mountProviders($('#provider-onboarding'), config, save, () => { $('#provider-onboarding').hidden = true; $('#providers').hidden = false; applySettings(); });
   }
   window.__QUOTA_DOCS_READY__ = true;
 }

@@ -8,8 +8,9 @@ export function createProviderLoader({onboarding, providers, configError, loadin
   let configLoaded = false;
   async function loadProviders() {
     const request = ++providerLoad;
-    const hadConsent = configLoaded && !onboarding.hidden;
     let configReceived = false;
+    configError.hidden = true;
+    loading.textContent = 'Loading provider settings…';
     try {
       const config = await invoke('get_provider_config');
       if (isDisposed() || request !== providerLoad) return;
@@ -19,43 +20,29 @@ export function createProviderLoader({onboarding, providers, configError, loadin
         if (!onboarding.hidden) await loadProviders();
         try { await invoke('refresh_now'); } catch (error) { showToast(String(error)); }
       };
-      onboarding.hidden = config.initialized;
-      providers.hidden = !config.initialized;
+      const needsConsent = config.initialized === false;
+      onboarding.hidden = !needsConsent;
+      providers.hidden = needsConsent;
       configLoaded = true;
-      if (!config.initialized) mountProviders(onboarding, config, save, saved);
+      if (needsConsent) mountProviders(onboarding, config, save, saved);
       applySettings();
-      configError.hidden = true;
     } catch (error) {
       if (isDisposed() || request !== providerLoad) return;
       const message = configReceived
         ? `Provider settings loaded but could not be applied: ${error}`
         : `Unable to load provider settings: ${error}`;
-      if (configReceived) {
-        loading?.remove();
-        if (hadConsent) {
-          onboarding.hidden = false;
-          providers.hidden = true;
-        }
-        redraw();
-      } else if (!configLoaded) {
-        onboarding.hidden = true;
-        providers.hidden = false;
-        redraw();
-      }
+      if (configReceived || !configLoaded) redraw();
       const detail = createElement('p');
       detail.textContent = message;
       detail.title = message;
       const retry = createElement('button');
       retry.textContent = 'Retry';
-      retry.onclick = () => {
-        detail.textContent = 'Loading provider settings…';
-        detail.removeAttribute('title');
-        retry.remove();
-        return loadProviders();
-      };
+      retry.onclick = loadProviders;
       configError.replaceChildren(detail, retry);
       configError.hidden = false;
       showToast(message);
+    } finally {
+      if (request === providerLoad && !isDisposed()) loading.textContent = '';
     }
   }
   return loadProviders;

@@ -2,6 +2,8 @@ use super::{placement::Placement, Settings};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
 
 pub(crate) const MAIN_ID: &str = "main";
 
@@ -51,7 +53,7 @@ impl SyncRequests {
     }
 }
 
-static SYNC: std::sync::Mutex<SyncRequests> = std::sync::Mutex::new(SyncRequests::Idle);
+static SYNC: Mutex<SyncRequests> = Mutex::new(SyncRequests::Idle);
 
 pub(crate) fn on_main<T: Send + 'static>(app: &tauri::AppHandle, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -93,10 +95,18 @@ fn destroy(window: tauri::WebviewWindow) -> Result<(), String> {
 pub(crate) fn sync(app: tauri::AppHandle) {
     if !SYNC.lock().unwrap_or_else(|e| e.into_inner()).request() { return; }
     // Window construction runs off the event thread (required by WebView2).
-    std::thread::spawn(move || loop {
-        if let Err(error) = sync_windows(&app) { eprintln!("Widget sync failed: {error}"); }
-        if !SYNC.lock().unwrap_or_else(|e| e.into_inner()).complete() { break; }
-    });
+    std::thread::spawn(move || sync_until_idle(&SYNC, || sync_windows(&app)));
+}
+
+fn sync_until_idle(requests: &Mutex<SyncRequests>, mut reconcile: impl FnMut() -> Result<(), String>) {
+    loop {
+        match catch_unwind(AssertUnwindSafe(&mut reconcile)) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => eprintln!("Widget sync failed: {error}"),
+            Err(_) => eprintln!("Widget sync panicked"),
+        }
+        if !requests.lock().unwrap_or_else(|e| e.into_inner()).complete() { break; }
+    }
 }
 
 fn sync_windows(app: &tauri::AppHandle) -> Result<(), String> {

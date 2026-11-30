@@ -9,7 +9,7 @@ import select
 import shutil
 import subprocess
 import threading
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -235,7 +235,7 @@ def history_from_usage(payload: Any) -> dict[str, Any] | None:
     buckets = payload.get("dailyUsageBuckets")
     daily = {}
     if isinstance(buckets, list):
-        today = datetime.now().astimezone().date().isoformat()
+        today = datetime.now(timezone.utc).date().isoformat()
         for bucket in buckets:
             if not isinstance(bucket, dict):
                 continue
@@ -283,7 +283,8 @@ def _local_history(now, previous_history):
 
 
 def _with_history(record, account, previous_history):
-    now = datetime.now().astimezone()
+    utc_now = datetime.now(timezone.utc)
+    now = utc_now.astimezone()
     today = now.date().isoformat()
     allowed = load_config()["providers"]["codex"].get("local_history") is True
     local = _local_history(now, previous_history) if allowed else None
@@ -304,17 +305,21 @@ def _with_history(record, account, previous_history):
                                   for key, value in summary.items() if can_write_snapshot_value(key)}
     # A local bucket fills a gap in the account series. Never add it to an account bucket.
     cutoff = (now.date() - timedelta(days=HISTORY_DAYS - 1)).isoformat()
-    daily = {row["date"]: row for row in local["daily"]} if local is not None else {}
+    daily = {row["date"]: row for row in local["daily"]
+             if cutoff <= row["date"] <= today} if local is not None else {}
+    account_cutoff = (utc_now.date() - timedelta(days=HISTORY_DAYS - 1)).isoformat()
+    account_today = utc_now.date().isoformat()
     account_daily = (account or {}).get("daily")
     account_days = {}
     if isinstance(account_daily, list):
         for row in account_daily:
-            if _has_usage_bucket(row) and row.get("source") != "local":
+            if (_has_usage_bucket(row) and row.get("source") != "local"
+                    and account_cutoff <= row["date"] <= account_today):
                 account_days[row["date"]] = {key: value for key, value in row.items()
                                              if can_write_snapshot_value({key: value})}
     daily.update(account_days)
     history["missing_days_unknown"] = True
-    history["daily"] = [daily[day] for day in sorted(daily) if cutoff <= day <= today]
+    history["daily"] = [daily[day] for day in sorted(daily)[-HISTORY_DAYS:]]
     if local is not None:
         history["local"] = local
         history["computed_at"] = local["computed_at"]

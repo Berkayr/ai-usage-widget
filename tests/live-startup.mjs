@@ -36,40 +36,60 @@ const snapshot = {generated_at: '2026-11-06T10:00:00Z', providers: [{id: 'codex'
 function element() {
   return {
     hidden: true, children: [], textContent: '',
-    removeAttribute(name) { delete this[name]; },
-    replaceChildren(...children) {
-      this.children = children;
-      for (const child of children) child.remove = () => {
-        this.children = this.children.filter(item => item !== child);
-      };
-    },
+    replaceChildren(...children) { this.children = children; },
   };
 }
 
-async function startWidget(loadConfig, {initial = snapshot, mount = () => {}, apply = () => {}} = {}) {
-  const onboarding = element(), providers = element(), configError = element();
-  onboarding.hidden = false;
+function startWidget(loadConfig, {initial = snapshot, mount = () => {}, apply = () => {}} = {}) {
+  const onboarding = element(), providers = element(), configError = element(), loading = element();
+  providers.hidden = false;
   const state = {snapshot: initial};
   function render() {
     state.rendered = providers.hidden || !onboarding.hidden ? null : state.snapshot;
     state.noData = providers.hidden ? false : !state.snapshot;
   }
   const loadProviders = createProviderLoader({
-    onboarding, providers, configError, createElement: element,
+    onboarding, providers, configError, loading, createElement: element,
     invoke: async command => { if (command === 'get_provider_config') return loadConfig(); },
     mountProviders: mount, applySettings() { apply(); render(); }, redraw: render,
     showToast() {}, isDisposed: () => false,
   });
-  await loadProviders();
-  return {state, onboarding, providers, configError, loadProviders, accept(next) { state.snapshot = next; render(); }};
+  const ready = loadProviders();
+  return {ready, state, onboarding, providers, configError, loading, loadProviders,
+    accept(next) { state.snapshot = next; render(); }};
 }
+
+test('only an explicitly uninitialized config opens onboarding after loading', async () => {
+  for (const initialized of [true, false, undefined]) {
+    let resolveConfig;
+    const configReply = new Promise(resolve => { resolveConfig = resolve; });
+    const mounted = [];
+    const {ready, state, onboarding, providers, loading, accept} = startWidget(
+      () => configReply, {mount: (_, config) => mounted.push(config)});
+    const next = {...snapshot, generated_at: '2026-11-06T10:05:00Z'};
+    accept(next);
+    assert.equal(state.rendered, next);
+    assert.equal(providers.hidden, false);
+    assert.equal(onboarding.hidden, true);
+    assert.equal(loading.textContent, 'Loading provider settings…');
+
+    resolveConfig({initialized});
+    await ready;
+    assert.equal(loading.textContent, '');
+    assert.equal(onboarding.hidden, initialized !== false);
+    assert.equal(state.rendered, initialized === false ? null : next);
+    assert.deepEqual(mounted, initialized === false ? [{initialized}] : []);
+  }
+});
 
 test('provider config failure keeps real snapshots visible and retry restores normal startup', async () => {
   let available = false;
-  const {state, onboarding, configError, accept} = await startWidget(async () => {
+  const {ready, state, onboarding, configError, loading, accept} = startWidget(async () => {
     if (!available) throw new Error('collector timed out');
     return {initialized: true};
   });
+  await ready;
+  assert.equal(loading.textContent, '');
   assert.equal(state.rendered, snapshot);
   assert.equal(onboarding.hidden, true);
   assert.equal(configError.hidden, false);
@@ -91,10 +111,11 @@ test('provider config failure with no snapshot keeps real no-data state and allo
   let available = false;
   const config = {initialized: false};
   const mounted = [];
-  const {state, onboarding, providers, configError} = await startWidget(async () => {
+  const {ready, state, onboarding, providers, configError} = startWidget(async () => {
     if (!available) throw new Error('collector timed out');
     return config;
   }, {initial: null, mount: (_, value) => mounted.push(value)});
+  await ready;
   assert.equal(state.rendered, null);
   assert.equal(state.noData, true);
   assert.equal(providers.hidden, false);
@@ -110,10 +131,11 @@ test('provider config failure with no snapshot keeps real no-data state and allo
 test('a received config keeps consent visible when mounting or applying settings fails', async () => {
   for (const failure of ['mount', 'apply']) {
     const fail = () => { throw new Error(failure + ' failed'); };
-    const {state, onboarding, providers, configError} = await startWidget(
+    const {ready, state, onboarding, providers, configError} = startWidget(
       async () => ({initialized: false}),
       {mount: failure === 'mount' ? fail : () => {}, apply: failure === 'apply' ? fail : () => {}},
     );
+    await ready;
     assert.match(configError.children[0].textContent,
       new RegExp('Provider settings loaded but could not be applied: .*' + failure + ' failed'));
     assert.equal(configError.hidden, false);
@@ -125,10 +147,11 @@ test('a received config keeps consent visible when mounting or applying settings
 
 test('a failed config reload preserves the last confirmed consent screen', async () => {
   let available = true;
-  const {state, onboarding, providers, configError, accept, loadProviders} = await startWidget(async () => {
+  const {ready, state, onboarding, providers, configError, accept, loadProviders} = startWidget(async () => {
     if (!available) throw new Error('collector timed out');
     return {initialized: false};
   });
+  await ready;
   available = false;
   await loadProviders();
   accept({...snapshot, generated_at: '2026-11-06T10:05:00Z'});

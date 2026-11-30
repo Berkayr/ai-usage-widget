@@ -58,6 +58,9 @@ Notable changes are recorded here.
 
 ### Fixed
 
+* The widget keeps its configured shape and displays available quotas while provider settings load. Provider setup opens after the settings confirm it is needed.
+* Legacy migration errors are logged and the desktop app continues to start.
+* Widget sync can process pending and future requests after a worker panic unwinds.
 * Gemini uses the file modification time to age legacy quota snapshots without a capture timestamp.
 * Status-line hooks forward the original stdin bytes and enforce the input limit before starting the chained command.
 * Status-line hooks close the chained command's stdin even when writing to it fails.
@@ -68,6 +71,7 @@ Notable changes are recorded here.
 * Claude status-line updates keep valid unexpired scoped quotas, omit invalid capture timestamps, and skip cached windows that cannot be written to the shared snapshot.
 * Copilot uses the account reset date when a quota window has no valid reset date of its own.
 * Quota providers reject malformed credentials before sending HTTP requests.
+* Daily quotes keep the last successful card when the HTTP response ends before its declared length.
 * Gemini keeps the last quota reading when a local snapshot has neither a usage percentage nor a valid reset time.
 * Shared quota snapshots discard cached values that contain integers too large for the desktop reader.
 * Claude and Codex keep counting usage after a log entry with a timestamp the operating system cannot convert.
@@ -147,11 +151,12 @@ Notable changes are recorded here.
 * JetBrains quota collection skips a file replaced by a named pipe during opening and reads the next available quota file.
 * Stale quota records discard fields and rows that would prevent the shared snapshot from being written as valid UTF-8 JSON.
 * Codex usage history ignores out-of-range token counters in rollouts, account replies, and cached readings.
-* Codex preserves measured usage without treating oversized window durations as weekly quotas.
+* Gemini preserves quota percentages when converting extreme finite remaining fractions.
+* Codex and Gemini preserve measured usage without treating oversized window durations as weekly quotas.
 * HTTP protocol errors in quota providers no longer interrupt collection for other providers.
 
 * Delayed Gemini statusline and manual refresh updates preserve newer saved quota readings.
-* Codex account history discards future daily buckets before applying its 180-day limit.
+* Codex account history uses UTC dates to discard future daily buckets before applying its 180-day limit.
 * Gemini usage history counts a generation when a valid step timestamp follows a future timestamp.
 * DeepSeek, Moonshot, SiliconFlow, and OpenRouter retain their last readings as stale when a refresh returns an invalid primary balance response.
 * Usage history preserves valid daily token counts and marks malformed counts as unknown.

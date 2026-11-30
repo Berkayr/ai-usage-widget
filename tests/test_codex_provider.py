@@ -1,6 +1,6 @@
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -18,7 +18,8 @@ class CodexProviderTests(unittest.TestCase):
         self.exchange = self.enter_patch(codex, "_exchange", return_value=(QUOTA, None))
         self.settings = {}
         self.enter_patch(codex, "load_config", return_value={"providers": {"codex": self.settings}})
-        self.enter_patch(codex, "datetime", wraps=datetime).now.return_value = NOW
+        self.clock = self.enter_patch(codex, "datetime", wraps=datetime)
+        self.clock.now.return_value = NOW
 
     def enter_patch(self, module, name, **kwargs):
         patcher = patch.object(module, name, **kwargs)
@@ -54,6 +55,23 @@ class CodexProviderTests(unittest.TestCase):
             "lifetime_tokens": None, "peak_daily_tokens": 0,
             "current_streak_days": None, "longest_streak_days": None,
         })
+
+    def test_account_history_uses_utc_day_after_midnight_in_live_and_cached_data(self):
+        class LocalTime(datetime):
+            def astimezone(self, tz=timezone(-timedelta(hours=8))):
+                return super().astimezone(tz)
+
+        self.clock.now.return_value = LocalTime(2026, 10, 20, 1, tzinfo=timezone.utc)
+        today = {"date": "2026-10-20", "tokens": 9}
+        future = {"date": "2026-10-21", "tokens": 100}
+        self.exchange.return_value = QUOTA, {"dailyUsageBuckets": [
+            {"startDate": row["date"], "tokens": row["tokens"]} for row in (today, future)
+        ]}
+        live = codex.read()
+        self.assertEqual(live["history"]["daily"], [today])
+        live["history"]["daily"].append(future)
+        self.exchange.return_value = QUOTA, None
+        self.assertEqual(codex.read(live)["history"]["daily"], [today])
 
     def test_corrupt_local_history_cache_is_recomputed(self):
         self.settings["local_history"] = True
