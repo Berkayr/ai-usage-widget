@@ -249,7 +249,7 @@ test('Settings sidebar browser behavior', {skip}, async t => {
     for (const platform of ['linux','windows']) {
       await b.navigate('/?settings&sample&platform=' + platform, 'window.__SETTINGS_READY__');
       assert.equal(await b.evaluate(`document.querySelector('[data-category=taskbar]').hidden`), platform !== 'windows');
-      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), true, 'Queue hidden in sample');
+      assert.equal(await b.evaluate(`document.querySelector('[data-category=queue]').hidden`), platform !== 'linux', 'Queue only in Linux sample');
       for (const width of [900,559,400]) {
         await b.cdp('Emulation.setDeviceMetricsOverride',{width,height:width === 900 ? 680 : 480,deviceScaleFactor:1,mobile:false});
         await b.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
