@@ -9,9 +9,9 @@ import {auditSettings} from '../docs/tools/settings-contrast-audit.mjs';
 const app = new URL('../app/', import.meta.url);
 const index = statSync(new URL('dist/index.html', app), {throwIfNoEntry: false});
 const vite = statSync(new URL('node_modules/vite/dist/node/index.js', app), {throwIfNoEntry: false});
-const skip = (!index?.isFile() || !vite?.isFile()) && 'run `npm ci && npm run build` in app/ first';
 
-test('Settings sidebar browser behavior', {skip}, async t => {
+test('Settings sidebar browser behavior', async t => {
+  assert.ok(index?.isFile() && vite?.isFile(), 'Run npm ci in app/ and use npm --prefix app run test:browser from the repository root.');
   const inputs = ['vite.config.js', 'package.json', 'package-lock.json', 'scripts/copy-fonts.mjs']
     .map(path => new URL(path, app));
   for (const dir of ['src', 'public']) {

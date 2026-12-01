@@ -46,15 +46,14 @@ jobs:
         shell: bash
         run: |
           if grep -R "SKIP" packaging/aur; then echo "::warning::AUR checksum verification is disabled"; fi
-      - name: Build frontend for browser and Rust tests
-        run: npm run build
-        working-directory: app
       - name: Settings and history browser tests
         if: runner.os == 'Linux'
-        run: |
-          test -f app/dist/index.html
-          test -f app/node_modules/vite/dist/node/index.js
-          node --test --test-concurrency=1 tests/settings-sidebar.mjs tests/history-browser.mjs
+        run: npm run test:browser
+        working-directory: app
+      - name: Build frontend for Rust tests on Windows
+        if: runner.os == 'Windows'
+        run: npm run build
+        working-directory: app
       - name: Headless controls and behavior acceptance
         if: runner.os == 'Linux'
         run: node docs/tools/acceptance/run.mjs
@@ -63,8 +62,8 @@ jobs:
         run: node --test tests/native-webdriver.mjs
       - run: cargo check --locked
         working-directory: app/src-tauri
-      - name: Rust library tests
-        run: cargo test --locked --lib
+      - name: Rust tests
+        run: cargo test --locked
         working-directory: app/src-tauri
   native-linux:
     runs-on: ubuntu-24.04
