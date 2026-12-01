@@ -2,6 +2,28 @@
 
 Notable changes are recorded here.
 
+## [0.4.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.3.0...v0.4.0) (2026-12-01)
+
+
+### Features
+
+* **history:** day details with per-tool token breakdown ([6edb01d](https://github.com/Berkayr/ai-usage-widget/commit/6edb01da3c252779fb15410c7b169de8d29ddb6c))
+
+
+### Bug Fixes
+
+* carry provider and widget fixes onto 0.3.0 ([956c451](https://github.com/Berkayr/ai-usage-widget/commit/956c451f4e56c3fc0b2b2fef13eddf4b19629b8f))
+* keep startup quiet while provider settings load ([b809b27](https://github.com/Berkayr/ai-usage-widget/commit/b809b27d8e162b36ab7cc462095cc9e0e578c8c5))
+* **linux:** place the widget from the requested size and wait for stable geometry in acceptance ([9c4ec33](https://github.com/Berkayr/ai-usage-widget/commit/9c4ec33eae7fad4af4db1803f75bdfa21ed33fd6))
+* **release:** match the Cargo.lock package by its parsed name value ([9f4fe48](https://github.com/Berkayr/ai-usage-widget/commit/9f4fe486c5be39d7820822ef79ad52a1d90f7b54))
+* repair provider failure handling after rebuilding on 0.3.0 ([e94ef94](https://github.com/Berkayr/ai-usage-widget/commit/e94ef9473091615c3c5b9848f498b070c67bbe36))
+* tolerate tools without daily rows in day details ([6199b84](https://github.com/Berkayr/ai-usage-widget/commit/6199b849285b787a87aeb263d0d08e045ad15b21))
+
+
+### Documentation
+
+* describe released changelog behavior accurately ([bc6fe4e](https://github.com/Berkayr/ai-usage-widget/commit/bc6fe4ed9f4ec3fb47a3427aed39d3071d6c7538))
+
 ## [0.3.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.2.1...v0.3.0) (2026-11-30)
 
 
