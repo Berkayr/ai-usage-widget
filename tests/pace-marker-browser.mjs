@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {browser} from '../docs/tools/browser-harness.mjs';
+import {browser} from './helpers/browser.mjs';
 import {sampleWindow} from '../app/src/sample-window.js';
 
 const sample = JSON.parse(await readFile(new URL('../app/src/sample-snapshot.json', import.meta.url)));

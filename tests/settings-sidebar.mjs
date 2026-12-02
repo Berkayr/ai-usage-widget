@@ -1,31 +1,12 @@
 // Synthetic browser coverage; no native app, credentials or user files are read.
 import assert from 'node:assert/strict';
-import {statSync} from 'node:fs';
-import {mkdir, readdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
 import {auditSettings} from '../docs/tools/settings-contrast-audit.mjs';
-
-const app = new URL('../app/', import.meta.url);
-const index = statSync(new URL('dist/index.html', app), {throwIfNoEntry: false});
-const vite = statSync(new URL('node_modules/vite/dist/node/index.js', app), {throwIfNoEntry: false});
+import {browser} from './helpers/browser.mjs';
 
 test('Settings sidebar browser behavior', async t => {
-  assert.ok(index?.isFile() && vite?.isFile(), 'Run npm ci in app/ and use npm --prefix app run test:browser from the repository root.');
-  const inputs = ['vite.config.js', 'package.json', 'package-lock.json', 'scripts/copy-fonts.mjs']
-    .map(path => new URL(path, app));
-  for (const dir of ['src', 'public']) {
-    const entries = await readdir(new URL(dir, app), {recursive: true, withFileTypes: true});
-    for (const entry of entries) {
-        if (entry.isFile()) inputs.push(join(entry.parentPath, entry.name));
-    }
-  }
-  const sources = await Promise.all(inputs.map(path => stat(path)));
-  if (sources.some(source => source.mtimeMs > index.mtimeMs)) {
-    console.warn('app/dist is older than its source files. Run `npm run build` in app/.');
-  }
-  const {browser} = await import('../docs/tools/browser-harness.mjs');
-
   const screenshots = process.env.SETTINGS_SCREENSHOTS;
   const b = await browser();
   t.after(() => b.close());

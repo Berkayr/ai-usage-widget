@@ -36,20 +36,22 @@ jobs:
         run: python -m unittest discover -s tests -p test_security.py
       - run: npm ci
         working-directory: app
+      - name: Node tests
+        if: runner.os == 'Linux'
+        run: node --test tests/*.mjs
       - name: Linux bundle staging regression
+        if: runner.os == 'Windows'
         run: node tests/linux-bundle.mjs
       - name: Renderer security tests
+        if: runner.os == 'Windows'
         run: node tests/render-security.mjs
       - name: Limits and pools tests
+        if: runner.os == 'Windows'
         run: node tests/limits.mjs
       - name: Check AUR draft checksums
         shell: bash
         run: |
           if grep -R "SKIP" packaging/aur; then echo "::warning::AUR checksum verification is disabled"; fi
-      - name: Browser regression tests
-        if: runner.os == 'Linux'
-        run: npm run test:browser
-        working-directory: app
       - name: Build frontend for Rust tests on Windows
         if: runner.os == 'Windows'
         run: npm run build
@@ -57,11 +59,6 @@ jobs:
       - name: Headless controls and behavior acceptance
         if: runner.os == 'Linux'
         run: node docs/tools/acceptance/run.mjs
-      - name: Native driver failure diagnostics regression
-        if: runner.os == 'Linux'
-        run: node --test tests/native-webdriver.mjs
-      - run: cargo check --locked
-        working-directory: app/src-tauri
       - name: Rust tests
         run: cargo test --locked
         working-directory: app/src-tauri

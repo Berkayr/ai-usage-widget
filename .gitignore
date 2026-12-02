@@ -30,6 +30,7 @@ target/
 
 # App build output
 app/dist/
+app/.test-build.lock/
 app/src-tauri/gen/
 app/src-tauri/icons/android/
 app/src-tauri/icons/ios/

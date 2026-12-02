@@ -1,30 +1,10 @@
 // Fictional snapshots only; no user files or native settings are read.
 import assert from 'node:assert/strict';
-import {statSync} from 'node:fs';
-import {mkdir, readdir, readFile, stat, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import test from 'node:test';
-
-const app = new URL('../app/', import.meta.url);
-const index = statSync(new URL('dist/index.html', app), {throwIfNoEntry: false});
-const vite = statSync(new URL('node_modules/vite/dist/node/index.js', app), {throwIfNoEntry: false});
+import {browser} from './helpers/browser.mjs';
 
 test('Usage history browser behavior', async t => {
-  assert.ok(index?.isFile() && vite?.isFile(), 'Run npm ci in app/ and use npm --prefix app run test:browser from the repository root.');
-  const inputs = ['vite.config.js', 'package.json', 'package-lock.json', 'scripts/copy-fonts.mjs']
-    .map(path => new URL(path, app));
-  for (const dir of ['src', 'public']) {
-    const entries = await readdir(new URL(dir, app), {recursive: true, withFileTypes: true});
-    for (const entry of entries) {
-        if (entry.isFile()) inputs.push(join(entry.parentPath, entry.name));
-    }
-  }
-  const sources = await Promise.all(inputs.map(path => stat(path)));
-  if (sources.some(source => source.mtimeMs > index.mtimeMs)) {
-    console.warn('app/dist is older than its source files. Run `npm run build` in app/.');
-  }
-  const {browser} = await import('../docs/tools/browser-harness.mjs');
-
   const output=process.env.HISTORY_SCREENSHOTS || '/tmp/ai-usage-a3';
   await mkdir(output,{recursive:true});
   const sample=JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json',import.meta.url)));

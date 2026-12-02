@@ -11,18 +11,17 @@ Python 3.10+, Node/npm and Rust are required. Native builds also need the platfo
 ```sh
 python3 -m unittest discover -s tests
 npm --prefix app ci
-npm --prefix app run build
 node --test tests/*.mjs
 cargo test --locked --manifest-path app/src-tauri/Cargo.toml
 ```
 
-To run just the Settings and usage history browser tests, use `npm --prefix app run test:browser` from the repository root after installing the app dependencies. This command builds the frontend before running both tests. They require Chrome. Set `CHROME_BIN` to override the executable path. See the [browser test commands](docs/tools/README.md).
+The Node browser tests require Chrome and rebuild the frontend when the build is missing or stale. To run only the browser regression suite, use `npm --prefix app run test:browser` from the repository root after installing the app dependencies. Set `CHROME_BIN` to override the executable path. See the [browser test commands](docs/tools/README.md).
 
 For native development, also install quotacore into the Python environment used by the launcher; see [packaging](packaging/README.md) for virtual environment setup and discovery.
 
 Keep changes focused. Update user-facing docs when behavior changes. For visuals, regenerate `node docs/tools/screenshots.mjs` from the root and inspect every affected image with synthetic data. Run `node --test tests/documentation.mjs` to check local documentation links and the gallery space algorithm. Screenshot generation also rejects gallery scenes with an empty content rectangle larger than 12% of the canvas. It uses only headless Chrome and fictional fixtures. Native desktop behavior needs an actual desktop check; a browser illustration cannot validate window positioning or Win32 rendering. Include the platform, validation performed and remaining limits in the pull request.
 
-Provider collection tests must be isolated from real credentials and state. Do not run the real collector merely to verify documentation. Hosted CI builds the frontend and runs Rust tests on Linux and Windows. The Settings and usage history browser tests run after the Linux frontend build. See the [release workflow notes](docs/releases.md) for distribution builds.
+Provider collection tests must be isolated from real credentials and state. Do not run the real collector merely to verify documentation. Hosted CI runs the Node suite on Linux, builds the frontend on both Linux and Windows, and runs Rust tests on both platforms. See the [release workflow notes](docs/releases.md) for distribution builds.
 
 ## Commit messages
 

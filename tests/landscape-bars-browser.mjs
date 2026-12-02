@@ -4,6 +4,7 @@ import {access, readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {sampleWindow} from '../app/src/sample-window.js';
 import {sizePresets} from '../app/src/sizing.js';
+import {browser} from './helpers/browser.mjs';
 
 const barSelector = '.quota-window :is(.meter,.segments,.dot-bar)';
 const labelSelector = '.quota-window :is(.window-top>span,.window-top>b,.reset),.ring-secondary';
@@ -24,7 +25,6 @@ async function unavailable() {
   for (const [file, mode, reason] of [
     [process.env.CHROME_BIN || '/opt/google/chrome/chrome', constants.X_OK, 'headless Chrome is unavailable'],
     ['app/node_modules/vite/dist/node/index.js', constants.R_OK, 'Vite is unavailable'],
-    ['app/dist/index.html', constants.R_OK, 'build app/ to run browser acceptance'],
   ]) {
     try {
       await access(file, mode);
@@ -123,7 +123,6 @@ async function rasterMeasurements(browser, bars) {
 }
 
 test('Landscape quota bars paint with contrast and quota text fits at every preset', {skip: await unavailable()}, async t => {
-  const {browser} = await import('../docs/tools/browser-harness.mjs');
   const b = await browser();
   t.after(() => b.close());
   await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');

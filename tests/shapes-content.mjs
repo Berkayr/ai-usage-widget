@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {countdown} from '../app/src/themes/dot-matrix/render.js';
 import {dialStyles,renderRound} from '../app/src/themes/shared/round.js';
+import {browser} from './helpers/browser.mjs';
 assert.equal(countdown(new Date(Date.now()-60000).toISOString()),'Awaiting refresh');
 assert.equal(countdown(null),'RESET UNKNOWN');
 const snapshot={providers:[{id:'claude',state:'OK',windows:[{kind:'session',used_percent:21,resets_at:new Date(Date.now()-60000).toISOString()},{kind:'weekly',used_percent:33}]}]};
@@ -17,7 +18,6 @@ const {test} = await import('node:test');
 test('all limits is keyboard accessible beyond the widget row caps', {
   skip: !process.env.AI_USAGE_BROWSER_TESTS && 'enable browser acceptance on i9',
 }, async t => {
-  const {browser} = await import('../docs/tools/browser-harness.mjs');
   const b = await browser();
   t.after(() => b.close());
   await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');
@@ -81,7 +81,6 @@ test('all limits is keyboard accessible beyond the widget row caps', {
 test('Codex reset credits fit the All limits panel at compact widget sizes', {
   skip: !process.env.AI_USAGE_BROWSER_TESTS && 'enable browser acceptance on i9',
 }, async t => {
-  const {browser} = await import('../docs/tools/browser-harness.mjs');
   const b = await browser();
   t.after(() => b.close());
   await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');

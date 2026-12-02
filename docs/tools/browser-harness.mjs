@@ -5,8 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { preview } from '../../app/node_modules/vite/dist/node/index.js';
-export async function browser() {
-  const server=await preview({configFile:resolve('app/vite.config.js'),root:resolve('app/src'),preview:{port:0,host:'127.0.0.1',open:false}});
+export async function browser({configLoader} = {}) {
+  const server=await preview({configFile:resolve('app/vite.config.js'),configLoader,root:resolve('app/src'),preview:{port:0,host:'127.0.0.1',open:false}});
   const address=server.httpServer.address(),base=`http://127.0.0.1:${address.port}`;
   const profile=await mkdtemp(resolve(tmpdir(),'ai-usage-audit-'));
   let chrome,ws,sequence=0;const pending=new Map();
