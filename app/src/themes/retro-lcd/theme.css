@@ -5,5 +5,5 @@
 .windows {grid-template-columns:repeat(2,minmax(0,1fr))}
 .window-top {display:block}
 .window-top b {display:block;margin-top:.375rem;font-size:var(--size-font-display);font-family:JetBrainsMono,monospace;letter-spacing:0}
-.segments i {border:1px solid var(--border);height:.625rem}
+.segments i {border:1px solid var(--border);height:.625rem;max-height:100%}
 :root[data-narrow-viewport=true] .windows {grid-template-columns:minmax(0,1fr)}

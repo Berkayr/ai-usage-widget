@@ -388,8 +388,19 @@
 :root[data-shape=square][data-small-size=true] #widget.widget #providers .provider-card:nth-child(n):has(.quota-window:nth-child(3)) .provider-heading{padding-block:0;margin-bottom:0}
 :root[data-shape=square][data-small-size=true] #widget.widget #providers .provider-card:nth-child(n):has(.quota-window:nth-child(3)) .window-top>b{padding-block:0}
 
-.meter-pace-mark{position:absolute;inset-block:0;left:clamp(0px,calc(var(--pace-position) - 1px),calc(100% - 2px));width:2px;background:var(--textPrimary)}
 :is(.segments,.dot-bar) [data-pace-mark]{outline:1px solid var(--textPrimary);outline-offset:1px}
+/* Continuous tracks paint the fill with ::before and reuse the marked cell as a tick. */
+.segments:is(.aurora,.crisp,.layer,.liquid-glass,.pastel,.pebble)>i:not([data-pace-mark]){display:none}
+:is(.meter-pace-mark,:root .widget .segments:is(.aurora,.crisp,.layer,.liquid-glass,.pastel,.pebble)>i[data-pace-mark]){
+  position:absolute;inset-block:0;left:clamp(0px,calc(var(--pace-position) - 1px),calc(100% - 2px));
+  box-sizing:border-box;width:2px;height:auto;opacity:1;outline:none;background:none;border:0;
+  border-left:1px solid var(--pace-marker-ink,var(--textPrimary));
+  border-right:1px solid var(--pace-marker-edge,var(--bgCard));
+  forced-color-adjust:none
+}
+@media (forced-colors:active){
+  :root{--pace-marker-ink:CanvasText;--pace-marker-edge:Canvas}
+}
 .ring-pace-mark{stroke:var(--textPrimary);stroke-width:2;stroke-linecap:butt}
 .forecast-line,.pace-delta{white-space:nowrap;font-variant-numeric:tabular-nums}
 .widget .forecast-line{font-size:var(--size-font-small);color:var(--textSecondary)}

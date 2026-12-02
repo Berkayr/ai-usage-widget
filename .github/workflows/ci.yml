@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           if grep -R "SKIP" packaging/aur; then echo "::warning::AUR checksum verification is disabled"; fi
-      - name: Settings and history browser tests
+      - name: Browser regression tests
         if: runner.os == 'Linux'
         run: npm run test:browser
         working-directory: app
