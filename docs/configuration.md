@@ -131,6 +131,29 @@ These settings apply to the entire app and are available in **Settings → Gener
 | `tray.style` | `"percent"` | `"percent"` shows a numeric badge. `"ring"` shows a gauge. Unknown or stale readings produce a gray question mark. |
 | `tray.hide_widget` | `false` | Hides desktop widgets while the tray icon is active. The widget is available when the desktop tray is unavailable. |
 
+### Notifications
+
+These settings apply across the app. Changes take effect after **Save** in **Settings → Notifications**. Windows uses a toast and Linux uses the desktop notification service on the session D-Bus.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `notifications.enabled` | `false` | Enables automatic quota alerts. |
+| `notifications.threshold` | `false` | Alerts on an upward crossing. The first reading establishes a baseline. A drop below a threshold re-arms it. |
+| `notifications.thresholds` | `[70, 90, 100]` | Whole percentages from 1 to 100. In Settings, enter them separated by commas. 100 means the limit was reached. |
+| `notifications.forecast` | `false` | Alerts when a fresh forecast projects exhaustion before reset. |
+| `notifications.forecast_lead_minutes` | `30` | Minimum gap between projected exhaustion and reset, from 0 to 10,080 minutes. |
+| `notifications.reset` | `false` | Alerts when a new period begins after an observed usage of at least 50% in the previous period. |
+| `notifications.use_or_lose` | `false` | Alerts on windows of at least 24 hours with over half unused and up to 24 hours left. |
+| `notifications.quiet_start`, `notifications.quiet_end` | `null` | Local `HH:MM` times. Set both to distinct times to enable quiet hours. A later start spans midnight. Alerts are dropped during this period. A deferred 100% threshold alerts on the first fresh reading after quiet hours if the same window is still full. |
+| `notifications.webhook.enabled` | `false` | Sends automatic alerts to the saved endpoint as well as the desktop. |
+| `notifications.webhook.format` | `"json"` | `"json"` for a generic POST, `"slack"` for a Slack text payload or `"discord"` for Discord content. |
+
+Alerts use readings and forecasts up to ten minutes old. Stale, cached, estimated, unknown and hidden readings are skipped. The collector saves de-duplication state in its private `notification-state.json` and records delivery failures by channel in `notification-delivery.json`.
+
+The webhook URL is write-only in Settings and saved under `notification_webhook` in the collector's private `secrets.json`. Use HTTPS. HTTP is accepted for the literal `localhost` hostname to support testing. Each POST has a five-second timeout and accepts no redirects or automatic retries. The payload is limited to provider, window label, usage percentage, reset time and event kind. The window label uses a standard quota name or duration so provider-supplied account labels stay local.
+
+`quotacore notify --dry-run` applies the saved rules and de-duplication state to the current snapshot, prints JSON and leaves state and delivery untouched. The Settings **Send test notification** button sends a labelled desktop test even with automatic notifications off. `quotacore notify --test` also sends the synthetic sample to the saved webhook if webhook delivery is enabled. When running the standalone CLI with `QUOTACORE_HOME`, put desktop settings in `$QUOTACORE_HOME/settings.json` or point `QUOTACORE_DESKTOP_SETTINGS` at a settings file.
+
 ## Collector configuration
 
 The widget shows **Loading provider settings…** while checking provider

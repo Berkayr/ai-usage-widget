@@ -13,7 +13,7 @@ try {
   const check=await b.evaluate(`(async()=>{
     const $=s=>document.querySelector(s),assert=(v,s)=>{if(!v)throw Error(s)};
     assert($('#status').dataset.state!=='failure','Initialization: '+$('#status').textContent);
-    assert([...document.querySelectorAll('[data-category]')].map(b=>b.dataset.category).join(',')==='general,quote,theme,colors,shape-size,display,providers,history,queue,taskbar,about','Settings categories');
+    assert([...document.querySelectorAll('[data-category]')].map(b=>b.dataset.category).join(',')==='general,quote,theme,colors,shape-size,display,providers,notifications,history,queue,taskbar,about','Settings categories');
     $('[data-category=quote]').click();
     assert(!$('#quote-enabled').checked,'Quote off by default');
     assert($('#category-quote').textContent.includes('Off by default. When on, AI Usage contacts en.wikiquote.org (and wikidata.org) once a day. No account or identifiers are sent.'),'Quote disclosure');

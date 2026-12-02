@@ -1,5 +1,5 @@
 //! Bounded local child execution. Never returns raw provider stderr to the webview.
-use std::{io::Read, process::{Child, Command, Stdio}, thread, time::{Duration, Instant}};
+use std::{io::{Read, Write}, process::{Child, Command, Stdio}, thread, time::{Duration, Instant}};
 const MAX_OUTPUT: u64 = 1024 * 1024;
 
 #[cfg(windows)]
@@ -42,8 +42,13 @@ impl Drop for ProcessTree {
     }
 }
 
-pub(super) fn run(mut command: Command, deadline: Duration) -> Result<Vec<u8>, String> {
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+pub(super) fn run(command: Command, deadline: Duration) -> Result<Vec<u8>, String> {
+    run_with_input(command, deadline, None)
+}
+
+pub(super) fn run_with_input(mut command: Command, deadline: Duration, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    command.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(unix)] { use std::os::unix::process::CommandExt; command.process_group(0); }
     #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
     let mut child = command.spawn().map_err(|_| "Collector could not start")?;
@@ -52,6 +57,10 @@ pub(super) fn run(mut command: Command, deadline: Duration) -> Result<Vec<u8>, S
         Err(error) => { let _=child.kill(); let _=child.wait(); return Err(error); }
     };
     let stdout = child.stdout.take().ok_or("Collector stdout unavailable")?;
+    let input = input.map(|bytes| {
+        let mut stdin = child.stdin.take().expect("piped collector stdin");
+        thread::spawn(move || stdin.write_all(&bytes))
+    });
     let (sender, receiver) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -75,6 +84,10 @@ pub(super) fn run(mut command: Command, deadline: Duration) -> Result<Vec<u8>, S
     result.map_err(|_| "Collector output unavailable")?;
     if bytes.len() as u64 > MAX_OUTPUT { return Err("Collector output exceeds 1 MiB".into()); }
     if !status.success() { return Err("Collector failed; run quotacore doctor for local diagnostics".into()); }
+    if let Some(input) = input {
+        input.join().map_err(|_| "Collector input unavailable")?
+            .map_err(|_| "Collector input unavailable")?;
+    }
     Ok(bytes)
 }
 
@@ -85,6 +98,12 @@ mod tests {
     #[test]
     fn captures_fictional_output() {
         assert_eq!(run(python("print('fictional')"),Duration::from_secs(2)).unwrap(),b"fictional\n");
+    }
+    #[test]
+    fn passes_private_input_through_stdin() {
+        let command = python("import sys; assert sys.stdin.read() == 'example'; print('saved')");
+        let output = run_with_input(command, Duration::from_secs(2), Some(b"example".to_vec())).unwrap();
+        assert_eq!(output, b"saved\n");
     }
     #[test]
     fn bounds_runtime_and_output() {

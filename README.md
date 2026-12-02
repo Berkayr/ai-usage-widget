@@ -127,6 +127,12 @@ Prefer the familiar? System uses your desktop font, light/dark appearance and sy
 
 On Windows and Linux, enable **Settings → General → Tray icon** to put a quota badge or ring in the system tray. Click it for session and weekly limits, resets, available forecasts and recent usage history. **Hide desktop widget (tray only)** keeps the desktop clear while a tray is available. See [Linux tray requirements](docs/linux.md#system-tray).
 
+### Quota notifications
+
+Open **Settings → Notifications** to opt into desktop alerts for quota thresholds, projected exhaustion, resets or unused quota close to reset. Quiet hours can span midnight. **Send test notification** checks desktop delivery while the feature is off. `quotacore notify --dry-run` shows eligible events from the current snapshot without sending them.
+
+An optional HTTPS webhook sends the provider, quota window, used percentage, reset time and event type in JSON, Slack or Discord format. It sends quota metadata without account names or email addresses. The endpoint is stored in local `secrets.json`. [Notification settings and CLI details](docs/configuration.md#notifications)
+
 ### Seventeen designs, one snapshot
 
 <picture>

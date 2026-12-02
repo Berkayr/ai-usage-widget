@@ -8,8 +8,8 @@ import time
 from datetime import datetime, timezone
 
 from . import __version__
-from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path,
-                    edit_config, file_lock, load_config, read_json_store)
+from .paths import (HISTORY_PROVIDERS, atomic_json, data_path, edit_config,
+                    file_lock, load_config, update_secret)
 from .providers import METADATA, PROVIDERS
 from .schema import provider_record, snapshot
 from .pace import calculate_pace, reset_events
@@ -54,9 +54,18 @@ def collect() -> dict:
     return snapshot(records)
 
 
-def write_snapshot() -> dict:
+def write_snapshot(notification_batch: list | None = None) -> dict:
+    from .notifications import record_refresh
+
     result = collect()
-    return store_snapshot(result)
+    persisted = store_snapshot(result)
+    events = record_refresh(persisted, datetime.now().astimezone())
+    if notification_batch is not None:
+        notification_batch.extend(events)
+    elif events:
+        from .notification_delivery import spawn_delivery
+        spawn_delivery(events)
+    return persisted
 
 
 def store_snapshot(result: dict) -> dict:
@@ -272,6 +281,15 @@ def main(argv: list[str] | None = None) -> int:
     write_parser = sub.add_parser("write")
     write_parser.add_argument("--print", dest="print_snapshot", action="store_true",
                               help="also print the written snapshot as JSON")
+    write_parser.add_argument("--notification-batch", action="store_true", help=argparse.SUPPRESS)
+    notify_parser = sub.add_parser("notify", help="test or inspect quota notifications")
+    notify_mode = notify_parser.add_mutually_exclusive_group(required=True)
+    notify_mode.add_argument("--test", action="store_true", help="send a clearly labelled test notification")
+    notify_mode.add_argument("--dry-run", action="store_true", help="print eligible events without sending them")
+    for mode in ("deliver", "webhook-status", "set-webhook", "clear-webhook"):
+        notify_mode.add_argument("--" + mode, action="store_true", help=argparse.SUPPRESS)
+    notify_parser.add_argument("--desktop-only", action="store_true", help=argparse.SUPPRESS)
+    notify_parser.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("detect")
     sub.add_parser("doctor").add_argument("--live", action="store_true")
     sub.add_parser("init", help="choose providers before first collection")
@@ -343,9 +361,17 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "snapshot":
         print(json.dumps(collect(), ensure_ascii=False, indent=2))
     elif args.command == "write":
-        result = write_snapshot()
-        if args.print_snapshot:
+        if args.notification_batch:
+            events = []
+            write_snapshot(events)
+            print(json.dumps(events, ensure_ascii=False))
+        else:
+            result = write_snapshot()
+        if args.print_snapshot and not args.notification_batch:
             print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "notify":
+        from .notification_delivery import run_command
+        return run_command(args)
     elif args.command == "detect":
         detected = detect_all()
         print(json.dumps([{"id": key, "detected": detected[key], "auth": module.META["auth"]} for key, module in PROVIDERS.items()], ensure_ascii=False, indent=2))
@@ -382,22 +408,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "refresh-gemini":
         return PROVIDERS["gemini"].refresh_gemini()
     elif args.command == "key":
-        path = config_dir() / "secrets.json"
         value = None
         try:
             if args.key_command == "set":
                 value = sys.stdin.read().strip()
                 if not value:
                     return 2
-            with file_lock(path):
-                values = read_json_store(path)
-                if not all(isinstance(item, str) for item in values.values()):
-                    raise ValueError("Expected string keys")
-                if value is None:
-                    values.pop(args.provider, None)
-                else:
-                    values[args.provider] = value
-                atomic_json(path, values)
+            update_secret(args.provider, value)
         except (OSError, ValueError):
             print("Unable to update the API key store.", file=sys.stderr)
             return 2

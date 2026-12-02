@@ -170,3 +170,17 @@ test('Revert uses the Settings placement keys for Main and additional widgets af
   widgets:[{id:'desk', placement:{monitor:'Monitor', xRatio:.5, yRatio:.75}, overrides:{}}],
  }]);
 });
+
+test('notification settings are opt-in and contain no webhook URL', async () => {
+ const source = await readFile(new URL('../app/src/settings-window.js', import.meta.url), 'utf8');
+ const body = source.match(/export const defaults = ([\s\S]*?);/)[1];
+ const defaults = Function('historyDefaults', 'return (' + body + ')')(historyDefaults);
+ const expected = {
+  enabled:false, threshold:false, forecast:false, reset:false, use_or_lose:false,
+  thresholds:[70, 90, 100], forecast_lead_minutes:30, quiet_start:null, quiet_end:null,
+  webhook:{enabled:false, format:'json'}
+ };
+ const fixture = JSON.parse(await readFile(new URL('../docs/tools/fixtures/full-settings.json', import.meta.url), 'utf8'));
+ assert.deepEqual(defaults.notifications, expected);
+ assert.deepEqual(fixture.notifications, expected);
+});

@@ -51,6 +51,9 @@ test('Settings sidebar browser behavior', async t => {
             {id:'03fd8eec09d2459f93bee81782861ef9',provider:'claude',state:'running',result:null,exit_code:null,next_at:null},
             {id:'27127fc12a204c42a7458167d5204f2c',provider:'claude',state:'finished',result:'failed',exit_code:7,next_at:null}]
         };
+        if (cmd === 'get_webhook_status') return {saved:!!state.webhookUrl};
+        if (cmd === 'save_webhook_url') {state.webhookUrl = args.url; return {saved:!!state.webhookUrl};}
+        if (cmd === 'send_test_notification') return;
         if (cmd === 'get_snapshot') return {snapshot:{providers:['claude','codex'].map(id => ({id,state:'OK'}))}};
         if (cmd === 'get_provider_config') return {initialized:true,providers:{claude:{enabled:true,local_history:state.historyPermission},codex:{enabled:true,local_history:state.codexHistory},gemini:{enabled:false,local_history:state.geminiHistory}},disclosures:{claude:'Synthetic quota metadata',codex:'Synthetic quota metadata'},detected:{}};
         if (cmd === 'set_local_history') {state[{claude:'historyPermission',codex:'codexHistory',gemini:'geminiHistory'}[args.provider]]=args.enabled;return;}
@@ -73,12 +76,51 @@ test('Settings sidebar browser behavior', async t => {
     };
   })()`});
   await b.navigate('/?settings', 'window.__SETTINGS_READY__');
+  await b.evaluate(`(async () => {
+    const $ = id => document.querySelector(id), native = window.__FAKE_NATIVE__;
+    const check = (v, s) => {if (!v) throw Error(s);};
+    const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+    const set = (id, value, event = 'change') => {
+      $(id).value = value;
+      $(id).dispatchEvent(new Event(event));
+    };
+    $('[data-category=notifications]').click();
+    check([...$('#category-notifications').querySelectorAll('input[type=checkbox]')].every(el => !el.checked),
+      'Notification controls default off');
+    $('#notify-test').click(); await wait();
+    check(native.calls.includes('send_test_notification') && $('#notify-test-status').textContent === 'Desktop test sent.',
+      'Test works with the master toggle off');
+    const url = 'https://example.test/fictional-secret';
+    set('#webhook-url', url, 'input');
+    check(!$('#save').disabled && !native.webhookUrl, 'URL remains a draft');
+    $('#revert').click();
+    check($('#webhook-url').value === '' && $('#save').disabled, 'Revert discards URL');
+    $('#notify-enabled').click(); $('#notify-threshold').click(); $('#webhook-enabled').click();
+    set('#notify-thresholds', '95, 75, 100, 95');
+    set('#notify-quiet-start', '23:00'); set('#notify-quiet-end', '07:00');
+    set('#webhook-format', 'discord'); set('#webhook-url', url, 'input');
+    await wait();
+    check(!JSON.stringify(native.previews).includes(url), 'Preview never contains URL');
+    $('#save').click(); await wait();
+    const settings = native.saves.at(-1).notifications;
+    check(settings.enabled && settings.threshold && settings.thresholds.join() === '75,95,100' &&
+      settings.quiet_start === '23:00' && settings.quiet_end === '07:00' &&
+      settings.webhook.enabled && settings.webhook.format === 'discord', 'Saved notification rules');
+    check(!JSON.stringify(native.saves).includes(url) && native.webhookUrl === url && $('#webhook-status').textContent === 'Saved',
+      'Only the private URL command receives the URL');
+    await native.emit('settings-reopened');
+    check($('#webhook-url').value === '' && $('#webhook-status').textContent === 'Saved', 'Reopen shows URL presence only');
+    $('#webhook-remove').click(); $('#save').click(); await wait();
+    check(!native.webhookUrl && $('#webhook-status').textContent === 'No URL saved', 'Remove saved URL');
+    $('[data-category=general]').click();
+  })()`);
+  await b.navigate('/?settings', 'window.__SETTINGS_READY__');
   console.log(await b.evaluate(`(async () => {
     const $ = s => document.querySelector(s), check = (v, s) => {if (!v) throw Error(s);};
     const native = window.__FAKE_NATIVE__, wait = () => new Promise(r => setTimeout(r,30));
     const visible = () => [...document.querySelectorAll('[data-category]')].filter(t => !t.hidden);
     check($('#status').dataset.state === 'clean', 'Initialization: ' + $('#status').textContent);
-    check(visible().map(t => t.dataset.category).join() === 'general,quote,theme,colors,shape-size,display,providers,history,queue,about', 'Linux categories');
+    check(visible().map(t => t.dataset.category).join() === 'general,quote,theme,colors,shape-size,display,providers,notifications,history,queue,about', 'Linux categories');
     check(!document.querySelector('[data-category=appearance]'), 'Appearance category removed');
     const kids = id => [...$(id).children].filter(el => !el.classList.contains('widget-reset'));
     check(kids('#category-shape-size')[1].classList.contains('shape-picker'), 'Shape is the first Shape & Size control');
@@ -290,7 +332,7 @@ test('Settings sidebar browser behavior', async t => {
   assert.equal(await b.evaluate(`(${JSON.stringify(bindings)}).every(id => document.getElementById(id))`), true, 'All original binding IDs exist');
   assert.equal(await b.evaluate(`document.querySelector('#category-history').querySelectorAll('input,select').length`), 10);
   assert.equal(await b.evaluate(`/coming soon/i.test(document.querySelector('#category-history').textContent)`), false);
-  assert.equal(await b.evaluate(`document.querySelectorAll('#settings>section').length`), 11);
+  assert.equal(await b.evaluate(`document.querySelectorAll('#settings>section').length`), 12);
   const destinations = {
     general:['start-at-login','show-extra-windows','autostart-status'],
     quote:['quote-enabled','quote-mode','quote-position','quote-navigation'],
@@ -299,6 +341,7 @@ test('Settings sidebar browser behavior', async t => {
     'shape-size':['scale','size-mode','fit-screen','reset-fine-tune','fit-height','match-physical-size','fit-fraction','fit-fine-tune','widget-provider-choices'],
     display:['reserved-top','reserved-bottom','position','place','lock-position','monitor-map','map-widget','placement-monitor','snap','disconnected','fallback-monitor','save-position','cancel-position','linux-layer','linux-margin','linux-monitor'],
     providers:['provider-settings','provider-order','featured-provider','featured-position','provider-colors'],
+    notifications:['notify-enabled','notify-test','webhook-url','webhook-status'],
     queue:['queue-refresh','queue-status','queue-next','queue-jobs'],
     taskbar:['taskbar-enabled','taskbar-style','taskbar-theme','taskbar-window','taskbar-bars'],
     about:['runtime-diagnostics','app-version','data-folder']
@@ -338,7 +381,7 @@ test('Settings sidebar browser behavior', async t => {
         combinations++;
         if (screenshots && platform === 'windows' && width !== 559) {
           await mkdir(screenshots,{recursive:true});
-          for (const category of ['general','quote','theme','colors','shape-size','display','providers','history','taskbar','about']) {
+          for (const category of ['general','quote','theme','colors','shape-size','display','providers','notifications','history','taskbar','about']) {
             await b.evaluate(`document.querySelector('[data-category=${category}]').click();document.querySelector('.settings-content').scrollTop=0`);
             const png = await b.cdp('Page.captureScreenshot',{format:'png'});
             await writeFile(screenshots + '/' + category + '-' + scheme + '-' + width + '.png',Buffer.from(png.data,'base64'));
@@ -365,9 +408,9 @@ test('Settings sidebar browser behavior', async t => {
     return 'PASS: settings remain available across ' + themes.length + ' themes';
   })()`));
   assert.equal(await b.evaluate(`document.querySelectorAll('input[type=checkbox]:not([role=switch])').length`), 0, 'Every boolean uses a switch');
-  assert.equal(await b.evaluate(`document.querySelectorAll('[data-category] svg').length`), 11, 'Consistent menu SVGs');
+  assert.equal(await b.evaluate(`document.querySelectorAll('[data-category] svg').length`), 12, 'Consistent menu SVGs');
   assert.equal(await b.evaluate(`document.querySelectorAll('fieldset:not(.settings-group)').length`), 0, 'Every group has a separate card');
   const contrast = await auditSettings(b);
   assert.deepEqual(contrast.failures, [], 'Chrome text contrast');
-  console.log('PASS: eleven categories, original bindings, platform visibility, History and Queue controls, storage, ' + combinations + ' responsive combinations, light/dark contrast');
+  console.log('PASS: twelve categories, original bindings, platform visibility, History and Queue controls, storage, ' + combinations + ' responsive combinations, light/dark contrast');
 });

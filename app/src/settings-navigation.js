@@ -7,6 +7,7 @@ export const settingsCategories = [
   ['shape-size', 'Shape & Size', icon('<rect x="3" y="6" width="18" height="12" rx="6"/><path d="M8 10v4M12 9v6M16 10v4"/>')],
   ['display', 'Display', icon('<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>')],
   ['providers', 'Providers', icon('<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>')],
+  ['notifications', 'Notifications', icon('<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20h4"/>')],
   ['history', 'History', icon('<path d="M3 11a9 9 0 1 1 3 8M3 4v7h7M12 7v5l3 2"/>')],
   ['queue', 'Queue', icon('<path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/>')],
   ['taskbar', 'Taskbar', icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18M7 18h2M12 18h2"/>')],
@@ -67,6 +68,19 @@ export function mountNavigation(sections, onSelect) {
 }
 
 const descriptions = {
+  'notify-enabled':'Send quota alerts after you save these settings.',
+  'notify-threshold':'Alert when usage rises past a configured percentage.',
+  'notify-thresholds':'Enter whole percentages separated by commas.',
+  'notify-forecast':'Alert when current usage is projected to run out before reset.',
+  'notify-lead':'Minimum time between projected exhaustion and quota reset.',
+  'notify-reset':'Alert when a quota used at least 50% in its previous period renews.',
+  'notify-unused':'Alert when more than half of a long quota remains in the last 24 hours.',
+  'notify-quiet-start':'Use local time. Fill both times to enable quiet hours.',
+  'notify-quiet-end':'A limit reached during quiet hours can alert afterward if it is still full.',
+  'webhook-enabled':'Also send alerts to the saved endpoint.',
+  'webhook-format':'Choose the payload your endpoint accepts.',
+  'webhook-url':'Enter an HTTPS endpoint to replace the saved URL.',
+  'webhook-remove':'Remove the endpoint when you save.',
   'history-enabled':'Show token history when a provider supplies it.',
   'local-history':"Counts tokens from this computer's logs. Nothing is stored.",
   'local-history-codex':'Save to fill missing account days with token counts from local Codex sessions.',
