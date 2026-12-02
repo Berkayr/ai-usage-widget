@@ -1,3 +1,5 @@
+import { displayProviders } from '../../display-privacy.js';
+import { serviceBadge } from '../../service-status.js';
 import { providerLogo } from '../../icons/provider-logos.js';
 import { providerEmptyState, hasMeterData } from './provider-state.js';
 import { safeState } from './safety.js';
@@ -45,7 +47,7 @@ function rings(windows, separateCard, paceAt) {
 export function createRenderer(type) {
   return (root, snapshot, { noData = false, showExtraWindows = false, resetCredits, settings = {}, now = Date.now() } = {}) => {
     const shape = settings.shape ?? globalThis.document?.documentElement?.dataset?.shape;
-    const providers = (Array.isArray(snapshot?.providers) ? snapshot.providers : []).filter(p => !hiddenStates.has(String(p.state).toUpperCase()));
+    const providers = displayProviders(Array.isArray(snapshot?.providers) ? snapshot.providers : [], settings).filter(p => !hiddenStates.has(String(p.state).toUpperCase()));
     root.innerHTML = providers.map(p => {
       const state = safeState(p.state);
       const separateCard = Boolean(p.baseId);
@@ -59,7 +61,7 @@ export function createRenderer(type) {
       const meters = (Array.isArray(p.meters) ? p.meters : []).filter(hasMeterData).map(m => `<div class="balance-row"><span>${esc(m.label || 'Balance')}</span><b>${Number.isFinite(m.remaining) ? (m.unit === 'USD' ? '$'+m.remaining.toFixed(2) : `${esc(m.remaining)} ${esc(m.unit)}`) : Number.isFinite(m.used) ? (m.unit === 'USD' ? '$'+m.used.toFixed(2)+' used' : `${esc(m.used)} ${esc(m.unit)} used`) : Number.isFinite(m.limit) ? (m.unit === 'USD' ? '$'+m.limit.toFixed(2)+' limit' : `${esc(m.limit)} ${esc(m.unit)} limit`) : '—'}</b></div>`).join('');
       const empty = providerEmptyState(p, windows.length > 0 || Boolean(meters));
       const forecastAt = w => windowForecast(p, w, now);
-      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${badge}<small class="heading-reset">${esc(countdown(windows.find(w=>w.kind==='session')?.resets_at, now))}</small></div>${type === 'circular-rings' ? rings(windows, separateCard, w => pacePosition(forecastAt(w), settings)) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, { separateCard, shape, forecast: forecastAt(w), now, settings })).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}</article>`;
+      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${serviceBadge(p, settings, now, name)}${badge}<small class="heading-reset">${esc(countdown(windows.find(w=>w.kind==='session')?.resets_at, now))}</small></div>${type === 'circular-rings' ? rings(windows, separateCard, w => pacePosition(forecastAt(w), settings)) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, { separateCard, shape, forecast: forecastAt(w), now, settings })).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}</article>`;
     }).join('') || `<div class="no-data"><strong>${noData ? 'NO DATA YET' : 'NO ACTIVE PROVIDERS'}</strong><small>${noData ? 'Waiting for the first reading' : 'Open Settings, then Providers'}</small></div>`;
   };
 }

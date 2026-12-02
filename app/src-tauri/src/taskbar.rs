@@ -1062,7 +1062,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
 pub(super) fn start(app: tauri::AppHandle) {
     let _ = APP.set(app);
     let settings = load_settings();
-    let _ = MODEL.set(Mutex::new(Model { settings: settings.taskbar.clone(), limit_visibility: settings.limit_visibility.clone(), snapshot: read_snapshot(), show_all_limits: settings.show_extra_windows }));
+    let snapshot = crate::display_privacy::snapshot_for_display(read_snapshot(), settings.privacy.hide_account);
+    let _ = MODEL.set(Mutex::new(Model { settings: settings.taskbar.clone(), limit_visibility: settings.limit_visibility.clone(), snapshot, show_all_limits: settings.show_extra_windows }));
     update_settings(settings.taskbar, settings.limit_visibility, settings.show_extra_windows);
 }
 fn spawn_strip(app: tauri::AppHandle) -> std::thread::JoinHandle<()> {

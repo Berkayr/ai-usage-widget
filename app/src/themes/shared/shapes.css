@@ -418,3 +418,6 @@
 :root[data-shape=pill][data-large-shape=true] .provider-card:not([data-hide-forecast]) .window-bottom:has(.forecast-line) .reset{display:none}
 [data-hide-forecast] .forecast-line{display:none!important}
 :root[data-theme] #widget.widget #providers .provider-card[data-usage-inline-reset=true] .forecast-line{grid-column:1/-1;grid-row:3}
+
+.provider-heading>.service-badge{position:relative;z-index:1}
+.dial-services{position:absolute;z-index:2;left:20%;right:20%;bottom:16%;display:flex;flex-wrap:wrap;justify-content:center;gap:0 .4rem}

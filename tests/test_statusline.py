@@ -249,6 +249,28 @@ class StatuslineTests(unittest.TestCase):
         self.assertEqual((self.root / "snapshot.json").stat().st_mtime_ns, before)
         self.assertFalse((self.root / "usage-samples.jsonl").exists())
 
+    def test_status_privacy_hides_account_in_json_and_line(self):
+        email = "fictional-owner@example.invalid"
+        self.providers[0]["account"] = {"name": "Fictional Owner", "email": email,
+                                        "organization": "Fictional Org"}
+        self.session["id"] = email
+        self.session["pool"] = {"id": "custom", "label": email}
+        self.session["forecast"] = {"will_last": False, "exhausts_at": (NOW + timedelta(minutes=78)).isoformat()}
+        self.providers = self.providers[:1]
+        self.providers[0]["windows"] = [self.session]
+        self.snapshot()
+        settings = self.root / "display-settings.json"
+        with patch.dict(os.environ, {"AI_USAGE_DESKTOP_SETTINGS": str(settings)}):
+            self.assertIn(email, self.run_cli("status", "--json"))
+            self.assertIn(email, self.run_cli("status", "--line"))
+            settings.write_text('{"privacy":{"hide_account":true}}', encoding="utf-8")
+            output = self.run_cli("status", "--json")
+            self.assertNotIn(email, output)
+            self.assertIsNone(json.loads(output)[0]["account"])
+            line = self.run_cli("status", "--line")
+            self.assertNotIn(email, line)
+            self.assertIn("Account 1", line)
+
     def test_pace_json_uses_samples(self):
         snapshot_path = self.root / "snapshot.json"
         stamp = (NOW - timedelta(minutes=20)).timestamp()

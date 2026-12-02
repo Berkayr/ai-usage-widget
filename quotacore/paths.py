@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -41,6 +42,32 @@ def _read_object(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Expected a JSON object")
     return data
+
+
+def desktop_settings():
+    """Read the desktop app settings without initializing or writing them."""
+    if os.environ.get("AI_USAGE_DESKTOP_SETTINGS"):
+        path = Path(os.environ["AI_USAGE_DESKTOP_SETTINGS"])
+    elif os.name == "nt":
+        root = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+        path = root / "ai-usage" / "settings.json"
+    elif sys.platform == "darwin":
+        path = Path.home() / "Library" / "Application Support" / "ai-usage" / "settings.json"
+    else:
+        # The app ignores a relative XDG path, as the specification requires.
+        root = Path(os.environ.get("XDG_CONFIG_HOME") or "")
+        if not root.is_absolute():
+            root = Path.home() / ".config"
+        path = root / "ai-usage" / "settings.json"
+    try:
+        return _read_object(path)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return {}
+
+
+def setting_enabled(settings, group, key):
+    section = settings.get(group)
+    return isinstance(section, dict) and section.get(key) is True
 
 
 def load_config(detect: dict[str, bool] | None = None) -> dict[str, Any]:

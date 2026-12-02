@@ -82,6 +82,8 @@ export const settingsMarkup = `
     </label>
     <label class="toggle-setting">Show all limits<input id="show-extra-windows" type="checkbox">
     </label>
+    <label class="toggle-setting">Hide account details<input id="hide-account" type="checkbox"></label>
+    <label class="toggle-setting">Show service status badges<input id="status-badge-enabled" type="checkbox"></label>
     <label class="toggle-setting">Show time to limit<input id="show-forecast" type="checkbox"></label>
     <label class="toggle-setting">Show even-pace marker<input id="show-pace-marker" type="checkbox"></label>
     <label class="toggle-setting">Show pace difference<input id="show-pace-delta" type="checkbox"></label>

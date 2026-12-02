@@ -1,3 +1,5 @@
+import { displayProviders } from './display-privacy.js';
+import { openServiceLinks, serviceBadge } from './service-status.js';
 import { dailySeries, hasHistory } from './history.js';
 import { applyLimits, limitKey, visibleLimitMeters } from './limits.js';
 import { orderedProviders, providersInSnapshot } from './provider-layout.js';
@@ -51,7 +53,7 @@ function reading(provider, window, snapshot, now) {
 
 function providersForTray(snapshot, settings) {
   const hidden = settings.hiddenProviders || [];
-  const visible = orderedProviders(providersInSnapshot(snapshot).filter(provider =>
+  const visible = orderedProviders(displayProviders(providersInSnapshot(snapshot), settings).filter(provider =>
     provider.enabled !== false && !hiddenStates.has(provider.state.toUpperCase()) &&
     (!settings.providerPreview || settings.providerPreview.includes(provider.id))), settings);
   return applyLimits(visible, {...settings, separatePools: false}).map(provider => ({
@@ -136,7 +138,7 @@ function limitRows(primary, window, settings, snapshot, now) {
     ? `<ul class="tray-limits" aria-label="Other limits">${windows.join('')}${nonQuota.join('')}</ul>` : '';
 }
 
-function otherRows(providers, primary, snapshot, now) {
+function otherRows(providers, primary, settings, snapshot, now) {
   const others = providers.filter(provider => provider !== primary);
   if (!others.length) return '';
   return `<ul class="tray-providers" aria-label="Other providers">${others.map(provider => {
@@ -147,7 +149,7 @@ function otherRows(providers, primary, snapshot, now) {
     return `<li><button type="button" class="tray-provider" data-provider="${esc(provider.id)}">
       ${providerLogo(provider.id)}<span>${esc(name(provider))}<small>${esc(detail)}</small></span>
       <b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b>
-    </button></li>`;
+    </button>${serviceBadge(provider, settings, now, name(provider))}</li>`;
   }).join('')}</ul>`;
 }
 
@@ -191,7 +193,7 @@ export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.no
     <div class="tray-content"><div class="tray-rows">${primary ? `<section class="tray-session" aria-label="Primary limit">
       ${ring(usage)}<div><h2>${esc(window && window.kind !== 'session' ? shortWindowLabel(window) : 'Current session')}</h2>
       <p>${esc(left)}</p>${at ? `<small>${esc(at)}</small>` : ''}${limit}</div></section>
-      ${limitRows(primary, window, settings, snapshot, now)}${otherRows(providers, primary, snapshot, now)}
+      ${serviceBadge(primary, settings, now, heading)}${limitRows(primary, window, settings, snapshot, now)}${otherRows(providers, primary, settings, snapshot, now)}
       ${sparkline(primary, settings, now)}` : '<p class="tray-empty">No provider readings</p>'}</div></div>
     <footer>${primary ? esc(freshness(primary, window, snapshot, now)) : 'Usage unavailable'}</footer>
     <div class="tray-feedback" role="status" hidden></div></main>`;
@@ -232,7 +234,7 @@ export async function mountTrayPopup() {
   const media = matchMedia('(prefers-color-scheme: light)');
   const themeStyle = document.createElement('style');
   document.head.append(themeStyle);
-  let snapshot, selected, status, timer, themeRequest = 0, snapshotVersion = 0;
+  let snapshot, selected, status, timer, settingsReady = false, themeRequest = 0, snapshotVersion = 0;
   let settings = {theme: 'system', appearance: 'auto', palette: 'default', colorMode: 'calm', position: 'Top right'};
   const showStatus = () => {
     const feedback = root.querySelector('.tray-feedback');
@@ -248,6 +250,7 @@ export async function mountTrayPopup() {
     if (duration) timer = setTimeout(() => { status = ''; showStatus(); }, duration);
   };
   const draw = (focusPrimary = false) => {
+    if (!settingsReady) return;
     const previous = document.activeElement?.dataset;
     const scroll = root.querySelector('.tray-content')?.scrollTop ?? 0;
     const html = renderTrayPopup(snapshot, settings, selected);
@@ -266,6 +269,8 @@ export async function mountTrayPopup() {
   };
   const useSettings = async value => {
     settings = {...settings, ...value};
+    if (value.privacy) settingsReady = true;
+    draw();
     const request = ++themeRequest;
     const theme = await loadTheme(settings.theme);
     if (request !== themeRequest) return;
@@ -282,6 +287,7 @@ export async function mountTrayPopup() {
   const command = (name, args) => invoke(name, args).catch(error =>
     displayStatus({message: String(error), duration: 8000}));
   const close = () => command('close_popup');
+  openServiceLinks(root, provider => command('open_service_status', {provider}));
   document.addEventListener('keydown', event => handleTrayKey(event, close));
   root.addEventListener('click', event => {
     const button = event.target.closest('button');
@@ -307,6 +313,7 @@ export async function mountTrayPopup() {
   ]);
   const [initialSnapshot, initialSettings] = await Promise.all([invoke('get_snapshot'), invoke('get_tray_settings')]);
   if (snapshotVersion === fromDisk) snapshot = initialSnapshot.snapshot;
+  settingsReady = true;
   if (themeRequest === settingsVersion) await useSettings(initialSettings);
   draw();
   setInterval(draw, 15000, false);

@@ -5,7 +5,10 @@ provider describes where and when its quota was measured, its freshness and
 availability state, and every quota window returned by that provider. Unknown
 usage percentages stay null; they are never represented as zero. The collector
 may attach a provider-level ``limit_meters`` projection alongside the legacy
-windows and meters.
+windows and meters. Providers can have an optional display-only ``account``
+object (name, email and organization) and a ``service_status`` object
+(``indicator``, ``checked_at`` as epoch seconds) for a recent public incident.
+Service status is independent of the provider quota state.
 
 Quota windows may include ``hidden_by_default: true`` when the value is not
 useful by default (for example, empty credits, provider-specific extra windows,

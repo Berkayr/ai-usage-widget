@@ -8,8 +8,8 @@ import time
 from datetime import datetime, timezone
 
 from . import __version__
-from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path,
-                    edit_config, file_lock, load_config, read_json_store)
+from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path, desktop_settings,
+                    edit_config, file_lock, load_config, read_json_store, setting_enabled)
 from .providers import METADATA, PROVIDERS
 from .schema import provider_record, snapshot
 from .pace import calculate_pace, reset_events
@@ -50,8 +50,19 @@ def collect() -> dict:
             from .limit_meters import project_limit_meters
             record["limit_meters"] = project_limit_meters(record)
             records.append(record)
+        records[-1].pop("service_status", None)
         records[-1].update(category=meta["category"], experimental=meta["experimental"], auth=meta["auth"])
+    if setting_enabled(desktop_settings(), "status_badge", "enabled"):
+        from .service_status import attach_service_status
+        attach_service_status(records)
     return snapshot(records)
+
+
+def printable_snapshot(result):
+    if setting_enabled(desktop_settings(), "privacy", "hide_account"):
+        from .display_privacy import private_snapshot
+        return private_snapshot(result)
+    return result
 
 
 def write_snapshot() -> dict:
@@ -341,11 +352,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--providers must be a comma-separated list of known provider IDs")
         print(render(args.format, providers, args.window))
     elif args.command == "snapshot":
-        print(json.dumps(collect(), ensure_ascii=False, indent=2))
+        print(json.dumps(printable_snapshot(collect()), ensure_ascii=False, indent=2))
     elif args.command == "write":
         result = write_snapshot()
         if args.print_snapshot:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            print(json.dumps(printable_snapshot(result), ensure_ascii=False, indent=2))
     elif args.command == "detect":
         detected = detect_all()
         print(json.dumps([{"id": key, "detected": detected[key], "auth": module.META["auth"]} for key, module in PROVIDERS.items()], ensure_ascii=False, indent=2))

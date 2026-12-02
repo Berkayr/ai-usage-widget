@@ -185,6 +185,16 @@ pub(super) fn tooltip(
                 .as_str()
                 .or_else(|| provider["id"].as_str())
                 .unwrap_or("Provider");
+            let name: String = if settings.privacy.hide_account {
+                let index = snapshot["providers"].as_array().and_then(|providers|
+                    providers.iter().position(|candidate| std::ptr::eq(candidate, *provider)));
+                crate::display_privacy::redact_label(
+                    name.into(), &crate::display_privacy::account_names(provider),
+                    &format!("Account {}", index.unwrap_or_default() + 1),
+                )
+            } else {
+                name.into()
+            };
             let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
             let Some(percent) = usage(provider, window, snapshot, now) else {
                 return format!("{name} ?");
@@ -322,6 +332,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tooltip_hides_account_identity_when_requested() {
+        let now = timestamp(&serde_json::json!("2026-12-02T18:35:00Z")).unwrap();
+        let email = "fictional-owner@example.invalid";
+        let snapshot = serde_json::json!({"providers":[
+            {"id":"claude","label":email,"account":{"email":email},"windows":[]}
+        ]});
+        let providers = [&snapshot["providers"][0]];
+        let mut settings = Settings::default();
+        assert!(tooltip(&providers, &settings, &snapshot, now).contains(email));
+        settings.privacy.hide_account = true;
+        let hidden = tooltip(&providers, &settings, &snapshot, now);
+        assert!(hidden.contains("Account 1"));
+        assert!(!hidden.contains(email));
     }
 
     #[test]

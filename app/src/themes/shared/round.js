@@ -1,3 +1,5 @@
+import { displayProviders } from '../../display-privacy.js';
+import { serviceBadge } from '../../service-status.js';
 import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
 import { escapeHtml as esc, pctOf, countdown, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
@@ -71,7 +73,7 @@ function renderPill(root, snapshot, settings, now) {
   renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows, settings, now });
 }
 export function renderRound(root, snapshot, settings, now = Date.now()) {
-  const providers = snapshot?.providers || [];
+  const providers = displayProviders(snapshot?.providers || [], settings);
   if (settings.shape === 'pill') return renderPill(root, snapshot, settings, now);
   const items = providers.map(p => ({p,w:providerWindow(p)}));
   const chosen = featuredProvider(providers, settings);
@@ -85,7 +87,8 @@ export function renderRound(root, snapshot, settings, now = Date.now()) {
   const core = settings.theme === 'reactor' ? '<div class="reactor-core" aria-hidden="true"></div>' : '';
   const description = tracks.map(({p,w,position,limit}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%${paceDescription(position)}${limit ? `, ${limit.label}. ${limit.detail}` : ''}`).join(', ');
   const width = style.width * (settings.colorMode === 'vivid' ? 1.12 : 1);
-  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,limitAt,now)}</div>`;
+  const badges = providers.map(p => serviceBadge(p, settings, now, label(p))).join('');
+  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,limitAt,now)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
 }
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {

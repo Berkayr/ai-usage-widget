@@ -272,6 +272,10 @@ If provider setup is still pending, the widget asks which providers to track. Al
 
 Requests retrieve usage or balances; the collector does not submit prompts or request model completions. Optional Claude and Codex local history read session logs only after explicit permission; conversation text is not retained or sent. Codex account totals are available independently of the log permission. Passive panel reads make no network requests; explicit refresh runs the collector. There is no application telemetry or analytics code. Third-party CLIs retain their own networking behavior. Snapshots, observations and pace history stay local and can contain sensitive usage metadata; do not attach raw files to issues. See the [security model](docs/security-model.md) for credential destinations, plaintext key storage, process limits, retention and verification; [provider data boundaries](docs/providers.md) describe adapter support.
 
+In **Settings → General → Privacy**, **Hide account details** replaces account identity shown in the widget, tray, and Settings preview with labels such as “Account 1”. It also redacts terminal output, including `"account": null` in `quotacore status --json`. This display setting defaults off. The local snapshot on disk retains its original contents.
+
+**Show service status badges** also defaults off. When enabled and saved, the collector checks the public status JSON for active Claude, OpenAI and GitHub Copilot providers at most once per site every 10 minutes. The HTTPS requests use a generic User-Agent and carry no accounts, credentials or cookies. A **Service degraded** badge opens the provider’s public status page in your browser.
+
 ### Optional daily quote
 
 Off by default. When on, AI Usage contacts en.wikiquote.org (and wikidata.org) once a day. No account or identifiers are sent.

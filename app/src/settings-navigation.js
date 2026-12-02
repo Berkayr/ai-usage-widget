@@ -79,6 +79,8 @@ const descriptions = {
   'history-machines':'Shown only when 2+ computers are found',
   'start-at-login':'Open the widget when you sign in.',
   'show-extra-windows':'Include additional quotas and credits reported by your providers.',
+  'hide-account':'Hide account names, email addresses and organizations in the app and terminal output.',
+  'status-badge-enabled':'When on, the app checks public provider status pages at most every 10 minutes. No account data is sent.',
   'show-forecast':'Show how soon a quota is projected to run out before reset.',
   'show-pace-marker':'Mark how much quota would be used at an even pace.',
   'show-pace-delta':'Show the difference from an even pace on wide Portrait and Landscape cards.',

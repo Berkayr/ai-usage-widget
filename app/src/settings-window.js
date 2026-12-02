@@ -1,3 +1,4 @@
+import { displayProviders } from './display-privacy.js';
 import {historyDefaults, splitMachines} from './history.js';
 import historySample from './sample-providers-a1.json';
 import './settings.css';
@@ -95,6 +96,8 @@ export const defaults = {
   lockPosition : true,
   showExtraWindows : false,
   showForecast : true,
+  status_badge : {enabled:false},
+  privacy : {hide_account:false},
   showPaceMarker : true,
   showPaceDelta : false,
   limitVisibility : {},
@@ -267,7 +270,8 @@ for (const id of ['appearance', 'palette', 'accent', 'background',
   move(id, 'colors');
 for (const id of ['scale', 'position', 'fit-height', 'show-extra-windows'])
   move(id, 'layout');
-for (const id of ['show-forecast', 'show-pace-marker', 'show-pace-delta'])
+for (const id of ['show-forecast', 'show-pace-marker', 'show-pace-delta',
+                  'hide-account', 'status-badge-enabled'])
   move(id, 'general');
 sections.layout.append($('.scale-presets'));
 sections.layout.insertAdjacentHTML(
@@ -535,7 +539,7 @@ function previewInk(ink, paper) {
 }
 const renderLayout = layoutControls(sections.providers, () => draft,
                                     () => providers || [], update,
-                                    () => snapshotProviders || []);
+                                    () => displayProviders(snapshotProviders || [], draft));
 const limitsControls = document.createElement('fieldset');
 limitsControls.id = 'limits-and-pools';
 limitsControls.innerHTML =
@@ -578,6 +582,7 @@ $('.theme-section legend').classList.remove('sr-only');
 $('.theme-section legend').textContent = 'Theme';
 sectionBlock(sections.general, 'Startup', [control('start-at-login'), $('#autostart-status')]);
 sectionBlock(sections.general, 'Tray icon', trayControls.map(control));
+sectionBlock(sections.general, 'Privacy', [control('hide-account'), control('status-badge-enabled')]);
 sectionBlock(sections.general, 'Widget content', [
   control('show-extra-windows'), control('show-forecast'), control('show-pace-marker'), control('show-pace-delta')
 ]);
@@ -642,7 +647,7 @@ function renderLimitPools() {
   const enabledIds = providers || [];
   const visibility = normalizeLimitVisibility(draft.limitVisibility);
   let count = 0;
-  for (const provider of snapshotProviders || []) {
+  for (const provider of displayProviders(snapshotProviders || [], draft)) {
     if (!enabledIds.includes(provider.id)) continue;
     const pools = providerPools(provider);
     const provName = providerNames[provider.id] || provider.label || provider.id;
@@ -715,7 +720,7 @@ function renderControls() {
   note.textContent =
       'Choose up to 3. By default the first 3 enabled providers are shown.';
   widgetChoices.append(note);
-  const activeSnap = (snapshotProviders || []).filter(p => (providers || []).includes(p.id) && !hiddenStates.has(String(p.state).toUpperCase()));
+  const activeSnap = displayProviders(snapshotProviders || [], draft).filter(p => (providers || []).includes(p.id) && !hiddenStates.has(String(p.state).toUpperCase()));
   const derivedChoices = draft.separatePools
       ? orderedProviders(applyLimits(activeSnap, draft), draft).map(p => [p.id, providerNames[p.id] || p.label || p.id])
       : [];
@@ -888,6 +893,8 @@ export const bindings = {
   'fit-height' : 'fitHeight',
   'show-extra-windows' : 'showExtraWindows',
   'show-forecast' : 'showForecast',
+  'hide-account' : 'privacy.hide_account',
+  'status-badge-enabled' : 'status_badge.enabled',
   'show-pace-marker' : 'showPaceMarker',
   'show-pace-delta' : 'showPaceDelta',
   'separate-pools' : 'separatePools',

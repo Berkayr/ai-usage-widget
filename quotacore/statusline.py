@@ -8,13 +8,14 @@ import threading
 from datetime import datetime, timezone
 from unicodedata import combining, east_asian_width
 
-from .bar import SHORT, day_duration, display_usage, limit_settings, pool_key, quota_percent, remaining
+from .bar import SHORT, day_duration, display_usage, pool_key, quota_percent, remaining
 from .forecast import _objects, calculate_forecast, read_samples
 from .hooks import MAX_HOOK_INPUT, _chain, _claude, _write_claude_observation, claude_windows
 from .limit_meters import single_line
 from .numbers import number
 from .pace import _date
-from .paths import data_path, read_json_store
+from .paths import data_path, desktop_settings, read_json_store, setting_enabled
+from .display_privacy import private_snapshot, public_account
 
 PRESETS = {
     "compact": ("session", "limit", "weekly"),
@@ -164,16 +165,22 @@ def _stored_forecast(provider, window, now):
 
 def render_status(as_json=False):
     now = datetime.now(timezone.utc)
+    hide_account = setting_enabled(desktop_settings(), "privacy", "hide_account")
+    snapshot = _snapshot()
+    if hide_account:
+        snapshot = private_snapshot(snapshot)
     rows, pieces = [], []
-    for provider, windows in _provider_rows(_snapshot()):
+    for provider, windows in _provider_rows(snapshot):
         primary = _primary([w for w in windows if _used(provider, w) is not None])
         used, estimated = _window_usage(provider, primary, now)
         minutes = _limit_minutes(_stored_forecast(provider, primary, now), now)
         label = _limit_label(primary) if minutes is not None else ""
         text = " ".join(part for part in (_short(provider), label, quota_percent(used, estimated)) if part)
         pieces.append(text if minutes is None else f"{text} {_duration(minutes)}")
+        account = public_account(provider)
+        identity = {"account": account} if hide_account or account is not None else {}
         rows.extend({"provider": provider["id"], "window": w.get("id"), "used": _window_usage(provider, w, now)[0],
-                     "resets_at": w.get("resets_at"), "forecast": _stored_forecast(provider, w, now)}
+                     "resets_at": w.get("resets_at"), "forecast": _stored_forecast(provider, w, now), **identity}
                     for w in windows)
     return json.dumps(rows, separators=(",", ":")) if as_json else " │ ".join(pieces) or FALLBACK
 
@@ -281,8 +288,12 @@ def _render(payload, observation, now, samples, *, preset=None, segments=None,
     preset = preset or config.get("preset", "compact")
     segments = segments or config.get("segments", PRESETS[preset])
     color = config.get("color", True) and not no_color and "NO_COLOR" not in os.environ
-    visibility = limit_settings().get("limitVisibility")
-    providers = list(_provider_rows(_snapshot(), visibility if isinstance(visibility, dict) else None))
+    desktop = desktop_settings()
+    visibility = desktop.get("limitVisibility")
+    snapshot = _snapshot()
+    if setting_enabled(desktop, "privacy", "hide_account"):
+        snapshot = private_snapshot(snapshot)
+    providers = list(_provider_rows(snapshot, visibility if isinstance(visibility, dict) else None))
     claude, windows = next(((p, w) for p, w in providers if p["id"] == "claude"), ({}, []))
     values, attached_limit = _claude_segments(claude, windows, observation, samples, now, ascii_only)
     model = payload.get("model")
