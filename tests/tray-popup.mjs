@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {handleTrayKey, renderTrayPopup} from '../app/src/tray-popup.js';
+import {handleTrayKey, observeTrayHeight, renderTrayPopup} from '../app/src/tray-popup.js';
 
 const now = Date.parse('2026-12-02T18:34:00Z');
 const fixture = () => ({
@@ -99,4 +99,38 @@ test('Escape closes and respects an already handled event', () => {
     handleTrayKey({...event, preventDefault: () => prevented++}, close);
   }
   assert.deepEqual([prevented, closed], [1, 1]);
+});
+
+test('Settings renders the widget gear with its accessible button label', () => {
+  const html = renderTrayPopup(fixture(), {}, undefined, now);
+  assert.match(html, /data-action="settings" aria-label="Settings"[^>]*>\s*<span aria-hidden="true">⚙\uFE0E<\/span>/u);
+});
+
+test('tray requests the natural height and updates it when provider rows change', () => {
+  const calls = [];
+  let observer;
+  class MockResizeObserver {
+    constructor(update) { this.update = update; observer = this; }
+    disconnect() { this.parts = []; }
+    observe(part) { this.parts.push(part); }
+  }
+  const watch = observeTrayHeight(async (...args) => { calls.push(args); }, assert.fail, MockResizeObserver);
+  const box = height => ({getBoundingClientRect: () => ({height})});
+  const panel = (height, visibleRows, allRows) => ({
+    ...box(height),
+    querySelector: selector => ({'.tray-content': box(visibleRows), '.tray-rows': box(allRows)})[selector]
+  });
+  watch(panel(260, 173, 225.4));
+  observer.update();
+  observer.update();
+  watch(panel(313, 226, 528));
+  assert.equal(observer.parts.length, 3);
+  observer.update();
+  watch(panel(248, 161, 161));
+  observer.update();
+  assert.deepEqual(calls, [
+    ['resize_popup', {height: 313}],
+    ['resize_popup', {height: 615}],
+    ['resize_popup', {height: 248}]
+  ]);
 });

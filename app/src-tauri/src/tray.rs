@@ -22,6 +22,7 @@ use crate::{placement, read_snapshot, settings_window, widgets, Settings};
 
 const POPUP: &str = "tray-popup";
 const SIZE: (u32, u32) = (340, 520);
+const MIN_HEIGHT: u32 = 260;
 static TRAY_ENABLED: AtomicBool = AtomicBool::new(false);
 static WIDGET_HIDDEN: AtomicBool = AtomicBool::new(false);
 
@@ -86,6 +87,8 @@ struct State {
     available: bool,
     manual_hide: Option<bool>,
     opening: bool,
+    popup_point: Option<(i32, i32)>,
+    popup_height: u32,
     blurred: Option<Instant>,
 }
 
@@ -269,6 +272,8 @@ fn open_popup(app: &tauri::AppHandle, action: Action, point: Option<(i32, i32)>)
             return false;
         }
         state.opening = true;
+        state.popup_point = point;
+        state.popup_height = MIN_HEIGHT;
         true
     });
     if !start {
@@ -285,7 +290,7 @@ fn open_popup(app: &tauri::AppHandle, action: Action, point: Option<(i32, i32)>)
         let result =
             tauri::WebviewWindowBuilder::new(&app, POPUP, tauri::WebviewUrl::App(url.into()))
                 .title("AI Usage · Tray")
-                .inner_size(SIZE.0.into(), SIZE.1.into())
+                .inner_size(SIZE.0.into(), MIN_HEIGHT.into())
                 .decorations(false)
                 .resizable(false)
                 .skip_taskbar(true)
@@ -297,7 +302,7 @@ fn open_popup(app: &tauri::AppHandle, action: Action, point: Option<(i32, i32)>)
             STATE.with_borrow_mut(|state| state.opening = false);
             match result {
                 Ok(window) if STATE.with_borrow(|state| state.available) => {
-                    if let Err(error) = present(&window, point) {
+                    if let Err(error) = present(&window) {
                         let _ = window.destroy();
                         eprintln!("Could not show tray popup: {error}");
                     }
@@ -352,7 +357,7 @@ fn popup_monitor(window: &WebviewWindow, point: Option<(i32, i32)>) -> Option<pl
         .cloned()
 }
 
-fn present(window: &WebviewWindow, point: Option<(i32, i32)>) -> Result<(), String> {
+fn present(window: &WebviewWindow) -> Result<(), String> {
     let target = window.clone();
     let focused = AtomicBool::new(false);
     window.on_window_event(move |event| match event {
@@ -363,33 +368,56 @@ fn present(window: &WebviewWindow, point: Option<(i32, i32)>) -> Result<(), Stri
         }
         _ => {}
     });
-    if let Some(area) = popup_monitor(window, point) {
-        let scale = if cfg!(target_os = "linux") {
-            1.
-        } else {
-            area.scale
-        };
-        let size = (
-            ((SIZE.0 as f64 * scale).round() as u32).min(area.width),
-            ((SIZE.1 as f64 * scale).round() as u32).min(area.height),
-        );
-        let (x, y) = position(&area, size, point);
-        #[cfg(target_os = "linux")]
-        crate::linux::place_tray_popup(window, &area, (x, y), size);
-        #[cfg(not(target_os = "linux"))]
-        {
-            window
-                .set_size(tauri::PhysicalSize::new(size.0, size.1))
-                .map_err(|error| error.to_string())?;
-            window
-                .set_position(tauri::PhysicalPosition::new(x, y))
-                .map_err(|error| error.to_string())?;
-        }
-    }
+    let (point, height) = STATE.with_borrow(|state| (state.popup_point, state.popup_height));
+    size_popup(window, point, height, true)?;
     window
         .show()
         .and_then(|()| window.set_focus())
         .map_err(|error| error.to_string())
+}
+
+fn popup_size(area: &placement::Monitor, height: u32, scale: f64) -> (u32, u32) {
+    let pixels = |logical| (f64::from(logical) * scale).round() as u32;
+    (pixels(SIZE.0).clamp(1, area.width.max(1)), pixels(height).clamp(1, area.height.max(1)))
+}
+
+fn size_popup(window: &WebviewWindow, point: Option<(i32, i32)>, height: u32, initial: bool) -> Result<(), String> {
+    let Some(area) = popup_monitor(window, point) else {
+        return window
+            .set_size(tauri::LogicalSize::new(SIZE.0, height))
+            .map_err(|error| error.to_string());
+    };
+    // GTK monitor geometry and resize requests both use logical pixels.
+    let scale = if cfg!(target_os = "linux") { 1. } else { area.scale };
+    let size = popup_size(&area, height, scale);
+    let origin = position(&area, size, point);
+    #[cfg(target_os = "linux")]
+    crate::linux::place_tray_popup(window, &area, origin, size, initial);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = initial;
+        window
+            .set_position(tauri::PhysicalPosition::new(origin.0, origin.1))
+            .and_then(|()| window.set_size(tauri::PhysicalSize::new(size.0, size.1)))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn resize_popup(window: WebviewWindow, height: u32) -> Result<(), String> {
+    if window.label() != POPUP {
+        return Err("Not the tray popup".into());
+    }
+    let height = height.clamp(MIN_HEIGHT, SIZE.1);
+    let (point, opening) = STATE.with_borrow_mut(|state| {
+        state.popup_height = height;
+        (state.popup_point, state.opening)
+    });
+    if opening {
+        return Ok(());
+    }
+    size_popup(&window, point, height, false)
 }
 
 #[tauri::command(async)]
@@ -460,5 +488,20 @@ mod tests {
         assert_eq!(position(&area, SIZE, Some((-1, 960))), (-340, 410));
         assert_eq!(position(&area, SIZE, None), (-340, 30));
         assert_eq!(position(&area, (1400, 960), Some((-1, 960))), (-1200, 30));
+    }
+
+    #[test]
+    fn popup_size_scales_content_and_clamps_to_the_work_area() {
+        let area = placement::Monitor {
+            x: -420,
+            y: 30,
+            width: 420,
+            height: 480,
+            ..Default::default()
+        };
+        let short = popup_size(&area, MIN_HEIGHT, 1.5);
+        assert_eq!(short, (420, 390));
+        assert_eq!(popup_size(&area, SIZE.1, 1.5), (420, 480));
+        assert_eq!(position(&area, short, Some((-10, 518))), (-420, 120));
     }
 }

@@ -20,6 +20,7 @@ import { mountProviders } from './themes/shared/providers.js';
 import './themes/shared/chrome.css';
 import { limitsMarkup } from './themes/shared/all-limits.js';
 import { loadTheme, allThemes } from './themes/registry.js';
+import { settingsGear } from './icons/controls.js';
 import defaultSample from './sample-snapshot.json';
 import { sampleWindow } from './sample-window.js';
 import providerSample from './sample-providers-a1.json';
@@ -140,7 +141,7 @@ async function refreshWorkArea() {
 
 document.querySelector('#app').innerHTML = `
   <main class="widget" id="widget">
-    <header class="header"><div class="title-block"><div class="app-title">AI USAGE</div><div class="sync-line"><i class="beacon"></i><span id="updated">WAITING FOR DATA</span></div></div><button class="gear" id="gear" aria-label="Settings">⚙</button></header>
+    <header class="header"><div class="title-block"><div class="app-title">AI USAGE</div><div class="sync-line"><i class="beacon"></i><span id="updated">WAITING FOR DATA</span></div></div><button class="gear" id="gear" aria-label="Settings">${settingsGear}</button></header>
     <section id="provider-onboarding" hidden></section><div class="provider-list" id="providers"></div><p id="runtime-error" role="alert" hidden style="color:var(--textPrimary);font-size:var(--size-font-small);overflow-wrap:anywhere"></p>
     <div id="provider-config-error" role="alert" hidden></div>
     <p id="provider-config-status" role="status"></p>

@@ -200,13 +200,20 @@ fn initialize_layer(window: &tauri::WebviewWindow, gtk: &gtk::ApplicationWindow,
     }
 }
 
-pub(crate) fn place_tray_popup(window: &tauri::WebviewWindow, monitor: &crate::placement::Monitor, point: (i32, i32), size: (u32, u32)) {
+pub(crate) fn place_tray_popup(window: &tauri::WebviewWindow, monitor: &crate::placement::Monitor, point: (i32, i32), mut size: (u32, u32), initial: bool) {
     let Ok(gtk) = window.gtk_window() else { return; };
     let label = window.label();
-    LAYER.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
-    gtk.resize(size.0 as i32, size.1 as i32);
-    initialize_layer(window, &gtk, size);
+    const MARGIN: i32 = 8;
+    if initial {
+        LAYER.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+        initialize_layer(window, &gtk, size);
+    }
     if layered(label) {
+        size.0 = size.0.min(monitor.width.saturating_sub(MARGIN as u32).max(1));
+        size.1 = size.1.min(monitor.height.saturating_sub(MARGIN as u32).max(1));
+        gtk.set_size_request(size.0 as i32, size.1 as i32);
+        gtk.resize(1, 1);
+        if !initial { return; }
         let middle = monitor.x + monitor.width.saturating_sub(size.0) as i32 / 2;
         let left = point.0 < middle;
         let top = point.1 <= monitor.y + monitor.height.saturating_sub(size.1) as i32 / 2;
@@ -214,11 +221,12 @@ pub(crate) fn place_tray_popup(window: &tauri::WebviewWindow, monitor: &crate::p
             (true, true) => "Top left", (true, false) => "Top right",
             (false, true) => "Bottom left", (false, false) => "Bottom right",
         };
-        let options = Options { layer: "top".into(), margin: 8, monitor: Some(MonitorSelection::Name(monitor.name.clone())) };
+        let options = Options { layer: "top".into(), margin: MARGIN, monitor: Some(MonitorSelection::Name(monitor.name.clone())) };
         SETTINGS_OPEN.lock().unwrap_or_else(|e| e.into_inner()).insert(label.into(), true);
         apply(window, &options, corner);
     } else {
-        gtk.set_keep_above(true);
+        if initial { gtk.set_keep_above(true); }
+        gtk.resize(size.0 as i32, size.1 as i32);
         gtk.move_(point.0, point.1);
     }
 }
