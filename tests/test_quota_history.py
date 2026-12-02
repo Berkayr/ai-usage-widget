@@ -100,6 +100,23 @@ class ExportTests(unittest.TestCase):
                                      "text": "private conversation"}))
         (self.root / SAMPLE_FILE).write_text("\n".join(lines) + "\n")
 
+    def test_private_export_hides_normalized_organization_keys(self):
+        self.save_legacy_samples([(self.now, "gemini", "fictionalteam/model", 65),
+                                  (self.now, "gemini", "otherteam/model", 75)])
+        settings = self.root / "private.json"
+        settings.write_text('{"privacy":{"hide_account":true}}')
+        public = json.loads(self.run_cli("--export", "json").stdout)
+        self.assertIn("fictionalteam/model", {row["window"] for row in public})
+        with patch.dict(os.environ, AI_USAGE_DESKTOP_SETTINGS=str(settings)):
+            hidden = self.run_cli("--export", "json").stdout
+            csv_data = self.run_cli("--export", "csv").stdout
+        for data in (hidden, csv_data):
+            self.assertNotIn(b"fictionalteam", data)
+            self.assertNotIn(b"otherteam", data)
+        keys = {row["window"] for row in json.loads(hidden)}
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(keys, {row["window"] for row in csv.DictReader(io.StringIO(csv_data.decode()))})
+
     def test_legacy_samples_export_filters_ranges_and_private_fields(self):
         earlier = self.now - timedelta(days=2)
         self.save_legacy_samples([(self.now, "claude", "five_hour", 60),
@@ -139,6 +156,32 @@ class ExportTests(unittest.TestCase):
         payload = export_history([row(self.today, 20, window=window) for window in windows], "csv")
         cells = list(csv.DictReader(io.StringIO(payload.decode(), newline="")))
         self.assertEqual([cell["window"] for cell in cells], ["'" + window for window in windows])
+
+    def test_export_keeps_distinct_gemini_limits_with_the_same_window_id(self):
+        from quotacore.providers.gemini import windows_from_usage
+
+        windows, _ = windows_from_usage({"command": {"data": {"groups": [{"buckets": [
+            {"id": "shared", "window": "5h", "remaining_fraction": 0.5},
+            {"id": "shared", "window": "1d", "remaining_fraction": 0.2},
+        ]}]}}})
+        provider = {"id": "gemini", "state": "OK", "captured_at": self.now.isoformat(), "windows": windows}
+        append_samples([provider], self.now)
+        results = json.loads(self.run_cli("--export", "json").stdout)
+        self.assertEqual(len({entry["window"] for entry in results}), 2)
+        self.assertEqual({(entry["peak_used_percent"], entry["samples_count"]) for entry in results},
+                         {(50, 1), (80, 1)})
+
+    def test_purge_removes_snapshot_summary_and_cached_refresh_cannot_restore_it(self):
+        cached = {"generated_at": self.now.isoformat(), "providers": [{
+            "id": "gemini", "state": "STALE", "captured_at": self.now.isoformat(),
+            "quota_history": {"today": 80}, "windows": [],
+        }]}
+        path = self.root / "snapshot.json"
+        path.write_text(json.dumps(cached))
+        self.assertEqual(cli.main(["pace", "--purge"]), 0)
+        self.assertNotIn("quota_history", json.loads(path.read_text())["providers"][0])
+        updated = cli.store_snapshot(cached)
+        self.assertNotIn("quota_history", updated["providers"][0])
 
     def test_rollups_survive_raw_pruning_and_match_snapshot_summary(self):
         old = self.now - timedelta(days=13)

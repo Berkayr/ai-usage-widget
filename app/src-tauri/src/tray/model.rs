@@ -102,7 +102,8 @@ fn snapshot_usable(provider: &Value, snapshot: &Value, now: DateTime<Utc>) -> bo
         .as_str()
         .is_some_and(|state| state.eq_ignore_ascii_case("OK"))
         && provider["stale"].as_bool() != Some(true)
-        && timestamp(&snapshot["generated_at"]).is_none_or(|time| now - time <= MAX_AGE)
+        && timestamp(&snapshot["generated_at"])
+            .is_none_or(|time| time <= now && now - time <= MAX_AGE)
 }
 
 fn previous_usage(
@@ -120,12 +121,24 @@ fn previous_usage(
         .map(|value| value.clamp(0., 100.))
 }
 
+fn provider_capture(provider: &Value) -> Option<DateTime<Utc>> {
+    timestamp(&provider["captured_at"]).or_else(|| timestamp(&provider["last_success_at"]))
+}
+
+fn row_capture(provider: &Value, window: &Value) -> Option<DateTime<Utc>> {
+    match window.get("captured_at") {
+        Some(stamp) => timestamp(stamp),
+        None => provider_capture(provider),
+    }
+}
+
 fn fresh_window(provider: &Value, window: &Value, snapshot: &Value, now: DateTime<Utc>) -> bool {
     !window.is_null()
         && snapshot_usable(provider, snapshot, now)
-        && timestamp(&provider["captured_at"])
-            .or_else(|| timestamp(&provider["last_success_at"]))
-            .is_some_and(|captured| now - captured <= MAX_AGE)
+        && window["stale"] != true
+        && window["estimated"] != true
+        && provider_capture(provider).is_none_or(|captured| captured <= now)
+        && row_capture(provider, window).is_some_and(|captured| captured <= now && now - captured <= MAX_AGE)
         && timestamp(&window["resets_at"]).is_none_or(|end| end > now)
 }
 
@@ -148,7 +161,8 @@ pub(super) fn choice<'a>(
 ) -> Option<&'a Value> {
     if let Some(selected) = options
         .iter()
-        .find(|provider| provider["id"].as_str() == Some(settings.tray.provider.as_str()))
+        .find(|provider| provider["id"].as_str() == Some(settings.tray.provider.as_str())
+            && !provider["state"].as_str().is_some_and(|state| state.eq_ignore_ascii_case("AUTH_REQUIRED")))
     {
         return Some(*selected);
     }
@@ -166,6 +180,25 @@ pub(super) fn choice<'a>(
             .cmp(&b_live)
             .then_with(|| a_percent.total_cmp(&b_percent))
     })
+}
+
+fn limit_minutes(provider: &Value, window: &Value, now: DateTime<Utc>) -> Option<u64> {
+    let forecast = &window["forecast"];
+    let minutes = forecast["minutes_to_limit"].as_f64().filter(|m| *m >= 0. && m.is_finite())?;
+    if forecast["will_last"] != false {
+        return None;
+    }
+    let exhaustion = match forecast.get("exhausts_at") {
+        Some(value) => timestamp(value)?,
+        None => {
+            let computed = timestamp(&forecast["computed_at"]).or_else(|| row_capture(provider, window))?;
+            computed.checked_add_signed(Duration::try_milliseconds((minutes * 60_000.) as i64)?)?
+        }
+    };
+    if timestamp(&window["resets_at"]).is_some_and(|reset| exhaustion >= reset) {
+        return None;
+    }
+    Some(((exhaustion - now).num_milliseconds() as f64 / 60_000.).round().max(0.) as u64)
 }
 
 pub(super) fn tooltip(
@@ -188,10 +221,7 @@ pub(super) fn tooltip(
             let name: String = if settings.privacy.hide_account {
                 let index = snapshot["providers"].as_array().and_then(|providers|
                     providers.iter().position(|candidate| std::ptr::eq(candidate, *provider)));
-                crate::display_privacy::redact_label(
-                    name.into(), &crate::display_privacy::account_names(provider),
-                    &format!("Account {}", index.unwrap_or_default() + 1),
-                )
+                crate::display_privacy::provider_label(provider, index.unwrap_or_default())
             } else {
                 name.into()
             };
@@ -206,12 +236,7 @@ pub(super) fn tooltip(
                     time.with_timezone(&Local).format("%H:%M")
                 ));
             }
-            let forecast = &window["forecast"];
-            if let Some(minutes) = forecast["minutes_to_limit"]
-                .as_f64()
-                .filter(|m| *m >= 0. && forecast["will_last"].as_bool() == Some(false))
-            {
-                let minutes = minutes.round() as u64;
+            if let Some(minutes) = settings.show_forecast.then(|| limit_minutes(provider, window, now)).flatten() {
                 let unit = if minutes < 60 {
                     format!("{minutes}m")
                 } else {
@@ -416,4 +441,69 @@ mod tests {
         snapshot["providers"][1]["windows"][0]["used_percent"] = Value::Null;
         assert_eq!(selected(&snapshot, &settings), ("claude".into(), None));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn tray_usage_checks_stale_flags_and_future_row_and_snapshot_times() {
+    let now = timestamp(&serde_json::json!("2026-12-02T18:35:00Z")).unwrap();
+    let mut snapshot = serde_json::json!({"generated_at": now.to_rfc3339()});
+    let mut provider = serde_json::json!({"state": "OK", "captured_at": now.to_rfc3339()});
+    let mut window = serde_json::json!({"used_percent": 94, "stale": true});
+    assert_eq!(usage(&provider, &window, &snapshot, now), None);
+    window["stale"] = false.into();
+    let future = (now + Duration::minutes(1)).to_rfc3339();
+    window["captured_at"] = future.clone().into();
+    assert_eq!(usage(&provider, &window, &snapshot, now), None);
+    window.as_object_mut().unwrap().remove("captured_at");
+    provider["captured_at"] = future.clone().into();
+    assert_eq!(usage(&provider, &window, &snapshot, now), None);
+    provider["captured_at"] = now.to_rfc3339().into();
+    snapshot["generated_at"] = future.into();
+    assert_eq!(usage(&provider, &window, &snapshot, now), None);
+}
+
+#[cfg(test)]
+#[test]
+fn tooltip_counts_down_and_respects_the_forecast_setting() {
+    let now = timestamp(&serde_json::json!("2026-12-02T18:35:00Z")).unwrap();
+    let snapshot = serde_json::json!({"generated_at": now.to_rfc3339(), "providers": [{
+        "id": "claude", "state": "OK", "captured_at": now.to_rfc3339(), "windows": [{
+            "used_percent": 50, "resets_at": (now + Duration::hours(1)).to_rfc3339(),
+            "forecast": {"will_last": false, "minutes_to_limit": 6,
+                         "exhausts_at": (now + Duration::minutes(6)).to_rfc3339()}
+        }]
+    }]});
+    let mut settings = Settings::default();
+    let options = providers(&snapshot, &settings);
+    assert!(tooltip(&options, &settings, &snapshot, now).contains("limit ~6m"));
+    assert!(tooltip(&options, &settings, &snapshot, now + Duration::minutes(5)).contains("limit ~1m"));
+    settings.show_forecast = false;
+    assert!(!tooltip(&options, &settings, &snapshot, now).contains("limit ~"));
+}
+
+#[cfg(test)]
+#[test]
+fn configured_provider_that_needs_sign_in_falls_back_to_auto() {
+    let now = timestamp(&serde_json::json!("2026-12-02T18:35:00Z")).unwrap();
+    let snapshot = serde_json::json!({"generated_at": now.to_rfc3339(), "providers": [
+        {"id":"claude", "state":"AUTH_REQUIRED"},
+        {"id":"codex", "state":"OK", "captured_at":now.to_rfc3339(),
+         "windows":[{"kind":"session","used_percent":80}]}
+    ]});
+    let mut settings = Settings::default();
+    settings.tray.provider = "claude".into();
+    let options = providers(&snapshot, &settings);
+    assert_eq!(choice(&options, &settings, &snapshot, now).unwrap()["id"], "codex");
+}
+
+#[cfg(test)]
+#[test]
+fn tooltip_hides_dynamic_provider_label_without_account_metadata() {
+    let now = timestamp(&serde_json::json!("2026-12-02T18:35:00Z")).unwrap();
+    let snapshot = serde_json::json!({"providers":[{"id":"claude","state":"OK","label":"FictionalTeam"}]});
+    let options = [&snapshot["providers"][0]];
+    let mut settings = Settings::default();
+    settings.privacy.hide_account = true;
+    assert!(!tooltip(&options, &settings, &snapshot, now).contains("FictionalTeam"));
 }

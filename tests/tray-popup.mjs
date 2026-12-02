@@ -167,3 +167,38 @@ test('tray requests the natural height and updates it when provider rows change'
     ['resize_popup', {height: 248}]
   ]);
 });
+
+test('tray treats stale and future-dated quota rows as cached', () => {
+  const snapshot = fixture();
+  const provider = snapshot.providers[0];
+  Object.assign(provider.windows[2], {used_percent:94, stale:true, captured_at:new Date(now - 90 * 60000).toISOString()});
+  const settings = {showExtraWindows:true};
+  const render = () => renderTrayPopup(snapshot, settings, 'claude', now);
+  assert.match(render(), /Extra usage[\s\S]*?Cached · 1h ago/);
+  assert.doesNotMatch(render(), /94% used/);
+  for (const target of [provider.windows[0], provider, snapshot]) {
+    const field = target === snapshot ? 'generated_at' : 'captured_at';
+    const original = target[field];
+    target[field] = new Date(now + 60000).toISOString();
+    assert.doesNotMatch(render(), /<footer>Live/);
+    if (original === undefined) delete target[field];
+    else target[field] = original;
+  }
+});
+
+test('tray counts down to the forecast time and follows Show time to limit', () => {
+  const snapshot = fixture();
+  snapshot.providers[0].windows[0].forecast = {will_last:false, minutes_to_limit:6,
+    computed_at:new Date(now).toISOString(), exhausts_at:new Date(now + 6 * 60000).toISOString()};
+  assert.match(renderTrayPopup(snapshot, {}, 'claude', now), /Limit in ~6m/);
+  assert.match(renderTrayPopup(snapshot, {}, 'claude', now + 5 * 60000), /Limit in ~1m/);
+  assert.doesNotMatch(renderTrayPopup(snapshot, {showForecast:false}, 'claude', now), /Limit in/);
+});
+
+test('tray automatically switches when the configured provider needs sign-in', () => {
+  const snapshot = fixture();
+  snapshot.providers[0].state = 'AUTH_REQUIRED';
+  const settings = {tray:{provider:'claude'}};
+  assert.match(renderTrayPopup(snapshot, settings, undefined, now), /<h1[^>]*>Codex<\/h1>/);
+  assert.match(renderTrayPopup(snapshot, settings, 'claude', now), /Sign-in needed/);
+});

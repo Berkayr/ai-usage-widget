@@ -28,6 +28,8 @@ and minutes are null. Rates and pace deltas are in percentage points.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -41,6 +43,24 @@ CLAUDE_WINDOW_ALIASES = {"fiveHour": "five", "five_hour": "five",
 
 def canonical_window_id(provider, window):
     return CLAUDE_WINDOW_ALIASES.get(window, window) if provider == "claude" and isinstance(window, str) else window
+
+
+def identity_digest(*parts):
+    encoded = json.dumps(parts, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def account_key(provider):
+    account = provider.get("account")
+    if isinstance(account, dict):
+        for field in ("id", "account_id", "email", "organization", "organisation", "name", "label"):
+            value = account.get(field)
+            if isinstance(value, str) and value.strip():
+                account = value
+                break
+    if isinstance(account, str) and account.strip():
+        return identity_digest(provider.get("id"), account.strip())
+    return None
 
 
 def iso_now() -> str:

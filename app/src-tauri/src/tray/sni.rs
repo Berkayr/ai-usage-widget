@@ -7,6 +7,7 @@ use gtk::{
     gio,
     glib::{
         self,
+        translate::{from_glib_full, ToGlibPtr},
         variant::{ObjectPath, ToVariant},
         Variant,
     },
@@ -68,14 +69,40 @@ impl Drop for Export {
     }
 }
 
-thread_local! {
-    static EXPORT: RefCell<Option<Export>> = const { RefCell::new(None) };
+#[derive(Default)]
+struct WatcherState {
+    owner: Option<String>,
+    generation: u64,
+    probing: bool,
+    connecting: bool,
 }
 
-fn watcher() -> Option<String> {
-    let bus = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>).ok()?;
-    let owner = bus
-        .call_sync(
+thread_local! {
+    static EXPORT: RefCell<Option<Export>> = const { RefCell::new(None) };
+    static WATCHER_STATE: RefCell<WatcherState> = RefCell::default();
+}
+
+fn schedule_probe<T: 'static>(
+    context: &glib::MainContext,
+    probe: impl std::future::Future<Output = T> + 'static,
+    completed: impl FnOnce(T) + 'static,
+) {
+    context.spawn_local(async move { completed(probe.await) });
+}
+
+fn watcher_missing(error: &glib::Error) -> bool {
+    let remote: Option<glib::GString> = unsafe {
+        // GIO returns an owned string, or null for a local transport error.
+        from_glib_full(gio::ffi::g_dbus_error_get_remote_error(error.to_glib_none().0))
+    };
+    matches!(remote.as_ref().map(|name| name.as_str()),
+        Some("org.freedesktop.DBus.Error.NameHasNoOwner" | "org.freedesktop.DBus.Error.ServiceUnknown"))
+}
+
+async fn watcher() -> Option<Option<String>> {
+    let bus = gio::bus_get_future(gio::BusType::Session).await.ok()?;
+    let owner = match bus
+        .call_future(
             Some("org.freedesktop.DBus"),
             "/org/freedesktop/DBus",
             "org.freedesktop.DBus",
@@ -84,13 +111,15 @@ fn watcher() -> Option<String> {
             None,
             gio::DBusCallFlags::NONE,
             200,
-            None::<&gio::Cancellable>,
         )
-        .ok()?
-        .get::<(String,)>()?
-        .0;
-    let (registered,) = bus
-        .call_sync(
+        .await
+    {
+        Ok(value) => value.get::<(String,)>()?.0,
+        Err(error) if watcher_missing(&error) => return Some(None),
+        Err(_) => return None,
+    };
+    match bus
+        .call_future(
             Some(&owner),
             "/StatusNotifierWatcher",
             "org.freedesktop.DBus.Properties",
@@ -99,18 +128,80 @@ fn watcher() -> Option<String> {
             None,
             gio::DBusCallFlags::NONE,
             200,
-            None::<&gio::Cancellable>,
         )
-        .ok()?
-        .get::<(Variant,)>()?;
-    registered.get::<bool>()?.then_some(owner)
+        .await
+    {
+        Ok(value) => Some(value.get::<(Variant,)>()?.0.get::<bool>()?.then_some(owner)),
+        Err(error) if watcher_missing(&error) => Some(None),
+        // A slow host has not confirmed that it went away.
+        Err(_) => None,
+    }
+}
+
+pub(super) fn poll_watcher(app: &tauri::AppHandle) {
+    let Some(token) = WATCHER_STATE.with_borrow_mut(|state| {
+        if state.probing { return None; }
+        state.probing = true;
+        Some(state.generation)
+    }) else { return; };
+    let handle = app.clone();
+    schedule_probe(&glib::MainContext::default(), watcher(), move |observation| {
+        let changed = WATCHER_STATE.with_borrow_mut(|state| {
+            if state.generation != token { return false; }
+            state.probing = false;
+            let Some(owner) = observation else { return false; };
+            if owner.is_none() { unavailable("no StatusNotifier host"); }
+            if state.owner == owner { return false; }
+            state.owner = owner;
+            state.connecting = false;
+            state.generation = state.generation.wrapping_add(1);
+            true
+        });
+        if changed { super::reconcile(&handle); }
+    });
+}
+
+async fn connect_private_bus() -> Result<gio::DBusConnection, glib::Error> {
+    let address = gio::spawn_blocking(|| {
+        gio::dbus_address_get_for_bus_sync(gio::BusType::Session, None::<&gio::Cancellable>)
+    }).await.map_err(|_| glib::Error::new(gio::IOErrorEnum::Failed, "Session bus address unavailable"))??;
+    let flags = gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+        | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION;
+    gio::DBusConnection::for_address_future(&address, flags, None).await
+}
+
+fn start_export(app: &tauri::AppHandle, owner: String) {
+    let Some(token) = WATCHER_STATE.with_borrow_mut(|state| {
+        if state.connecting { return None; }
+        state.connecting = true;
+        Some(state.generation)
+    }) else { return; };
+    let handle = app.clone();
+    schedule_probe(&glib::MainContext::default(), connect_private_bus(), move |bus| {
+        let current = WATCHER_STATE.with_borrow_mut(|state| {
+            if state.generation != token { return false; }
+            state.connecting = false;
+            true
+        });
+        if !current { return; }
+        let export = bus.and_then(|bus| STATE.with_borrow(|state| {
+            let display = state.display.as_ref().expect("display exists for the current watcher");
+            Export::create(&handle, display, owner, bus)
+        }));
+        match export {
+            Ok(export) => EXPORT.with_borrow_mut(|current| *current = Some(export)),
+            Err(error) => unavailable(&error.to_string()),
+        }
+    });
 }
 
 pub(super) fn reconcile(app: &tauri::AppHandle, display: Option<&Display>, changed: bool) -> bool {
-    let owner = display.and_then(|_| watcher());
-    if display.is_some() && owner.is_none() {
-        unavailable("no StatusNotifier host");
-    }
+    let owner = WATCHER_STATE.with_borrow_mut(|state| {
+        if display.is_none() {
+            *state = WatcherState { generation: state.generation.wrapping_add(1), ..Default::default() };
+        }
+        state.owner.clone()
+    });
     EXPORT.with_borrow_mut(|current| {
         if current.as_ref().map(|export| &export.watcher) != owner.as_ref() {
             *current = None;
@@ -119,15 +210,10 @@ pub(super) fn reconcile(app: &tauri::AppHandle, display: Option<&Display>, chang
             return false;
         };
         if let Some(export) = current {
-            if changed {
-                export.update(display);
-            }
+            if changed { export.update(display); }
             return export.registered;
         }
-        match Export::create(app, display, owner) {
-            Ok(export) => *current = Some(export),
-            Err(error) => unavailable(&error.to_string()),
-        }
+        start_export(app, owner);
         false
     })
 }
@@ -179,17 +265,8 @@ impl Export {
         app: &tauri::AppHandle,
         display: &Display,
         watcher: String,
+        bus: gio::DBusConnection,
     ) -> Result<Self, glib::Error> {
-        let address =
-            gio::dbus_address_get_for_bus_sync(gio::BusType::Session, None::<&gio::Cancellable>)?;
-        let flags = gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
-            | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION;
-        let bus = gio::DBusConnection::for_address_sync(
-            &address,
-            flags,
-            None,
-            None::<&gio::Cancellable>,
-        )?;
         bus.set_exit_on_close(false);
         let export = Self {
             bus,
@@ -380,6 +457,19 @@ fn menu_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_watcher_probe_yields_to_the_main_context() {
+        let context = glib::MainContext::new();
+        let completed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let result = completed.clone();
+        let timer = glib::timeout_future(Duration::from_millis(50));
+        schedule_probe(&context, timer, move |()| result.set(true));
+        assert!(!completed.get(), "watcher polling blocked until the probe completed");
+        while !completed.get() {
+            context.iteration(true);
+        }
+    }
 
     #[test]
     fn menu_layout_encodes_dbusmenu_rows() {

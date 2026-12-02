@@ -55,9 +55,15 @@ def collect() -> dict:
         records[-1].pop("service_status", None)
         records[-1].update(category=meta["category"], experimental=meta["experimental"], auth=meta["auth"])
     if setting_enabled(desktop_settings(), "status_badge", "enabled"):
-        from .service_status import attach_service_status
-        attach_service_status(records)
+        from .service_status import attach_cached_status
+        attach_cached_status(records)
     return snapshot(records)
+
+
+def _schedule_service_status(result):
+    if setting_enabled(desktop_settings(), "status_badge", "enabled"):
+        from .service_status import schedule_status_refresh
+        schedule_status_refresh(result.get("providers", []))
 
 
 def printable_snapshot(result):
@@ -68,11 +74,15 @@ def printable_snapshot(result):
 
 
 def write_snapshot(notification_batch: list | None = None) -> dict:
-    from .notifications import record_refresh
+    from .notifications import pending_events, record_refresh
 
     result = collect()
-    persisted = store_snapshot(result)
-    events = record_refresh(persisted, datetime.now().astimezone())
+    observations = []
+    persisted = store_snapshot(result, observations=observations)
+    _schedule_service_status(persisted)
+    now = datetime.now().astimezone()
+    record_refresh(observations[0], now)
+    events = pending_events()
     if notification_batch is not None:
         notification_batch.extend(events)
     elif events:
@@ -81,7 +91,7 @@ def write_snapshot(notification_batch: list | None = None) -> dict:
     return persisted
 
 
-def store_snapshot(result: dict) -> dict:
+def store_snapshot(result: dict, *, observations=None) -> dict:
     """Keep the file/inotify quiet when only generation or computation stamps changed.
 
     Provider timestamps remain significant: a successful fresh observation must
@@ -91,23 +101,116 @@ def store_snapshot(result: dict) -> dict:
     from .quota_history import local_day, summaries
 
     now = datetime.now(timezone.utc)
-    samples, daily = append_observations(result.get("providers"), now)
-    result = attach_forecasts(result, now, samples)
-    if daily:
-        history = summaries(daily, local_day(now.timestamp()))
-        for provider in result.get("providers", []):
-            if isinstance(provider, dict) and provider.get("id") in history and provider.get("state") != "DISABLED":
-                provider["quota_history"] = history[provider["id"]]
     path = data_path("snapshot.json")
-    try:
-        prior = json.loads(path.read_text(encoding="utf-8"))
-        if (isinstance(prior, dict) and isinstance(prior.get("generated_at"), str)
-                and snapshot_content(prior) == snapshot_content(result)):
+    with file_lock(path):
+        prior = _read_snapshot(path)
+        samples, daily = append_observations(result.get("providers"), now)
+        observed = attach_forecasts(result, now, samples)
+        if observations is not None:
+            observations.append(observed)
+        result = _newest_providers(prior, observed)
+        result = _with_quota_history(result, summaries(daily, local_day(now.timestamp())))
+        if isinstance(prior.get("generated_at"), str) and snapshot_content(prior) == snapshot_content(result):
             return prior
-    except (OSError, ValueError):
-        pass
-    atomic_json(path, result)
+        atomic_json(path, result)
+        return result
+
+
+def _with_quota_history(snapshot_value, summaries):
+    if not isinstance(snapshot_value.get("providers"), list):
+        return snapshot_value
+    providers = []
+    for provider in snapshot_value["providers"]:
+        if isinstance(provider, dict):
+            provider = provider.copy()
+            provider.pop("quota_history", None)
+            pid = provider.get("id")
+            if isinstance(pid, str) and pid in summaries and provider.get("state") != "DISABLED":
+                provider["quota_history"] = summaries[pid]
+        providers.append(provider)
+    return dict(snapshot_value, providers=providers)
+
+
+def _purge_pace():
+    from .forecast import SAMPLE_FILE
+
+    path = data_path("snapshot.json")
+    with file_lock(path):
+        sample_path = data_path(SAMPLE_FILE)
+        with file_lock(sample_path):
+            sample_path.unlink(missing_ok=True)
+        prior = _read_snapshot(path)
+        cleaned = _with_quota_history(prior, {})
+        if cleaned != prior:
+            atomic_json(path, cleaned)
+        for name in ("pace-log.jsonl", "pace-state.json"):
+            data_path(name).unlink(missing_ok=True)
+
+
+def _read_snapshot(path):
+    try:
+        return read_json_store(path)
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
+def _newest_row_captures(old, record):
+    from .forecast import _capture, _objects, _window_key
+    from .schema import account_key
+
+    if account_key(old) != account_key(record):
+        return record
+    result = record.copy()
+    for field in ("windows", "meters", "limit_meters"):
+        if not isinstance(record.get(field), list) or not isinstance(old.get(field), list):
+            continue
+        previous = {_window_key(old, row): row for row in _objects(old[field])}
+        rows = []
+        for row in record[field]:
+            if isinstance(row, dict):
+                earlier = previous.get(_window_key(record, row))
+                captured = _capture(record, row, None)
+                stored = _capture(old, earlier, None) if earlier else None
+                if stored is not None and captured is not None and stored > captured:
+                    from .providers.common import can_write_snapshot_value
+                    if can_write_snapshot_value(earlier):
+                        row = dict(earlier, captured_at=stored.isoformat())
+            rows.append(row)
+        result[field] = rows
     return result
+
+
+def _newest_providers(prior, result):
+    from .pace import _date
+
+    def capture(record):
+        return _date(record.get("captured_at") or record.get("last_success_at"))
+
+    previous = prior.get("providers")
+    providers = result.get("providers")
+    if _date(prior.get("generated_at")) is None or not isinstance(previous, list) or not isinstance(providers, list):
+        return result
+    old_records = {record.get("id"): record for record in previous
+                   if isinstance(record, dict) and isinstance(record.get("id"), str)}
+    merged = []
+    for record in providers:
+        if isinstance(record, dict) and isinstance(record.get("id"), str) and record.get("state") != "DISABLED":
+            old = old_records.get(record["id"], {})
+            incoming, stored = capture(record), capture(old)
+            if stored is not None and incoming is not None and stored > incoming:
+                from .providers.common import can_write_snapshot_value
+                if can_write_snapshot_value(old):
+                    if record.get("state") == "OK" and not record.get("stale"):
+                        record = old
+                    else:
+                        # An availability failure can be new even when its fallback reading is older.
+                        record = dict(record, **{key: old[key] for key in
+                                      ("captured_at", "last_success_at", "windows", "meters", "limit_meters")
+                                      if key in old})
+            elif old:
+                record = _newest_row_captures(old, record)
+        merged.append(record)
+    return dict(result, providers=merged)
 
 
 def _quota_history(args):
@@ -223,6 +326,7 @@ def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
         atomic_json(state_path, {"profiles": {p["id"]: p["profile"] for p in report["providers"]}, "last": report})
     else:
         atomic_json(state_path, {"profiles": {p["id"]: p["profile"] for p in report["providers"]}, "last": previous_record})
+    report = printable_snapshot(report)
     if mode == "json":
         print(json.dumps(report, ensure_ascii=False, indent=2))
     elif mode == "line":
@@ -419,7 +523,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--providers must be a comma-separated list of known provider IDs")
         print(render(args.format, providers, args.window))
     elif args.command == "snapshot":
-        print(json.dumps(printable_snapshot(collect()), ensure_ascii=False, indent=2))
+        result = collect()
+        print(json.dumps(printable_snapshot(result), ensure_ascii=False, indent=2))
+        _schedule_service_status(result)
     elif args.command == "write":
         if args.notification_batch:
             events = []
@@ -490,12 +596,7 @@ def main(argv: list[str] | None = None) -> int:
         print(render_status(args.json))
     elif args.command == "pace":
         if args.purge:
-            from .forecast import SAMPLE_FILE
-            sample_path = data_path(SAMPLE_FILE)
-            with file_lock(sample_path):
-                sample_path.unlink(missing_ok=True)
-            for name in ("pace-log.jsonl", "pace-state.json"):
-                data_path(name).unlink(missing_ok=True)
+            _purge_pace()
             return 0
         if args.from_file:
             try:

@@ -1,3 +1,4 @@
+import {providerDataKey} from './display-privacy.js';
 import { pctOf } from './themes/dot-matrix/render.js';
 
 export function providersInSnapshot(snapshot) {
@@ -34,7 +35,7 @@ export function arrangeCards(root, providers, settings) {
   document.documentElement.dataset.featuredLayout = hero ? settings.featuredPosition || 'bottom' : 'none';
   cards.forEach((card, i) => {
     card.classList.toggle('featured-provider', hero != null && providers[i] === hero);
-    card.dataset.provider = providers[i]?.id || '';
+    card.dataset.provider = providerDataKey(providers[i]?.id || '', i, settings);
   });
   const featured = settings.shape === 'square' ? cards[providers.indexOf(featuredProvider(providers, settings))] : root.querySelector('.featured-provider');
   if (featured) settings.featuredPosition === 'top' ? root.prepend(featured) : root.append(featured);

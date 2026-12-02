@@ -71,7 +71,8 @@ def _write_claude_observation(result: dict[str, Any]):
         if previous_epoch is not None and result["epoch"] < previous_epoch <= time.time():
             return
         atomic_json(path, result)
-        provider = {"id": "claude", "state": "OK", "windows": claude_windows(result)}
+        provider = {"id": "claude", "state": "OK", "captured_at": timestamp(result["epoch"]),
+                    "windows": claude_windows(result)}
         return append_samples([provider], datetime.fromtimestamp(result["epoch"], timezone.utc))
 
 

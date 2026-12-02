@@ -451,13 +451,55 @@ fn parse_settings(data: &[u8]) -> Settings {
     }
     settings
 }
+fn encode_settings(settings: &Settings, saved: &[u8]) -> serde_json::Result<Vec<u8>> {
+    let mut value = serde_json::to_value(settings)?;
+    if let Ok(raw) = serde_json::from_slice::<Value>(saved) {
+        let known = serde_json::to_value(parse_settings(saved))?;
+        preserve_unknown_settings(&raw, &known, &mut value, "");
+    }
+    serde_json::to_vec_pretty(&value)
+}
+
+fn preserve_unknown_settings(raw: &Value, known: &Value, value: &mut Value, section: &str) {
+    if matches!(section, "limitVisibility" | "providerColors") { return; }
+    match (raw, known, value) {
+        (Value::Object(raw), Value::Object(known), Value::Object(value)) => {
+            for (key, saved) in raw {
+                if let Some(field) = known.get(key) {
+                    if let Some(current) = value.get_mut(key) {
+                        preserve_unknown_settings(saved, field, current, key);
+                    }
+                } else if !(section == "placement" && matches!(key.as_str(), "xRatio" | "yRatio")
+                    || section.is_empty() && matches!(key.as_str(), "widgets" | "stripLayoutVersion" | "paletteLoadError"))
+                {
+                    value.entry(key.clone()).or_insert_with(|| saved.clone());
+                }
+            }
+        }
+        (Value::Array(raw), Value::Array(known), Value::Array(value))
+            if matches!(section, "widgets" | "userPalettes") =>
+        {
+            for current in value {
+                let id = current["id"].clone();
+                if let (Some(saved), Some(field)) = (raw.iter().find(|row| row["id"] == id),
+                                                      known.iter().find(|row| row["id"] == id)) {
+                    preserve_unknown_settings(saved, field, current, section);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn save_settings(app: tauri::AppHandle, mut settings: Settings) -> Result<(), String> {
     user_palettes::validate(&settings.user_palettes)?;
     settings.taskbar.color_mode=settings.color_mode.clone();
     settings.taskbar.dot_count=settings.dot_count;
     settings.tray.hide_widget &= settings.tray.enabled;
-    let check_service = settings.status_badge.enabled && !load_settings().status_badge.enabled;
-    private_write(settings_path(), serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?)?;
+    let path = settings_path();
+    let saved = fs::read(&path).unwrap_or_default();
+    let check_service = settings.status_badge.enabled && !parse_settings(&saved).status_badge.enabled;
+    private_write(path, encode_settings(&settings, &saved).map_err(|e| e.to_string())?)?;
     if check_service {
         let handle = app.clone();
         thread::spawn(move || {
@@ -811,6 +853,30 @@ mod settings_tests {
         let requested = Instant::now();
         assert!(std::panic::catch_unwind(|| refresh_with(&last, requested, || panic!("Synthetic collector panic"))).is_err());
         assert_eq!(refresh_with(&last, requested, || Ok(None)), Ok(None));
+    }
+
+    #[test]
+    fn saving_known_settings_preserves_future_keys_in_the_saved_file() {
+        let saved = br#"{
+            "futureRoot": {"kind":"test"},
+            "theme":"terminal",
+            "limitVisibility":{"claude/main":true},
+            "notifications":{"enabled":true,"futureOption":"retained","webhook":{"futureChannel":7}},
+            "widgets":[{"id":"test","name":"Secondary","placement":{"monitor":"Test screen"},
+                        "overrides":{"theme":"terminal","futureOverride":{"value":true}}}]
+        }"#;
+        let mut settings = parse_settings(saved);
+        settings.theme = "system".into();
+        settings.limit_visibility.clear();
+        settings.widgets[0].overrides.remove("theme");
+        let value: Value = serde_json::from_slice(&encode_settings(&settings, saved).unwrap()).unwrap();
+        assert_eq!(value["theme"], "system");
+        assert_eq!(value["futureRoot"]["kind"], "test");
+        assert_eq!(value["notifications"]["enabled"], true);
+        assert_eq!(value["notifications"]["futureOption"], "retained");
+        assert_eq!(value["notifications"]["webhook"]["futureChannel"], 7);
+        assert_eq!(value["limitVisibility"], json!({}));
+        assert_eq!(value["widgets"][0]["overrides"], json!({"futureOverride":{"value":true}}));
     }
 
     #[test]

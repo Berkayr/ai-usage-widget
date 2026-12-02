@@ -46,20 +46,28 @@ def _read_object(path: Path) -> dict[str, Any]:
 
 def desktop_settings():
     """Read the desktop app settings without initializing or writing them."""
-    if os.environ.get("AI_USAGE_DESKTOP_SETTINGS"):
-        path = Path(os.environ["AI_USAGE_DESKTOP_SETTINGS"])
-    elif os.name == "nt":
-        root = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
-        path = root / "ai-usage" / "settings.json"
-    elif sys.platform == "darwin":
-        path = Path.home() / "Library" / "Application Support" / "ai-usage" / "settings.json"
-    else:
-        # The app ignores a relative XDG path, as the specification requires.
-        root = Path(os.environ.get("XDG_CONFIG_HOME") or "")
-        if not root.is_absolute():
-            root = Path.home() / ".config"
-        path = root / "ai-usage" / "settings.json"
+    override = os.environ.get("AI_USAGE_DESKTOP_SETTINGS") or os.environ.get("QUOTACORE_DESKTOP_SETTINGS")
     try:
+        if override:
+            return _read_object(Path(override).expanduser())
+        if os.environ.get("QUOTACORE_HOME"):
+            home_settings = config_dir() / "settings.json"
+            try:
+                return _read_object(home_settings)
+            except FileNotFoundError:
+                # A separate state directory can still use the desktop configuration.
+                pass
+        if os.name == "nt":
+            root = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+            path = root / "ai-usage" / "settings.json"
+        elif sys.platform == "darwin":
+            path = Path.home() / "Library" / "Application Support" / "ai-usage" / "settings.json"
+        else:
+            # The app ignores a relative XDG path, as the specification requires.
+            root = Path(os.environ.get("XDG_CONFIG_HOME") or "")
+            if not root.is_absolute():
+                root = Path.home() / ".config"
+            path = root / "ai-usage" / "settings.json"
         return _read_object(path)
     except (OSError, ValueError, TypeError, RecursionError):
         return {}

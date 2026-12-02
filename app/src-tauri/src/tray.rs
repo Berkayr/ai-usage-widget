@@ -122,7 +122,12 @@ fn poll(app: &tauri::AppHandle) {
             std::thread::sleep(Duration::from_secs(3));
             if TRAY_ENABLED.load(Ordering::Relaxed) {
                 let handle = app.clone();
-                let _ = app.run_on_main_thread(move || reconcile(&handle));
+                let _ = app.run_on_main_thread(move || {
+                    if !TRAY_ENABLED.load(Ordering::Relaxed) { return; }
+                    #[cfg(target_os = "linux")]
+                    sni::poll_watcher(&handle);
+                    reconcile(&handle);
+                });
             }
         });
     });
@@ -148,6 +153,8 @@ pub(crate) fn update_settings(app: &tauri::AppHandle, settings: &Settings) {
             }
         });
         reconcile(&handle);
+        #[cfg(target_os = "linux")]
+        if enabled && !was_enabled { sni::poll_watcher(&handle); }
         let _ = handle.emit_to(POPUP, "settings-preview", &settings);
     });
 }

@@ -94,13 +94,18 @@ and a 1 MiB response limit. Requests send the standard Host header and a
 generic `User-Agent: AI Usage`. They carry no cookies, credentials or account
 identifiers and follow no redirects. A local `service-status.json` cache limits
 attempts, including failures, to one per site per ten minutes across collectors.
-Failures suppress the badge and leave quota state independent. A badge opens a
-fixed public status page in the system browser when selected.
+Status requests run in a background process after quota publication. Failures
+suppress the badge. A badge opens a fixed public status page in the system
+browser when selected.
 
 **Hide account details** also defaults off. It redacts display data for the
-widget, tray popup, tooltips, Settings preview and terminal output.
+widget, tray popup, tooltips, Settings preview and terminal output. The display
+suppresses plan text and uses generic names for provider-supplied quota labels.
 `quotacore status --json` sets `account` to null, and `status --line` keeps
-its plain-text format. This setting leaves the private local storage intact.
+its plain-text format. Shared quota history exports use locally keyed, opaque
+window and pool identifiers while privacy is on. The original measurements and
+provider labels can remain in private local state, including the snapshot and
+pace log.
 
 ## Local storage
 
@@ -116,8 +121,9 @@ take ownership, and malware running as the same user can read these files.
 | --- | --- |
 | `config.json` | Provider consent, enabled flags, display ordering, interval |
 | `secrets.json` | Optional OpenRouter, DeepSeek, Z.ai, Moonshot, SiliconFlow, OpenAI Admin and Anthropic Admin keys and notification webhook URL, plaintext |
-| `notification-state.json`, `notification-delivery.json` | Optional notification rule state and failure timestamps, private local files |
+| `notification-state.json`, `notification-state.backup.json`, `notification-delivery.json` | Optional notification rule state, delivery queue and failure timestamps, private local files |
 | `snapshot.json` | Plan labels, usage/balances, reset/capture times, source, state, error summaries |
+| `history-export.key` | Local key used to derive opaque identifiers in private history exports |
 | `claude-observation.json`, `gemini-kota.json` | Quota fields extracted from explicitly supplied hooks or Gemini refresh |
 | `pace-log.jsonl`, `pace-state.json` | Usage timing, percentages, profiles, reset events and pacing state |
 | `usage-samples.jsonl` | Observation time, provider and window IDs, quota percentage and reset time, plus local daily quota peaks and sample counts |

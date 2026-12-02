@@ -58,3 +58,28 @@ test('privacy controls account strings in widget, tray and Settings data, includ
   assert.ok(!JSON.stringify(projected).includes(email));
   assert.equal(snapshot.providers[0].account.email, email);
 });
+
+test('privacy hides standalone plans and scoped quota text without account metadata', () => {
+  const hidden = {privacy:{hide_account:true}, showExtraWindows:true};
+  const data = structuredClone(snapshot);
+  const provider = data.providers[0];
+  delete provider.account;
+  provider.label = 'FictionalTeam';
+  provider.plan = 'FictionalTeam enterprise';
+  provider.windows[0].pool = {id:'fictionalteam', label:'FictionalTeam'};
+  provider.windows[0].label = 'FictionalTeam model';
+  for (const render of [widget, popup]) {
+    assert.match(render({...hidden, privacy:{}}, data), /FictionalTeam/);
+    assert.doesNotMatch(render(hidden, data), /fictionalteam/i);
+  }
+});
+
+test('private round widget keeps derived provider identifiers out of HTML attributes', () => {
+  const data = structuredClone(snapshot);
+  const provider = data.providers[0];
+  Object.assign(provider, {id:'claude~fictionalteam', baseId:'claude', label:'FictionalTeam'});
+  provider.windows[0].kind = 'session';
+  const root = {};
+  renderRound(root, data, {shape:'circle', privacy:{hide_account:true}}, now);
+  assert.doesNotMatch(root.innerHTML, /fictionalteam/i);
+});

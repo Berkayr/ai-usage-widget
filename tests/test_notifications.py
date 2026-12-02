@@ -34,6 +34,37 @@ def snapshot(now, used, *, reset=None, length=300, provider=None, **window):
 
 
 class DecisionTests(unittest.TestCase):
+    def test_account_switch_starts_a_new_threshold_baseline(self):
+        a = {"account": {"name": "Fictional Alice"}}
+        b = {"account": {"name": "Fictional Bob"}}
+        _, state = decide({}, snapshot(NOW, 67, provider=a), settings(), NOW)
+        later = NOW + timedelta(seconds=1)
+        events, switched = decide(state, snapshot(later, 72, provider=b), settings(), later)
+        self.assertEqual(events, [])
+        self.assertEqual(len(switched), 2)
+        self.assertNotIn("Fictional", json.dumps(switched))
+
+    def test_threshold_survives_wall_clock_moving_backwards(self):
+        _, state = decide({}, snapshot(NOW, 62), settings(), NOW)
+        now = NOW - timedelta(hours=1)
+        events, state = decide(state, snapshot(now, 73), settings(), now)
+        self.assertEqual([event["level"] for event in events], [70])
+        later = now + timedelta(minutes=5)
+        self.assertEqual(decide(state, snapshot(later, 74), settings(), later)[0], [])
+
+    def test_reset_alert_survives_first_post_reset_reading_without_deadline(self):
+        end = NOW + timedelta(minutes=5)
+        _, state = decide({}, snapshot(NOW, 80, reset=end), settings(), NOW)
+        for minutes in (1, 2):
+            now = end + timedelta(minutes=minutes)
+            events, state = decide(state, snapshot(now, 2, resets_at=None), settings(), now)
+            self.assertEqual(events, [])
+        now = end + timedelta(minutes=3)
+        current = snapshot(now, 3, reset=end + timedelta(hours=5))
+        events, state = decide(state, current, settings(), now)
+        self.assertEqual([event["kind"] for event in events], ["reset"])
+        self.assertEqual(decide(state, current, settings(), now)[0], [])
+
     def test_upward_thresholds_dedup_and_rearm_after_usage_falls(self):
         state = {}
         for seconds, used, expected in ((0, 69, []), (1, 90, [70, 90]), (2, 90, []),
@@ -71,6 +102,18 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(decide(state, snapshot(NOW, 65), settings(), later), ([], state))
         updated = snapshot(later, 90, reset=NOW + timedelta(hours=6))
         self.assertEqual(decide(state, updated, settings(), later)[0], [])
+
+    def test_forecast_horizon_cap_cannot_trigger_early_warning(self):
+        from quotacore.forecast import attach_forecasts
+
+        reset = NOW + timedelta(days=51)
+        current = attach_forecasts(snapshot(NOW, 50, reset=reset, length=100 * 1440), NOW, [])
+        window = current["providers"][0]["windows"][0]
+        self.assertEqual(window["forecast"]["minutes_to_limit"], 30 * 1440)
+        events, _ = decide({}, current, settings(forecast_lead_minutes=7 * 1440), NOW)
+        self.assertEqual(events, [])
+        self.assertEqual([e["kind"] for e in decide({}, current, settings(forecast_lead_minutes=1440), NOW)[0]],
+                         ["forecast"])
 
     def test_forecast_requires_valid_fresh_exhaustion_and_lead(self):
         good = {"method": "recent", "minutes_to_limit": 30, "will_last": False,
@@ -129,6 +172,16 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual([e["level"] for e in decide(visible_state, snapshot(NOW, 100, **extra), opts, NOW)[0]],
                          [70, 90, 100])
 
+    def test_secondary_widget_can_make_a_hidden_pool_eligible_for_alerts(self):
+        extra = {"pool": {"id": "extra"}, "hidden_by_default": True}
+        opts = settings() | {"showExtraWindows": False, "widgets": [
+            {"id": "secondary", "overrides": {"showExtraWindows": True}}
+        ]}
+        _, state = decide({}, snapshot(NOW, 65, **extra), opts, NOW)
+        later = NOW + timedelta(seconds=1)
+        events, _ = decide(state, snapshot(later, 72, **extra), opts, later)
+        self.assertEqual([event["level"] for event in events], [70])
+
     def test_quiet_hours_drop_other_events_and_defer_only_still_full_limit(self):
         local = timezone(timedelta(hours=2))
         before = NOW.replace(hour=21).astimezone(local)
@@ -173,6 +226,31 @@ class StorageTests(unittest.TestCase):
                                       "QUOTACORE_DESKTOP_SETTINGS": str(self.root / "settings.json")})
         env.start()
         self.addCleanup(env.stop)
+
+    def test_failed_webhook_is_retried_without_repeating_successes_or_dropping_thresholds(self):
+        now = datetime.now().astimezone()
+        end = now + timedelta(hours=1)
+        options = settings(forecast=False, webhook={"enabled": True})
+        (self.root / "settings.json").write_text(json.dumps(options))
+        with patch.object(cli, "collect", return_value=snapshot(now, 60, reset=end)):
+            cli.write_snapshot([])
+        with patch.object(cli, "collect", return_value=snapshot(now, 100, reset=end)):
+            initial = []
+            cli.write_snapshot(initial)
+            with patch.object(delivery, "send_desktop", return_value=True) as desktop, \
+                    patch.object(delivery, "saved_webhook", return_value="https://example.test"), \
+                    patch.object(delivery, "send_webhook", side_effect=[False, True, True, True]) as webhook:
+                self.assertFalse(delivery.deliver(initial)["results"]["webhook"])
+                retry = []
+                cli.write_snapshot(retry)
+                self.assertEqual([event["level"] for event in retry], [70])
+                self.assertTrue(delivery.deliver(retry)["results"]["webhook"])
+                self.assertEqual(desktop.call_count, 3)
+                bodies = [delivery.webhook_payload(call.args[2], "json") for call in webhook.call_args_list]
+                self.assertEqual([body["level"] for body in bodies], [70, 90, 100, 70])
+            drained = []
+            cli.write_snapshot(drained)
+            self.assertEqual(drained, [])
 
     def test_default_off_and_write_preserves_state_and_separates_delivery(self):
         now = datetime.now().astimezone()
@@ -237,6 +315,59 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(delivery.set_webhook(None))
         self.assertEqual(json.loads(path.read_text()), {"claude": "other-key"})
 
+    def test_live_refresh_can_alert_after_clock_rewind_without_replacing_newer_snapshot(self):
+        end = NOW + timedelta(hours=5)
+        (self.root / "settings.json").write_text(json.dumps(settings()))
+        with patch.object(cli, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = NOW
+            with patch.object(cli, "collect", return_value=snapshot(NOW, 62, reset=end)):
+                cli.write_snapshot([])
+            rewound = NOW - timedelta(hours=1)
+            clock.now.return_value = rewound
+            batch = []
+            with patch.object(cli, "collect", return_value=snapshot(rewound, 73, reset=end)):
+                published = cli.write_snapshot(batch)
+        self.assertEqual(published["providers"][0]["captured_at"], NOW.isoformat())
+        self.assertEqual([event["level"] for event in batch], [70])
+
+    def test_corrupted_primary_does_not_repeat_a_delivered_alert(self):
+        now = datetime.now().astimezone()
+        current = snapshot(now, 10, reset=now + timedelta(hours=6), length=10080)
+        (self.root / "settings.json").write_text(json.dumps(settings()))
+        path = self.root / STATE_FILE
+        with patch.object(cli, "collect", return_value=current), \
+                patch.object(delivery, "send_desktop", return_value=True) as delivered:
+            initial = []
+            cli.write_snapshot(initial)
+            self.assertEqual([event["kind"] for event in initial], ["use_or_lose"])
+            delivery.deliver(initial)
+            for _ in range(2):
+                path.write_text('{"truncated"')
+                batch = []
+                cli.write_snapshot(batch)
+                self.assertEqual(batch, [])
+            backup = path.with_name("notification-state.backup.json")
+            backup.write_text('{"truncated"')
+            cli.write_snapshot(batch)
+            self.assertEqual(batch, [])
+            self.assertEqual(delivered.call_count, 1)
+
+    def test_pre_change_notification_state_keeps_baseline_and_fired_events(self):
+        now = datetime.now().astimezone()
+        end = now + timedelta(hours=6)
+        (self.root / "settings.json").write_text(json.dumps(settings()))
+        state = {json.dumps(["claude", "main", "five"]): {
+            "used": 62, "captured": (now - timedelta(minutes=1)).isoformat(),
+            "reset": end.isoformat(), "pending_100": False, "fired": ["use_or_lose"]}}
+        path = self.root / STATE_FILE
+        path.write_text(json.dumps(state))
+        result = record_refresh(snapshot(now, 72, reset=end), now)
+        self.assertEqual([event["level"] for event in result], [70])
+        migrated = json.loads(path.read_text())
+        self.assertNotIn(next(iter(state)), migrated)
+        self.assertIn("use_or_lose", next(row["fired"] for row in migrated.values()
+                                         if isinstance(row, dict) and "fired" in row))
+
     def test_failures_logged_once_until_recovery(self):
         self.assertEqual(delivery._failures({"desktop": False, "webhook": False}), ["desktop", "webhook"])
         self.assertEqual(delivery._failures({"desktop": False, "webhook": False}), [])
@@ -282,7 +413,7 @@ class WebhookTests(unittest.TestCase):
         for format in ("json", "slack", "discord"):
             self.assertTrue(delivery.send_webhook(self.endpoint + "/" + format, format, event))
         for (path, content_type, payload), expected in zip(self.received,
-                ({"provider", "window", "used_percent", "resets_at", "kind"}, {"text"}, {"content"})):
+                ({"provider", "window", "used_percent", "resets_at", "kind", "level"}, {"text"}, {"content"})):
             self.assertEqual(content_type, "application/json")
             self.assertEqual(set(payload), expected, path)
             self.assertNotIn("Hidden Account", json.dumps(payload))
@@ -304,6 +435,26 @@ class WebhookTests(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 1)
         self.assertEqual([row[0] for row in self.received], ["/slow-secret-token"])
         self.assertEqual(stderr.getvalue(), "")
+
+
+class SettingsResolutionTests(unittest.TestCase):
+    def test_both_cli_settings_readers_use_aliases_and_home_fallback(self):
+        from quotacore import notifications, paths
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            expected = {"privacy": {"hide_account": True}, "notifications": {"enabled": True}}
+            path.write_text(json.dumps(expected))
+            for alias in ("AI_USAGE_DESKTOP_SETTINGS", "QUOTACORE_DESKTOP_SETTINGS", None):
+                env = {"QUOTACORE_HOME": directory}
+                if alias is not None:
+                    env[alias] = str(path.with_name("override.json"))
+                    path.with_name("override.json").write_text(path.read_text())
+                    path.unlink(missing_ok=True)
+                with self.subTest(alias=alias), patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(paths.desktop_settings(), expected)
+                    self.assertEqual(notifications.desktop_settings(), expected)
+                path.write_text(json.dumps(expected))
 
 
 if __name__ == "__main__":

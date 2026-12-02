@@ -1,3 +1,4 @@
+import {providerDataKey} from './display-privacy.js';
 import {providerIndex} from './themes/shared/identity.js';
 import {escapeHtml as esc} from './themes/dot-matrix/render.js';
 
@@ -323,8 +324,9 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
         card.tabIndex=0; card.setAttribute('role','button'); card.setAttribute('aria-expanded',String(open));
         card.setAttribute('aria-label',`${provider.label || provider.id} usage history`);
         const hint=document.createElement('span'); hint.className='history-card-hint'; hint.textContent=open?'▴ Hide history':hasHistory(provider)?'▾ 30d history':'▾ Quota history'; card.append(hint);
-        card.dataset.historyProvider=provider.id;
-        const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===provider.id)?.focus());};
+        const key = providerDataKey(provider.id, i, settings);
+        card.dataset.historyProvider=key;
+        const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===key)?.focus());};
         card.onclick=e=>{if (!e.target.closest('button,a,input,select')) toggle();};
         card.onkeydown=e=>{if(e.target===card && ['Enter',' '].includes(e.key)){e.preventDefault();toggle();}};
         if (!open) return;
@@ -342,9 +344,15 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   const stacked=settings.historyPanelLayout !== 'single';
   const select=document.createElement('select'); select.setAttribute('aria-label','History provider');
   if (combined) select.add(new Option('All tools','all'));
-  available.forEach(p=>select.add(new Option(p.label || p.id,p.id)));
-  const provider=available.find(p=>p.id===state.provider) || (combined ? {id:'all',history:combined} : available[0]); select.value=provider.id;
-  select.onchange=()=>{state.provider=select.value;redraw();}; if (!stacked) controls.append(select);
+  const choices = new Map(available.map((p, i) => [providerDataKey(p.id, i, settings), p]));
+  if (combined) choices.set('all', {id:'all',history:combined});
+  for (const [key, p] of choices) {
+    if (key !== 'all') select.add(new Option(p.label || p.id, key));
+  }
+  const provider = available.find(p => p.id === state.provider) || choices.get('all') || available[0];
+  select.value = [...choices].find(([, p]) => p === provider)[0];
+  select.onchange = () => { state.provider = choices.get(select.value)?.id; redraw(); };
+  if (!stacked) controls.append(select);
   if (tokenProviders.length) for(const [days,label] of historyRanges) {const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',String((state.days || 30)===days));b.onclick=()=>{state.days=days;redraw();};controls.append(b);}
   panel.append(controls);
   const body=document.createElement('div'); body.className='history-body';
@@ -352,7 +360,7 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   const allHistory = stacked && tokenProviders.length ? (combined || aggregateHistory(tokenProviders,maxHistoryDays,now)) : combined;
   if (stacked) {
     const sections=allHistory ? [{id:'all',label:'All tools',history:allHistory},...available] : available;
-    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id)}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${providerDetails(p,settings,days,true,now)}</section>`).join('');
+    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id === 'all' ? p.id : providerDataKey(p.id,i,settings))}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${providerDetails(p,settings,days,true,now)}</section>`).join('');
   } else body.innerHTML=providerDetails(provider,settings,days,true,now);
   panel.append(body); widget.append(panel);
   bindDayDetails(body,allHistory?.tools,state,active);

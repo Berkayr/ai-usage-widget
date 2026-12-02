@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -104,6 +106,62 @@ class SampleStoreTests(unittest.TestCase):
 
     def append(self, *windows, now=NOW):
         return forecast.append_samples([{**PROVIDER, "windows": list(windows)}], now)
+
+    def test_capture_is_counted_once_across_days(self):
+        captured = NOW - timedelta(days=1, minutes=1)
+        w = {**window(80, length=10080, remaining=4 * 1440), "captured_at": captured.isoformat()}
+        for now in (captured, NOW, NOW + timedelta(minutes=5)):
+            self.append(w, now=now)
+        daily = forecast.read_daily_quota(NOW)
+        self.assertEqual(len(daily), 1)
+        self.assertEqual(daily[0]["date"], forecast.local_day(captured.timestamp()).isoformat())
+        self.assertEqual(daily[0]["samples_count"], 1)
+        self.assertEqual(self.samples()[0]["t"], captured.timestamp())
+        self.assertIsNone(forecast.calculate_forecast(PROVIDER, w, now=NOW))
+
+    def test_forecast_does_not_use_samples_from_another_account(self):
+        captured = NOW - timedelta(minutes=20)
+        a = {**PROVIDER, "account": {"email": "alice@example.test"}, "captured_at": captured.isoformat()}
+        b = {**PROVIDER, "account": {"email": "bob@example.test"}, "captured_at": NOW.isoformat()}
+        w = window(80, remaining=180)
+        forecast.append_samples([{**a, "windows": [{**w, "used_percent": 20}]}], captured)
+        samples = forecast.read_samples(NOW)
+        self.assertEqual(forecast.calculate_forecast(b, w, now=NOW, samples=samples)["method"], "window_avg")
+        self.assertEqual(forecast.calculate_forecast({**a, "captured_at": NOW.isoformat()},
+                                                   w, now=NOW, samples=samples)["method"], "recent")
+        self.assertNotIn("alice", self.path.read_text())
+
+    def test_late_writer_keeps_newest_capture_per_provider(self):
+        def result(captured, used):
+            return {"generated_at": captured.isoformat(), "providers": [
+                {**PROVIDER, "captured_at": captured.isoformat(), "windows": [window(used)]}]}
+
+        captured = datetime.now(timezone.utc)
+        newer = result(captured, 82)
+        older = result(captured - timedelta(seconds=3), 60)
+        writer = "from quotacore.__main__ import store_snapshot; import json, sys; store_snapshot(json.load(sys.stdin))"
+        for value in (newer, older):
+            subprocess.run([sys.executable, "-c", writer], input=json.dumps(value), text=True, check=True)
+        published = json.loads(self.path.with_name("snapshot.json").read_text())
+        provider, = published["providers"]
+        self.assertEqual(provider["captured_at"], captured.isoformat())
+        self.assertEqual(provider["windows"][0]["used_percent"], 82)
+
+    def test_new_provider_capture_keeps_a_newer_scoped_row(self):
+        def result(captured, row_captured, used):
+            return {"generated_at": captured.isoformat(), "providers": [{**PROVIDER,
+                "captured_at": captured.isoformat(), "windows": [{
+                    **window(used), "captured_at": row_captured.isoformat(),
+                    "pool": {"id": "extra", "label": "Extra"}, "stale": True,
+                }]}]}
+
+        recent = NOW - timedelta(seconds=2)
+        older = NOW - timedelta(minutes=5)
+        cli.store_snapshot(result(recent, recent, 82))
+        published = cli.store_snapshot(result(NOW, older, 60))["providers"][0]
+        self.assertEqual(published["captured_at"], NOW.isoformat())
+        self.assertEqual(published["windows"][0]["captured_at"], recent.isoformat())
+        self.assertEqual(published["windows"][0]["used_percent"], 82)
 
     def test_append_filters_and_deduplicates_for_less_than_sixty_seconds(self):
         w = window()

@@ -1,4 +1,4 @@
-import { displayProviders } from '../../display-privacy.js';
+import { displayProviders, providerDataKey } from '../../display-privacy.js';
 import { serviceBadge } from '../../service-status.js';
 import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
@@ -88,7 +88,7 @@ export function renderRound(root, snapshot, settings, now = Date.now()) {
   const description = tracks.map(({p,w,position,limit}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%${paceDescription(position)}${limit ? `, ${limit.label}. ${limit.detail}` : ''}`).join(', ');
   const width = style.width * (settings.colorMode === 'vivid' ? 1.12 : 1);
   const badges = providers.map(p => serviceBadge(p, settings, now, label(p))).join('');
-  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,limitAt,now)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
+  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color,settings)}${center(hero,providers.length,limitAt,now)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
 }
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {
@@ -107,7 +107,7 @@ function labelPosition(w, i, placed) {
   return null;
 }
 // Move nearby endpoints along their own ring; reserve the center and 8px rim.
-function arcLabels(tracks, color) {
+function arcLabels(tracks, color, settings) {
   const placed = [];
   return tracks.map(({p,w,limit},i) => {
     const box = labelPosition(w,i,placed);
@@ -115,6 +115,6 @@ function arcLabels(tracks, color) {
     placed.push(box);
     const value = usage(w);
     const title = limit ? `${label(p)} · ${limit.label}. ${limit.detail}` : label(p);
-    return `<span class="dial-arc-label" data-provider="${esc(p.id)}"${limit ? ' data-forecast-tooltip' : ''} title="${esc(title)}" style="left:${(170+box.x)/3.4}%;top:${(170+box.y)/3.4}%;--identity:${color(p,w,i)}">${value===null?'—':`${w?.estimated?'~':''}${Math.round(value)}%`}</span>`;
+    return `<span class="dial-arc-label" data-provider="${esc(providerDataKey(p.id,i,settings))}"${limit ? ' data-forecast-tooltip' : ''} title="${esc(title)}" style="left:${(170+box.x)/3.4}%;top:${(170+box.y)/3.4}%;--identity:${color(p,w,i)}">${value===null?'—':`${w?.estimated?'~':''}${Math.round(value)}%`}</span>`;
   }).join('');
 }

@@ -1,3 +1,4 @@
+import {providerDataKey} from './display-privacy.js';
 import {providerLogo} from './icons/provider-logos.js';
 import {applyLimits} from './limits.js';
 import {orderedProviders, featuredProvider} from './provider-layout.js';
@@ -29,7 +30,8 @@ export function layoutControls(root, getDraft, getProviders, update, getSnapshot
     update();
   };
   const select = field.querySelector('#featured-provider');
-  select.onchange = () => change('featuredProvider', select.value === 'legacy' ? null : select.value);
+  let featuredIds = new Map();
+  select.onchange = () => change('featuredProvider', featuredIds.get(select.value) ?? null);
   field.querySelector('#featured-position').onchange = e =>
       change('featuredPosition', e.target.value);
   field.querySelector('#reactor-motion').onchange = e =>
@@ -108,15 +110,19 @@ export function layoutControls(root, getDraft, getProviders, update, getSnapshot
     const knownChoices = [...ids, ...derivedChoices.map(([id]) => id)];
     field.querySelector('#provider-order')
         .replaceChildren(...ids.map((id, i) => row(id, i, ids)));
-    select.replaceChildren(
-        ...[[ 'first', 'First in list' ], [ 'auto', 'Highest usage' ], [ 'none', 'None' ],
-            ...(!draft.featuredProvider ? [['legacy', 'Legacy layout']] : []),
-            ...(draft.featuredProvider && !['first', 'auto', 'none', ...knownChoices].includes(draft.featuredProvider)
-                ? [[draft.featuredProvider, 'Unavailable selection']] : []),
-            ...ids.map(id => [id, providerNames[id] || id]),
-            ...derivedChoices]
-            .map(([ value, label ]) => new Option(label, value)));
-    select.value = draft.featuredProvider || 'legacy';
+    const options = [['first', 'First in list'], ['auto', 'Highest usage'], ['none', 'None'],
+        ...(!draft.featuredProvider ? [['legacy', 'Legacy layout']] : []),
+        ...(draft.featuredProvider && !['first', 'auto', 'none', ...knownChoices].includes(draft.featuredProvider)
+            ? [[draft.featuredProvider, 'Unavailable selection']] : []),
+        ...ids.map(id => [id, providerNames[id] || id]),
+        ...derivedChoices];
+    featuredIds = new Map();
+    select.replaceChildren(...options.map(([id, label], index) => {
+      const key = ['first', 'auto', 'none', 'legacy'].includes(id) ? id : providerDataKey(id, index, draft);
+      featuredIds.set(key, id === 'legacy' ? null : id);
+      return new Option(label, key);
+    }));
+    select.value = [...featuredIds].find(([, id]) => id === (draft.featuredProvider || null))?.[0] ?? 'legacy';
     select.disabled = ['landscape', 'pill'].includes(draft.shape);
     select.setAttribute('aria-describedby', 'featured-hint');
     const round = ['circle', 'pill'].includes(draft.shape);

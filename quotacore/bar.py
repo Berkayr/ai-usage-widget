@@ -194,7 +194,7 @@ def render(format="plain", providers=None, window="session"):
         value = {}
     settings = desktop_settings()
     if setting_enabled(settings, "privacy", "hide_account"):
-        value = private_snapshot(value)
+        value = private_snapshot(value, keep_limit_keys=True)
     visibility = settings.get("limitVisibility")
     result = report(value, providers, window, visibility=visibility if isinstance(visibility, dict) else {},
                     show_all_limits=settings.get("showExtraWindows") is True)

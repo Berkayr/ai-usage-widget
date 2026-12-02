@@ -288,6 +288,21 @@ class BarTests(unittest.TestCase):
         self.assertNotIn("Nova", hidden["tooltip"])
         self.assertNotIn("Account credits", hidden["tooltip"])
 
+    def test_private_bar_hides_scoped_text_without_ignoring_pool_visibility(self):
+        self.value["providers"][0]["plan"] = "FictionalTeam Enterprise"
+        self.value["providers"][0]["windows"].append({
+            "id": "fictionalteam-weekly", "kind": "weekly", "label": "FictionalTeam quota", "used_percent": 97,
+            "pool": {"id": "fictionalteam", "label": "FictionalTeam"},
+        })
+        (Path(self.temp.name) / "snapshot.json").write_text(json.dumps(self.value))
+        hidden = {"privacy": {"hide_account": True}}
+        self.write_settings(json.dumps(hidden))
+        output = render("json", window="both")
+        self.assertIn("97%", output)
+        self.assertNotIn("fictionalteam", output.lower())
+        self.write_settings(json.dumps(hidden | {"limitVisibility": {"claude/fictionalteam": False}}))
+        self.assertNotIn("97%", render("json", window="both"))
+
     def test_hidden_pool_is_absent_from_every_format(self):
         self.value['providers'][0]['windows'].append(
             {'kind': 'session', 'label': 'Nova', 'used_percent': 97, 'pool': {'id': ' nova ', 'label': 'Nova'}})

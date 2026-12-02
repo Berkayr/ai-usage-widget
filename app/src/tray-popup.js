@@ -1,9 +1,10 @@
-import { displayProviders } from './display-privacy.js';
+import { displayProviders, providerDataKey } from './display-privacy.js';
 import { openServiceLinks, serviceBadge } from './service-status.js';
 import { dailySeries, hasHistory } from './history.js';
 import { applyLimits, limitKey, visibleLimitMeters } from './limits.js';
 import { orderedProviders, providersInSnapshot } from './provider-layout.js';
 import { countdown, escapeHtml as esc, hiddenStates, pctOf, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
+import { timeToLimit } from './themes/shared/forecast.js';
 import { safeState } from './themes/shared/safety.js';
 import { providerLogo } from './icons/provider-logos.js';
 import { settingsGear } from './icons/controls.js';
@@ -22,7 +23,10 @@ const rate = window => pool(window) === 'main'
   ? (window.kind === 'session' ? 0 : 2) : (window.kind === 'session' ? 1 : 3);
 const time = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const maxAge = 10 * 60000;
-const snapshotExpired = (snapshot, now) => now - time(snapshot.generated_at) > maxAge;
+const snapshotExpired = (snapshot, now) => {
+  const age = now - time(snapshot?.generated_at);
+  return age < 0 || age > maxAge;
+};
 const windowExpired = (window, now) => time(window?.resets_at) <= now;
 const percent = value => value === null ? '—' : `${Math.round(value)}%`;
 const level = value => value === null ? 'unknown' : severity(value);
@@ -41,10 +45,16 @@ function captureTime(provider) {
   return Number.isFinite(captured) ? captured : time(provider.last_success_at);
 }
 
+function rowCaptureTime(provider, row) {
+  return row && Object.hasOwn(row, 'captured_at') ? time(row.captured_at) : captureTime(provider);
+}
+
 function isCached(provider, window, snapshot, now) {
-  const captured = captureTime(provider);
+  const captured = rowCaptureTime(provider, window);
+  const age = now - captured;
   return provider.stale === true || safeState(provider.state) === 'STALE' || snapshotExpired(snapshot, now) ||
-    !Number.isFinite(captured) || now - captured > maxAge || windowExpired(window, now);
+    captureTime(provider) > now || window?.stale === true || window?.estimated === true ||
+    !Number.isFinite(age) || age < 0 || age > maxAge || windowExpired(window, now);
 }
 
 function reading(provider, window, snapshot, now) {
@@ -62,8 +72,14 @@ function providersForTray(snapshot, settings) {
   }));
 }
 
-function duration(minutes) {
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+function trayForecast(provider, window, now) {
+  const forecast = window?.forecast;
+  if (forecast?.will_last !== false || !Number.isFinite(forecast.minutes_to_limit) ||
+      forecast.minutes_to_limit < 0) return null;
+  const computed = forecast.computed_at === undefined ? rowCaptureTime(provider, window) : time(forecast.computed_at);
+  const end = new Date(forecast.exhausts_at ?? computed + forecast.minutes_to_limit * 60000);
+  return Number.isFinite(end.getTime())
+    ? timeToLimit(window, {...forecast, exhausts_at:end.toISOString()}, now) : null;
 }
 
 function resetDetails(window, now) {
@@ -79,9 +95,9 @@ function freshness(provider, window, snapshot, now) {
     return ({AUTH_REQUIRED: 'Sign-in needed', RATE_LIMITED: 'Rate limited', NO_SUBSCRIPTION: 'No subscription',
       SCHEMA_CHANGED: 'Provider response changed'})[state] ?? 'Usage unavailable';
   }
-  const captured = captureTime(provider);
+  const captured = rowCaptureTime(provider, window);
   if (!isCached(provider, window, snapshot, now)) return `Live · ${clock.format(captured)}`;
-  if (!Number.isFinite(captured)) return 'Cached';
+  if (!Number.isFinite(captured) || captured > now) return 'Cached';
   const age = Math.max(0, Math.floor((now - captured) / 60000));
   if (age === 0) return 'Cached · just now';
   return `Cached · ${age >= 60 ? `${Math.floor(age / 60)}h` : `${age}m`} ago`;
@@ -122,7 +138,8 @@ function row(label, value, detail) {
 
 function limitRows(primary, window, settings, snapshot, now) {
   const windows = primary.windows.filter(item => item !== window).map(item =>
-    row(shortWindowLabel(item), reading(primary, item, snapshot, now), resetDetails(item, now).left));
+    row(shortWindowLabel(item), reading(primary, item, snapshot, now),
+      isCached(primary, item, snapshot, now) ? freshness(primary, item, snapshot, now) : resetDetails(item, now).left));
   const meters = visibleLimitMeters([primary], {...settings, shape: 'portrait'}).flatMap(group =>
     group.pools.flatMap(({meters}) => meters.filter(meter => !meter.source_window_id && !primary.windows.some(item =>
       item.id === meter.id && limitKey(primary.id, item) === limitKey(primary.id, meter)))));
@@ -130,7 +147,8 @@ function limitRows(primary, window, settings, snapshot, now) {
     const share = meter.unit === '%' ? meter.used :
       meter.limit > 0 && Number.isFinite(meter.used) ? meter.used * 100 / meter.limit : null;
     const cached = meter.stale || isCached(primary, meter, snapshot, now);
-    const detail = Number.isFinite(time(meter.resets_at)) ? resetDetails(meter, now).left :
+    const detail = cached ? freshness(primary, meter, snapshot, now) :
+      Number.isFinite(time(meter.resets_at)) ? resetDetails(meter, now).left :
       Number.isFinite(meter.remaining) && !cached ? `${meter.remaining.toLocaleString()} ${meter.unit || ''} remaining` : '';
     return row(meter.label, cached ? null : previousReading(primary, {used_percent: share}, snapshot, now), detail);
   });
@@ -146,7 +164,7 @@ function otherRows(providers, primary, settings, snapshot, now) {
     const value = reading(provider, window, snapshot, now);
     const detail = isCached(provider, window, snapshot, now)
       ? freshness(provider, window, snapshot, now) : resetDetails(window, now).at || 'Reset time unavailable';
-    return `<li><button type="button" class="tray-provider" data-provider="${esc(provider.id)}">
+    return `<li><button type="button" class="tray-provider" data-provider="${esc(providerDataKey(provider.id, providers.indexOf(provider), settings))}">
       ${providerLogo(provider.id)}<span>${esc(name(provider))}<small>${esc(detail)}</small></span>
       <b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b>
     </button>${serviceBadge(provider, settings, now, name(provider))}</li>`;
@@ -174,15 +192,13 @@ function autoProvider(providers, snapshot, now) {
 
 export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.now()) {
   const providers = providersForTray(snapshot, settings);
-  const primary = providers.find(p => p.id === selected) || providers.find(p => p.id === settings.tray?.provider) ||
+  const primary = providers.find(p => p.id === selected) || providers.find(p => p.id === settings.tray?.provider && safeState(p.state) !== "AUTH_REQUIRED") ||
     autoProvider(providers, snapshot, now);
   const window = primary && primaryWindow(primary.windows);
   const usage = primary ? reading(primary, window, snapshot, now) : null;
   const {left, at} = resetDetails(window, now);
-  const forecast = window?.forecast;
-  const minutes = forecast?.minutes_to_limit;
-  const limit = usage !== null && forecast?.will_last === false && Number.isFinite(minutes) && minutes >= 0
-    ? `<p class="tray-forecast">Limit in ~${duration(Math.round(minutes))}</p>` : '';
+  const forecast = usage !== null && settings.showForecast !== false ? trayForecast(primary, window, now) : null;
+  const limit = forecast ? `<p class="tray-forecast">${esc(forecast.label)}</p>` : '';
   const heading = primary ? name(primary) : 'AI Usage';
   const actions = controls.map(([id, label, path]) => `<button type="button" class="tray-icon-button" data-action="${id}" aria-label="${label}" title="${label}">
     ${path ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg>` : `<span aria-hidden="true">${settingsGear}</span>`}</button>`).join('');
@@ -292,7 +308,12 @@ export async function mountTrayPopup() {
   root.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.dataset.provider) { selected = button.dataset.provider; draw(true); return; }
+    if (button.dataset.provider) {
+      selected = providersForTray(snapshot, settings).find((provider, i) =>
+        providerDataKey(provider.id, i, settings) === button.dataset.provider)?.id;
+      draw(true);
+      return;
+    }
     switch (button.dataset.action) {
       case 'refresh': refresh.run(); break;
       case 'settings': invoke('open_settings').then(close, error => displayStatus({message: String(error), duration: 8000})); break;

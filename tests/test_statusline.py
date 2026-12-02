@@ -274,6 +274,21 @@ class StatuslineTests(unittest.TestCase):
             self.assertNotIn(email, line)
             self.assertIn("Account 1", line)
 
+    def test_pace_privacy_hides_plan_labels_and_derived_window_ids(self):
+        provider = self.providers[0]
+        provider.update(label="FictionalTeam", plan="FictionalTeam Enterprise")
+        self.session.update(id="fictionalteam-session", label="FictionalTeam quota")
+        self.providers = [provider]
+        provider["windows"] = [self.session]
+        self.snapshot()
+        settings = self.root / "display-settings.json"
+        settings.write_text('{"privacy":{"hide_account":true}}')
+        with patch.dict(os.environ, AI_USAGE_DESKTOP_SETTINGS=str(settings)):
+            for mode in ([], ["--json"]):
+                output = self.run_cli("pace", "--from-file", str(self.root / "snapshot.json"), *mode)
+                self.assertNotIn("fictionalteam", output.lower())
+            self.assertIn("fictionalteam", (self.root / "pace-log.jsonl").read_text())
+
     def test_pace_json_uses_samples(self):
         snapshot_path = self.root / "snapshot.json"
         stamp = (NOW - timedelta(minutes=20)).timestamp()

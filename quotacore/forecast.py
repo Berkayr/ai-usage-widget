@@ -8,8 +8,8 @@ from math import isfinite
 from .numbers import number
 from .pace import _date, window_length
 from .paths import atomic_file, data_path, file_lock
-from .quota_history import HISTORY_DAYS, MAX_DAILY_BYTES, daily_row, fold_samples, local_day, window_key
-from .schema import canonical_window_id
+from .quota_history import HISTORY_DAYS, MAX_DAILY_BYTES, daily_key, daily_row, fold_samples, local_day, window_key
+from .schema import account_key, canonical_window_id, identity_digest
 
 SAMPLE_FILE = "usage-samples.jsonl"
 MAX_BYTES = 512 * 1024
@@ -22,8 +22,22 @@ def _objects(value):
     return (item for item in value if isinstance(item, dict)) if isinstance(value, list) else ()
 
 
-def _key(provider, window):
-    return provider, canonical_window_id(provider, window)
+def _key(provider, window, pool=None, identity=None, account=None):
+    return provider, pool or "main", identity or canonical_window_id(provider, window), account
+
+
+def _window_key(provider, window):
+    pool = window.get("pool")
+    pool_id = pool.get("id") if isinstance(pool, dict) else None
+    wid, identity = window.get("id"), window.get("limit_identity")
+    return _key(provider.get("id"), wid if isinstance(wid, str) else None,
+                pool_id if isinstance(pool_id, str) else None,
+                identity_digest(identity) if isinstance(identity, str) and identity else None,
+                account_key(provider))
+
+
+def _series_key(row):
+    return _key(row.get("p"), row.get("w"), row.get("pool"), row.get("limit"), row.get("account_key"))
 
 
 def _sample_number(value):
@@ -50,8 +64,8 @@ def _sample_lines(path, cutoff, today=None, *, include_future_days=False):
                         yield daily, raw.rstrip(b"\r\n") + b"\n"
                     continue
                 stamp = _sample_number(row.get("t"))
-                pool = row.get("pool")
-                if pool is not None and not isinstance(pool, str):
+                if any(row.get(key) is not None and not isinstance(row[key], str)
+                       for key in ("pool", "limit", "account_key")):
                     continue
                 if (stamp is not None and stamp >= cutoff
                         and isinstance(row.get("p"), str) and isinstance(row.get("w"), str)
@@ -85,22 +99,41 @@ def _encode(row):
 
 
 def _sample_key(row):
-    return _key(row["p"], row["w"]), row.get("pool"), row["u"], row.get("r")
+    return _series_key(row), row["u"], row.get("r")
 
 
-def _observations(providers, stamp):
+def _capture(provider, window, now):
+    if "captured_at" in window:
+        return _date(window["captured_at"])
+    stamp = provider.get("captured_at") or provider.get("last_success_at")
+    # Legacy observations may carry their capture time only in the caller's clock.
+    return _date(stamp) if stamp is not None else now
+
+
+def _observations(providers, now):
     for provider in _objects(providers):
         pid = provider.get("id")
         if provider.get("state") != "OK" or provider.get("stale") or not isinstance(pid, str):
             continue
+        account = account_key(provider)
         for window in _objects(provider.get("windows")):
             wid, reset = window.get("id"), window.get("resets_at")
             used = _sample_number(window.get("used_percent"))
-            if not isinstance(wid, str) or used is None:
+            captured = _capture(provider, window, now)
+            if (not isinstance(wid, str) or used is None or window.get("stale") or window.get("estimated")
+                    or captured is None or not now - timedelta(days=HISTORY_DAYS) <= captured <= now):
                 continue
             pool = window.get("pool")
             pool_id = pool.get("id") if isinstance(pool, dict) else None
-            row = {"t": stamp, "p": pid, "w": wid, "u": used, "r": reset if _date(reset) else None}
+            row = {"t": captured.timestamp(), "p": pid, "w": wid, "u": used,
+                   "r": reset if _date(reset) else None}
+            if account is not None:
+                row["account_key"] = account
+            identity = window.get("limit_identity")
+            if isinstance(identity, str) and identity:
+                row["limit"] = identity_digest(identity)
+            if "captured_at" in window or provider.get("captured_at") or provider.get("last_success_at"):
+                row["captured"] = True
             if pool_id and pool_id != "main" and window_key(wid, pool_id):
                 row["pool"] = pool_id
             if window.get("hidden_by_default") or not row["r"]:
@@ -134,7 +167,7 @@ def append_observations(providers, now):
     try:
         stamp = now.timestamp()
         today = local_day(stamp)
-        incoming = list(_observations(providers, stamp))
+        incoming = list(_observations(providers, now))
         path = data_path(SAMPLE_FILE)
         if not incoming and not path.exists():
             return [], []
@@ -144,15 +177,30 @@ def append_observations(providers, now):
             old_daily = [row for row, _ in previous if "date" in row]
             keys = {_sample_key(row) for row, _ in old_samples if
                     0 <= stamp - row["t"] < 60 and local_day(row["t"]) == today}
+            captured_through = {(row["date"], row["provider"], row["window"]): row["last_capture"]
+                                for row in old_daily if "last_capture" in row}
+            captures = {(_series_key(row), row["t"]) for row, _ in old_samples}
             added = []
             for row in incoming:
                 key = _sample_key(row)
-                if key not in keys and len(raw := _encode(row)) <= MAX_BYTES:
+                capture = row["t"]
+                if row.get("captured"):
+                    series = daily_key(row)
+                    capture_key = _series_key(row), capture
+                    if capture_key in captures or capture <= captured_through.get(series, float("-inf")):
+                        continue
+                    captures.add(capture_key)
+                    if series[2] is not None:
+                        captured_through[series] = capture
+                elif key in keys:
+                    continue
+                if len(raw := _encode(row)) <= MAX_BYTES:
                     added.append((row, raw))
                     keys.add(key)
             samples = sorted(
                 (item for item in old_samples + added
-                 if not item[0].get("history_only") or stamp - item[0]["t"] < 60),
+                 if stamp - MAX_AGE <= item[0]["t"] and
+                 (not item[0].get("history_only") or stamp - item[0]["t"] < 60)),
                 key=lambda item: item[0]["t"],
             )
             raw_rows = list(reversed(list(_retained(samples, MAX_BYTES))))
@@ -175,7 +223,7 @@ def _recent_rate(key, used, reset, now, samples):
     cutoff = now - RECENT_AGE
     earliest = None
     for row in samples:
-        if not isinstance(row, dict) or _key(row.get("p"), row.get("w")) != key:
+        if not isinstance(row, dict) or _series_key(row) != key:
             continue
         stamp = _sample_number(row.get("t"))
         if stamp is None or not cutoff <= stamp <= now or (earliest and stamp >= earliest[0]):
@@ -201,13 +249,18 @@ def calculate_forecast(provider, window, *, now, samples=()):
     if used is None or not 0 < used < 100 or reset is None or not length:
         return None
     now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    captured = _capture(provider, window, now)
+    if (captured is None or not timedelta(0) <= now - captured <= timedelta(minutes=10)
+            or reset <= now or window.get("stale") or window.get("estimated")):
+        return None
+    now = captured
     remaining = (reset - now).total_seconds()
     if remaining <= 0:
         return None
     length *= 60
     elapsed = max(0, length - remaining)
     expected = 100 * elapsed / length
-    rate = _recent_rate(_key(provider.get("id"), window.get("id")), used, reset, now.timestamp(), samples)
+    rate = _recent_rate(_window_key(provider, window), used, reset, now.timestamp(), samples)
     method = "recent"
     if rate is None:
         if elapsed < max(600, length * .05, 86400 if length >= 86400 else 0):
@@ -218,7 +271,7 @@ def calculate_forecast(provider, window, *, now, samples=()):
     seconds = (100 - used) / rate
     will_last = seconds >= remaining
     minutes = min(MAX_MINUTES, seconds / 60)
-    return {
+    forecast = {
         "method": method,
         "rate_per_hour": rate * 3600,
         "minutes_to_limit": round(minutes) if not will_last else None,
@@ -229,6 +282,9 @@ def calculate_forecast(provider, window, *, now, samples=()):
         "pace_delta": round(used - expected, 1),
         "computed_at": now.isoformat(),
     }
+    if not will_last and seconds / 60 >= MAX_MINUTES:
+        forecast["uncapped_minutes_to_limit"] = seconds / 60
+    return forecast
 
 
 def _snapshot_windows(snapshot, transform):

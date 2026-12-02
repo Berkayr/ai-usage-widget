@@ -1,4 +1,4 @@
-import { displayProviders } from './display-privacy.js';
+import { displayProviders, providerDataKey } from './display-privacy.js';
 import {historyDefaults, splitMachines} from './history.js';
 import historySample from './sample-providers-a1.json';
 import './settings.css';
@@ -741,7 +741,7 @@ function renderLimitPools() {
       summary.textContent = percents.length ? percents.join(' · ') : 'Usage unknown';
       copy.append(title, summary);
       const select = document.createElement('select');
-      select.dataset.limitPool = pool.key;
+      select.dataset.limitPool = draft.privacy?.hide_account === true && pool.id !== 'main' ? `pool-${count}` : pool.key;
       select.setAttribute('aria-label', `${poolTitle} visibility`);
       for (const [val, text] of [['auto', 'Automatic'], ['show', 'Show'], ['hide', 'Hide']]) {
         select.add(new Option(text, val));
@@ -804,11 +804,11 @@ function renderControls() {
   const choiceIds = roundChoices.map(([id]) => id);
   const selected = Array.isArray(draft.widgetProviders) ? draft.widgetProviders
                                                         : choiceIds.slice(0, 3);
-  for (const [id, choiceLabel] of roundChoices) {
+  for (const [index, [id, choiceLabel]] of roundChoices.entries()) {
     const label = document.createElement('label'),
           input = document.createElement('input');
     input.type = 'checkbox';
-    input.dataset.widgetProvider = id;
+    input.dataset.widgetProvider = providerDataKey(id, index, draft);
     input.checked = selected.includes(id);
     input.disabled = !input.checked && selected.filter(k => choiceIds.includes(k)).length >= 3;
     label.textContent = choiceLabel;

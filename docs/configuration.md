@@ -46,8 +46,8 @@ Overrides accept only `theme`, `shape`, `scale`, `sizePreset`, `fineTune`,
 `separatePools`, `widgetProviders`, `featuredProvider`, `featuredPosition`,
 `quoteEnabled`, `quoteMode`, `quotePosition`, `quoteNavigation`,
 `position`, `lockPosition`, `placementEditing`, `reservedTop`, `reservedBottom`,
-and nested `linux.layer` / `linux.margin`. Other override keys are discarded;
-invalid values reject the entry. `userPalettes`, `providerOrder`, `providerColors`,
+and nested `linux.layer` / `linux.margin`. The app uses the recognized override keys.
+Saving preserves unrecognized keys already in the file. Invalid values reject the entry. `userPalettes`, `providerOrder`, `providerColors`,
 `hiddenProviders`, `taskbar`, `linux.monitor`
 and all remaining fields are shared at the root.
 
@@ -148,11 +148,11 @@ These settings apply across the app. Changes take effect after **Save** in **Set
 | `notifications.webhook.enabled` | `false` | Sends automatic alerts to the saved endpoint as well as the desktop. |
 | `notifications.webhook.format` | `"json"` | `"json"` for a generic POST, `"slack"` for a Slack text payload or `"discord"` for Discord content. |
 
-Alerts use readings and forecasts up to ten minutes old. Stale, cached, estimated, unknown and hidden readings are skipped. The collector saves de-duplication state in its private `notification-state.json` and records delivery failures by channel in `notification-delivery.json`.
+Alerts use readings and forecasts up to ten minutes old. A limit visible in any configured widget can generate an alert. Stale, cached, estimated, unknown and hidden readings are skipped. The collector saves de-duplication state and pending deliveries in its private `notification-state.json`, with a recovery copy in `notification-state.backup.json`. Delivery failures by channel are recorded in `notification-delivery.json`.
 
-The webhook URL is write-only in Settings and saved under `notification_webhook` in the collector's private `secrets.json`. Use HTTPS. HTTP is accepted for the literal `localhost` hostname to support testing. Each POST has a five-second timeout and accepts no redirects or automatic retries. The payload is limited to provider, window label, usage percentage, reset time and event kind. The window label uses a standard quota name or duration so provider-supplied account labels stay local.
+The webhook URL is write-only in Settings and saved under `notification_webhook` in the collector's private `secrets.json`. Use HTTPS. HTTP is accepted for the literal `localhost` hostname to support testing. Each POST has a five-second timeout and follows no redirects. A failed delivery is retried on a later refresh outside quiet hours for the affected channel and event. Disabling an alert or webhook clears its queued deliveries on the next delivery run. The webhook payload contains the provider, standard quota name or duration, usage percentage, reset time and event kind. Threshold events also contain the specific threshold in `level` for JSON, or in the text for Slack and Discord.
 
-`quotacore notify --dry-run` applies the saved rules and de-duplication state to the current snapshot, prints JSON and leaves state and delivery untouched. The Settings **Send test notification** button sends a labelled desktop test even with automatic notifications off. `quotacore notify --test` also sends the synthetic sample to the saved webhook if webhook delivery is enabled. When running the standalone CLI with `QUOTACORE_HOME`, put desktop settings in `$QUOTACORE_HOME/settings.json` or point `QUOTACORE_DESKTOP_SETTINGS` at a settings file.
+`quotacore notify --dry-run` applies the saved rules and de-duplication state to the current snapshot, prints JSON and leaves state and delivery untouched. The Settings **Send test notification** button sends a labelled desktop test even with automatic notifications off. `quotacore notify --test` also sends the synthetic sample to the saved webhook if webhook delivery is enabled. The standalone CLI uses the same desktop settings for alerts, privacy and the service badge. Resolution checks `AI_USAGE_DESKTOP_SETTINGS`, then `QUOTACORE_DESKTOP_SETTINGS`, then `$QUOTACORE_HOME/settings.json` when `QUOTACORE_HOME` is set. When no override is set and that file is absent, it reads the platform's AI Usage configuration directory.
 
 ## Collector configuration
 
@@ -212,7 +212,7 @@ System uses a system-ui font stack without bundled theme fonts, 8 px cards and c
 ### Settings pages and screen limits
 
 Navigation is General, Quote, Theme, Colors, Shape & Size, Display, Providers,
-History, Queue (Linux only), Taskbar (Windows only), and About. Settings remembers
+Notifications, History, Queue (Linux only), Taskbar (Windows only), and About. Settings remembers
 the last selected category locally. Up / Down moves between categories. Below
 560 px the menu becomes horizontal tabs, where Left / Right also work. Tab moves from the selected category to its controls.
 History displays daily token totals when a provider supplies them; Claude's local history is optional and reads local Claude Code logs.
@@ -374,14 +374,18 @@ quotacore history --export json [--days N] [--provider PROVIDER] [--out PATH]
 
 The same options work with `python3 -m quotacore`. Export defaults to all
 retained providers and dates. `--days` accepts 1–180, including today. Each row
-has `date`, `provider`, `window` (or `pool/window`), `peak_used_percent`,
+has `date`, `provider`, `window`, `peak_used_percent`,
 `samples_count`, and `source` (`quota-samples`). Empty history gives a CSV
 header or an empty JSON array. CSV uses RFC 4180 line endings and quoting, and
-prefixes formula-like cells with an apostrophe. Exports contain no conversation
-content, account names, or email addresses. Files saved to Downloads or
-`--out` are written atomically with current-user permissions.
+prefixes formula-like cells with an apostrophe. With **Hide account details**
+off, `window` contains the provider's window or pool/window identifier, which
+can be derived from an organization name. An identifier can also include a
+suffix to distinguish separate quota series. With the setting on, every window
+identifier is replaced by a stable digest keyed to the local installation.
+Both modes export the listed fields only. Files saved to Downloads or `--out`
+are written atomically with current-user permissions.
 
-Quota history uses local collector measurements and works independently of
+Quota history groups each reading by its capture date and works independently of
 the local token-log permission. It retains up to 180 days or 512 KiB of daily
 aggregates alongside the existing short-term forecast samples. The available
 older forecast samples supply the initial history. `quotacore pace --purge`

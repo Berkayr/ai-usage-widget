@@ -53,3 +53,8 @@ test('PNG compression preserves pixels and metadata without increasing size',asy
  assert.ok(smaller.length<uncompressed.length);
  assert.deepEqual(pixels(smaller),pixels(png));
 });
+
+test('configuration guide lists Notifications between Providers and History', async () => {
+  const guide = await readFile(new URL('../docs/configuration.md', import.meta.url), 'utf8');
+  assert.match(guide, /### Settings pages and screen limits\s+Navigation is [^.]*Providers,\s+Notifications,\s+History,/);
+});

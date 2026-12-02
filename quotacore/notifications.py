@@ -1,40 +1,26 @@
 """Decide quota notifications from saved settings and fresh observations."""
 from datetime import timedelta, timezone
 import json
-import os
-from pathlib import Path
 import sys
+from uuid import uuid4
 
-from .forecast import _objects, _sample_number
+from .forecast import MAX_MINUTES, _objects, _sample_number
 from .limit_meters import _pool
 from .pace import _date, window_length
-from .paths import atomic_json, config_dir, data_path, file_lock, read_json_store
+from .paths import atomic_json, data_path, desktop_settings, file_lock, read_json_store
 from .providers import METADATA
-from .schema import CLAUDE_WINDOW_ALIASES
+from .schema import CLAUDE_WINDOW_ALIASES, account_key, identity_digest
 
 STATE_FILE = "notification-state.json"
+PENDING = "_pending"
+REVISION = "_revision"
+RECOVERING = "_recovering"
 MAX_AGE = timedelta(minutes=10)
 KINDS = ("threshold", "forecast", "reset", "use_or_lose")
 SAFE_WINDOW_LABELS = {
     "Chat", "Premium interactions", "Tool calls (monthly)", "Monthly spend",
     "Credits", "Extra window",
 }
-
-
-def desktop_settings():
-    override = os.environ.get("QUOTACORE_DESKTOP_SETTINGS")
-    if override:
-        path = Path(override)
-    elif os.environ.get("QUOTACORE_HOME"):
-        path = config_dir() / "settings.json"
-    else:
-        fallback = Path.home() / ("AppData/Roaming" if os.name == "nt" else ".config")
-        root = os.environ.get("APPDATA" if os.name == "nt" else "XDG_CONFIG_HOME")
-        path = (Path(root) if root else fallback) / "ai-usage" / "settings.json"
-    try:
-        return read_json_store(path)
-    except (OSError, ValueError, RecursionError):
-        return {}
 
 
 def _object(value):
@@ -67,10 +53,32 @@ def _unreliable(row):
             or row.get("source") in ("cache", "cached", "estimated", "unknown"))
 
 
+def _widget_visibility(settings):
+    keys = ("limitVisibility", "showExtraWindows", "shape", "widgetProviders")
+    main = {key: settings.get(key) for key in keys}
+    yield main
+    for widget in _objects(settings.get("widgets")):
+        overrides = _object(widget.get("overrides"))
+        yield dict(main, **{key: overrides[key] for key in keys if key in overrides})
+
+
+def _window_visible(widgets, provider_id, pool, extra):
+    card = f"{provider_id}~{pool}"
+    for widget in widgets:
+        selection = widget.get("widgetProviders")
+        if (widget.get("shape") in ("pill", "circle") and isinstance(selection, list)
+                and provider_id not in selection and card not in selection):
+            continue
+        flag = _object(widget.get("limitVisibility")).get(f"{provider_id}/{pool}")
+        if flag is not False and (not extra or flag is True or widget.get("showExtraWindows") is True):
+            return True
+    return False
+
+
 def _visible_windows(snapshot, settings, now):
     raw_hidden = settings.get("hiddenProviders")
     hidden = raw_hidden if isinstance(raw_hidden, list) else []
-    visibility = _object(settings.get("limitVisibility"))
+    widgets = list(_widget_visibility(settings))
     for provider in _objects(snapshot.get("providers")):
         provider_id = provider.get("id")
         if (not isinstance(provider_id, str) or provider_id not in METADATA
@@ -79,12 +87,11 @@ def _visible_windows(snapshot, settings, now):
         provider_stamp = _date(provider.get("captured_at") or provider.get("last_success_at"))
         if not _fresh(provider_stamp, now):
             continue
+        account = account_key(provider)
         for window in _objects(provider.get("windows")):
             pool = _pool(provider, window)["id"]
-            flag = visibility.get(f"{provider_id}/{pool}")
             extra = pool != "main" or window.get("hidden_by_default") or window.get("limit_extra")
-            if (f"{provider_id}~{pool}" in hidden or flag is False
-                    or (extra and flag is not True and settings.get("showExtraWindows") is not True)):
+            if f"{provider_id}~{pool}" in hidden or not _window_visible(widgets, provider_id, pool, extra):
                 continue
             used = _sample_number(window.get("used_percent"))
             captured = _date(window["captured_at"]) if "captured_at" in window else provider_stamp
@@ -96,7 +103,7 @@ def _visible_windows(snapshot, settings, now):
                 continue
             if provider_id == "claude" and pool == "main":
                 identity = CLAUDE_WINDOW_ALIASES.get(identity, identity)
-            key = json.dumps([provider_id, pool, identity], ensure_ascii=True)
+            key = identity_digest(provider_id, pool, identity, account)
             yield key, provider_id, window, used, captured, reset
 
 
@@ -121,6 +128,8 @@ def _thresholds(options):
 def _forecast_due(window, used, remaining, lead, now):
     forecast = _object(window.get("forecast"))
     minutes = _sample_number(forecast.get("minutes_to_limit"))
+    if minutes is not None and minutes >= MAX_MINUTES:
+        minutes = _sample_number(forecast.get("uncapped_minutes_to_limit"))
     computed = _date(forecast.get("computed_at"))
     if (not 0 < used < 100 or minutes is None or minutes < 0
             or forecast.get("method") not in ("recent", "window_avg")
@@ -146,19 +155,22 @@ def _threshold_events(options, previous, used, quiet, pending):
 
 def _evaluate(window, used, captured, reset, prior, options, now):
     old_stamp = _date(prior.get("captured"))
-    if old_stamp is not None and captured < old_stamp:
+    if old_stamp is not None and captured < old_stamp <= now:
         return None
     old_reset = _date(prior.get("reset"))
     # Before the previous deadline, a revised reset timestamp still describes the same period.
-    rolled = old_reset is not None and reset is not None and old_reset <= captured and reset > old_reset
+    past_deadline = old_reset is not None and old_reset <= captured
+    rolled = past_deadline and reset is not None and reset > old_reset
     previous = _sample_number(prior.get("used"))
+    pre_reset = _sample_number(prior.get("pre_reset_used"))
     quiet = _quiet(options, now)
     events, pending = _threshold_events(
-        options, 0 if rolled else used if previous is None else previous, used, quiet,
+        options, 0 if rolled and pre_reset is None else used if previous is None else previous, used, quiet,
         not rolled and prior.get("pending_100") is True)
     old_fired = prior.get("fired")
     fired = set() if rolled or not isinstance(old_fired, list) else {kind for kind in KINDS if kind in old_fired}
-    if rolled and previous is not None and previous >= 50 and options.get("reset") is True and not quiet:
+    old_used = pre_reset if pre_reset is not None else previous
+    if rolled and old_used is not None and old_used >= 50 and options.get("reset") is True and not quiet:
         events.insert(0, ("reset", None))
     length = window_length(window)
     if reset is not None:
@@ -175,6 +187,8 @@ def _evaluate(window, used, captured, reset, prior, options, now):
     period = reset or old_reset
     state = {"used": used, "captured": captured.isoformat(), "reset": period.isoformat() if period else None,
              "fired": sorted(fired), "pending_100": pending}
+    if past_deadline and reset is None and old_used is not None:
+        state["pre_reset_used"] = old_used
     return events, state, length
 
 
@@ -199,14 +213,50 @@ def decide(previous, snapshot, settings, now):
             if level is not None:
                 event["level"] = level
             events.append(event)
+    if seen and state.pop(RECOVERING, False):
+        # Both copies were lost. Establish a fresh baseline without replaying alerts.
+        events = []
     return events, state
 
 
+def _revision(state):
+    revision = state.get(REVISION, 0)
+    return revision if type(revision) is int and revision >= 0 else 0
+
+
+def _backup(path):
+    return path.with_name("notification-state.backup.json")
+
+
 def _previous(path):
-    try:
-        return read_json_store(path)
-    except (ValueError, RecursionError):
-        return {}
+    copies, damaged = [], False
+    for candidate in (path, _backup(path)):
+        try:
+            state = json.loads(candidate.read_bytes())
+            if not isinstance(state, dict):
+                raise ValueError("Expected a JSON object")
+            copies.append(state)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RecursionError):
+            damaged = True
+    previous = max(copies, key=_revision) if copies else {RECOVERING: True} if damaged else {}
+    # Existing state belongs to the unidentified account for each provider.
+    for key in list(previous):
+        if key.startswith("["):
+            try:
+                parts = json.loads(key)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(parts, list) and len(parts) == 3 and all(isinstance(part, str) for part in parts):
+                previous.setdefault(identity_digest(*parts, None), previous.pop(key))
+    return previous
+
+
+def _write_state(path, state):
+    update = dict(state, **{REVISION: _revision(state) + 1})
+    atomic_json(_backup(path), update)
+    atomic_json(path, update)
 
 
 def record_refresh(snapshot, now):
@@ -218,12 +268,49 @@ def record_refresh(snapshot, now):
         with file_lock(path):
             previous = _previous(path)
             events, state = decide(previous, snapshot, settings, now)
+            if events:
+                pending = dict(_object(state.get(PENDING)))
+                options = _object(settings.get("notifications"))
+                channels = ["desktop"]
+                if _object(options.get("webhook")).get("enabled") is True:
+                    channels.append("webhook")
+                for event in events:
+                    pending[uuid4().hex] = {"event": event, "channels": channels}
+                state[PENDING] = pending
             if state != previous:
-                atomic_json(path, state)
+                _write_state(path, state)
             return events
     except OSError:
         print("Unable to update notification state.", file=sys.stderr)
         return []
+
+
+def pending_events():
+    path = data_path(STATE_FILE)
+    try:
+        pending = _object(_previous(path).get(PENDING))
+        return [dict(entry["event"], _id=key) for key, entry in pending.items()]
+    except (OSError, KeyError, TypeError):
+        return []
+
+
+def acknowledge(event_id, channel):
+    path = data_path(STATE_FILE)
+    with file_lock(path):
+        state = _previous(path)
+        pending = _object(state.get(PENDING))
+        entry = pending.get(event_id)
+        if entry is None:
+            return
+        entry["channels"] = [name for name in entry["channels"] if name != channel]
+        if not entry["channels"]:
+            del pending[event_id]
+        _write_state(path, state)
+
+
+def pending_deliveries(ids):
+    pending = _object(_previous(data_path(STATE_FILE)).get(PENDING))
+    return [(key, pending[key]) for key in ids if key in pending]
 
 
 def dry_run(now):

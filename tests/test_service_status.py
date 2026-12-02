@@ -81,10 +81,49 @@ class ServiceStatusTests(unittest.TestCase):
             status.attach_service_status(providers())
             self.assertEqual(fetch.call_count, 2)
 
+    def test_pending_status_request_cannot_delay_quota_publication(self):
+        started, release = threading.Event(), threading.Event()
+
+        def slow_status(_host):
+            started.set()
+            release.wait(5)
+            return "major"
+
+        record = provider_record("claude", "Claude", state="OK",
+                                 windows=[{"id": "five", "used_percent": 41}])
+        config = {"initialized": True, "providers": {key: {"enabled": key == "claude"} for key in cli.PROVIDERS}}
+        workers = []
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"QUOTACORE_HOME": root}), \
+                patch.object(cli, "load_config", return_value=config), \
+                patch.object(cli.PROVIDERS["claude"], "read", return_value=record), \
+                patch.object(status, "fetch_indicator", side_effect=slow_status):
+            Path(root, "settings.json").write_text('{"status_badge":{"enabled":true}}')
+
+            def launch_worker(hosts):
+                worker = threading.Thread(target=status.refresh_snapshot_status, args=(hosts,))
+                workers.append(worker)
+                worker.start()
+
+            with patch.object(status, "_launch_worker", side_effect=launch_worker):
+                refresh = threading.Thread(target=cli.write_snapshot, args=([],))
+                refresh.start()
+                try:
+                    self.assertTrue(started.wait(2))
+                    refresh.join(1)
+                    self.assertFalse(refresh.is_alive())
+                    path = Path(root, "snapshot.json")
+                    self.assertEqual(json.loads(path.read_text())["providers"][0]["windows"][0]["used_percent"], 41)
+                finally:
+                    release.set()
+                    refresh.join(5)
+                    for worker in workers:
+                        worker.join(5)
+                self.assertEqual(json.loads(path.read_text())["providers"][0]["service_status"]["indicator"], "major")
+
     def test_collection_requires_exact_opt_in(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"QUOTACORE_HOME": root}), \
                 patch.object(cli, "desktop_settings") as settings, \
-                patch.object(status, "attach_service_status") as attach:
+                patch.object(status, "attach_cached_status") as attach:
             for value in ({}, {"status_badge": {"enabled": False}}, {"status_badge": {"enabled": "true"}}):
                 settings.return_value = value
                 cli.collect()

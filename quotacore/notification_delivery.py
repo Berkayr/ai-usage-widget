@@ -10,7 +10,7 @@ import threading
 from urllib import error, parse, request
 from xml.sax.saxutils import escape
 
-from .notifications import KINDS, desktop_settings, dry_run
+from .notifications import KINDS, _quiet, acknowledge, desktop_settings, dry_run, pending_deliveries
 from .paths import atomic_json, config_dir, data_path, file_lock, read_json_store, update_secret
 from .providers.common import NoRedirect, close_error
 
@@ -55,10 +55,14 @@ def set_webhook(url):
 
 def webhook_payload(event, kind):
     fields = {key: event[key] for key in ("provider", "window", "used_percent", "resets_at", "kind")}
+    if event["kind"] == "threshold":
+        fields["level"] = event["level"]
     if kind == "json":
         return fields
     text = (f"{fields['provider']} · {fields['window']} · {fields['used_percent']:g}%"
             f" · {fields['resets_at'] or '—'} · {fields['kind']}")
+    if "level" in fields:
+        text += f" {fields['level']}%"
     return {"text" if kind == "slack" else "content": text}
 
 
@@ -210,12 +214,49 @@ def _failures(results):
         return [channel for channel, ok in results.items() if not ok]
 
 
+def _deliver_pending(events, settings, desktop_only):
+    webhook = settings.get("webhook")
+    webhook_enabled = isinstance(webhook, dict) and webhook.get("enabled") is True
+    url = saved_webhook() if webhook_enabled else None
+    ids = list(dict.fromkeys(event["_id"] for event in events if isinstance(event.get("_id"), str)))
+    results = {}
+    quiet = _quiet(settings, datetime.now().astimezone())
+    # Serialize transport across collectors without holding the observation lock during I/O.
+    with file_lock(data_path("notification-worker")):
+        for key, entry in pending_deliveries(ids):
+            event = entry["event"]
+            if desktop_only:
+                channels = [name for name in entry["channels"] if name == "desktop"]
+            else:
+                channels = entry["channels"]
+            for channel in channels:
+                if settings.get("enabled") is not True or settings.get(event["kind"]) is not True:
+                    acknowledge(key, channel)
+                    continue
+                if channel == "webhook" and not webhook_enabled:
+                    acknowledge(key, channel)
+                    continue
+                if quiet:
+                    continue
+                if channel == "desktop":
+                    ok = send_desktop(event)
+                else:
+                    ok = bool(url) and send_webhook(url, webhook.get("format", "json"), event)
+                if ok:
+                    acknowledge(key, channel)
+                results[channel] = results.get(channel, True) and ok
+    return results
+
+
 def deliver(events, *, test=False, desktop_only=False):
     if not events:
         return {}
     settings = desktop_settings().get("notifications")
     if not isinstance(settings, dict):
         settings = {}
+    if not test and any(isinstance(event, dict) and "_id" in event for event in events):
+        results = _deliver_pending(events, settings, desktop_only)
+        return {"results": results, "failures": _failures(results)}
     if not test:
         if settings.get("enabled") is not True:
             return {}
@@ -227,8 +268,8 @@ def deliver(events, *, test=False, desktop_only=False):
     webhook = settings.get("webhook")
     if not desktop_only and isinstance(webhook, dict) and webhook.get("enabled") is True:
         url = saved_webhook()
-        results["webhook"] = bool(url) and all(send_webhook(url, webhook.get("format", "json"), event)
-                                              for event in events)
+        results["webhook"] = bool(url) and all([send_webhook(url, webhook.get("format", "json"), event)
+                                               for event in events])
     return {"results": results, "failures": list(k for k in results if not results[k]) if test else _failures(results)}
 
 

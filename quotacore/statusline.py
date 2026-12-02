@@ -14,6 +14,7 @@ from .hooks import MAX_HOOK_INPUT, _chain, _claude, _write_claude_observation, c
 from .limit_meters import single_line
 from .numbers import number
 from .pace import _date
+from .providers import METADATA
 from .paths import data_path, desktop_settings, read_json_store, setting_enabled
 from .display_privacy import private_snapshot, public_account
 
@@ -185,7 +186,7 @@ def render_status(as_json=False):
     return json.dumps(rows, separators=(",", ":")) if as_json else " │ ".join(pieces) or FALLBACK
 
 
-def _claude_segments(provider, windows, observation, samples, now, ascii_only):
+def _claude_segments(provider, windows, observation, samples, now, ascii_only, hide_account):
     values, forecasts, labels = {}, {}, {}
     live = {w["kind"]: w for w in claude_windows(observation or {})}
     for kind, prefix in (("session", "CL"), ("weekly", "W")):
@@ -198,7 +199,10 @@ def _claude_segments(provider, windows, observation, samples, now, ascii_only):
         used, estimated = _window_usage(source, window, now)
         if used is None:
             continue
-        label = _limit_label(window)
+        if hide_account:
+            label = "Quota pool" if pool_key("", window) != "/main" else "W" if kind == "weekly" else ""
+        else:
+            label = _limit_label(window)
         if label:
             prefix = f"CL {label}" if kind == "session" else label
         countdown = ""
@@ -291,13 +295,12 @@ def _render(payload, observation, now, samples, *, preset=None, segments=None,
     desktop = desktop_settings()
     visibility = desktop.get("limitVisibility")
     snapshot = _snapshot()
-    if setting_enabled(desktop, "privacy", "hide_account"):
-        snapshot = private_snapshot(snapshot)
+    hide_account = setting_enabled(desktop, "privacy", "hide_account")
     providers = list(_provider_rows(snapshot, visibility if isinstance(visibility, dict) else None))
     claude, windows = next(((p, w) for p, w in providers if p["id"] == "claude"), ({}, []))
-    values, attached_limit = _claude_segments(claude, windows, observation, samples, now, ascii_only)
+    values, attached_limit = _claude_segments(claude, windows, observation, samples, now, ascii_only, hide_account)
     model = payload.get("model")
-    if isinstance(model, dict):
+    if not hide_account and isinstance(model, dict):
         model = single_line(model.get("display_name")) or single_line(model.get("id"))
         if model:
             values["model"] = model, None
@@ -313,7 +316,8 @@ def _render(payload, observation, now, samples, *, preset=None, segments=None,
         primary = _primary([w for w in windows if _used(provider, w) is not None])
         used, estimated = _window_usage(provider, primary, now)
         if used is not None:
-            others.append((f"{_short(provider)} {quota_percent(used, estimated)}", used))
+            short = "Provider" if hide_account and provider["id"] not in METADATA else _short(provider)
+            others.append((f"{short} {quota_percent(used, estimated)}", used))
     styled = {key: _percent(text, used, color) for key, (text, used) in values.items()}
     plain = {key: text for key, (text, _) in values.items()}
     if others:

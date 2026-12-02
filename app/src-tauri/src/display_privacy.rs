@@ -14,46 +14,68 @@ pub(crate) fn account_names(provider: &Value) -> Vec<&str> {
     names
 }
 
-pub(crate) fn redact_label(mut value: String, names: &[&str], label: &str) -> String {
-    for name in names {
-        value = value.replace(name, label);
+pub(crate) fn provider_label(provider: &Value, index: usize) -> String {
+    let name = provider["label"].as_str().unwrap_or_default();
+    if account_names(provider).iter().any(|account| name.contains(account)) {
+        return format!("Account {}", index + 1);
     }
-    value
+    match provider["id"].as_str().unwrap_or_default() {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        "gemini" => "Gemini",
+        "copilot" => "Copilot",
+        "openrouter" => "OpenRouter",
+        "deepseek" => "DeepSeek",
+        "jetbrains" => "JetBrains",
+        "zai" => "Z.ai",
+        "moonshot" => "Kimi",
+        "siliconflow" => "SiliconFlow",
+        "openai_admin" => "OpenAI API",
+        "anthropic_admin" => "Anthropic API",
+        _ => return format!("Account {}", index + 1),
+    }.into()
 }
 
 #[cfg(any(windows, test))]
 pub(crate) fn snapshot_for_display(mut snapshot: Option<Value>, hide_account: bool) -> Option<Value> {
     if hide_account {
-        if let Some(value) = snapshot.as_mut() { redact_snapshot(value); }
-    }
-    snapshot
-}
-
-#[cfg(any(windows, test))]
-fn redact_snapshot(snapshot: &mut Value) {
-    fn redact(value: &mut Value, names: &[&str], label: &str) {
-        match value {
-            Value::String(text) => *text = redact_label(std::mem::take(text), names, label),
-            Value::Array(values) => values.iter_mut().for_each(|child| redact(child, names, label)),
-            Value::Object(fields) => {
-                for (key, child) in fields {
-                    if key == "account" { *child = Value::Null; }
-                    else { redact(child, names, label); }
+        if let Some(providers) = snapshot.as_mut()
+            .and_then(|value| value.get_mut("providers")).and_then(Value::as_array_mut)
+        {
+            for (index, provider) in providers.iter_mut().enumerate() {
+                if !provider.is_object() { continue; }
+                let identity = serde_json::json!({"account": provider["account"]});
+                let names = account_names(&identity);
+                provider["label"] = provider_label(provider, index).into();
+                provider["account"] = Value::Null;
+                provider["plan"] = Value::Null;
+                provider["error"] = Value::Null;
+                for field in ["windows", "meters", "limit_meters"] {
+                    if let Some(rows) = provider[field].as_array_mut() {
+                        for (row_index, row) in rows.iter_mut().filter(|row| row.is_object()).enumerate() {
+                            let old = row["label"].as_str().unwrap_or_default();
+                            let label = if names.iter().any(|account| old.contains(account)) {
+                                format!("Account {}", index + 1)
+                            } else if row["kind"] == "session" {
+                                "5-hour".into()
+                            } else if row["kind"] == "weekly" {
+                                "Weekly".into()
+                            } else {
+                                format!("Quota {}", row_index + 1)
+                            };
+                            row["label"] = label.into();
+                            row["raw_label"] = Value::Null;
+                            row["limit_label"] = Value::Null;
+                            if row["pool"].is_object() {
+                                row["pool"]["label"] = "Quota pool".into();
+                            }
+                        }
+                    }
                 }
             }
-            _ => {}
         }
     }
-
-    if let Some(providers) = snapshot["providers"].as_array_mut() {
-        for (index, provider) in providers.iter_mut().enumerate() {
-            if provider["account"].is_null() { continue; }
-            let account = provider["account"].clone();
-            let identity = serde_json::json!({"account": account});
-            let names = account_names(&identity);
-            redact(provider, &names, &format!("Account {}", index + 1));
-        }
-    }
+    snapshot
 }
 
 #[cfg(test)]
@@ -69,4 +91,14 @@ fn taskbar_display_snapshot_redacts_saved_identity_and_nested_labels() {
     assert_eq!(provider["account"], Value::Null);
     assert_eq!(provider["windows"][0]["label"], "Account 1");
     assert!(!hidden.to_string().contains(email));
+}
+
+#[cfg(test)]
+#[test]
+fn taskbar_privacy_hides_plan_and_pool_text_without_account_metadata() {
+    let snapshot = serde_json::json!({"providers":[{
+        "id":"claude", "label":"FictionalTeam", "plan":"FictionalTeam Enterprise",
+        "windows":[{"id":"scoped", "label":"FictionalTeam", "pool":{"id":"fixture-pool", "label":"FictionalTeam"}}]
+    }]});
+    assert!(!snapshot_for_display(Some(snapshot), true).unwrap().to_string().contains("FictionalTeam"));
 }

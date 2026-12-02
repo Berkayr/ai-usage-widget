@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import csv
 import io
+import hmac
+import secrets
 import json
 import re
 from collections import defaultdict
@@ -10,9 +12,9 @@ from datetime import date, datetime, timedelta
 from statistics import mean
 
 from .numbers import number
-from .paths import atomic_file
+from .paths import atomic_file, data_path, desktop_settings, file_lock, setting_enabled
 from .providers import PROVIDERS
-from .schema import canonical_window_id
+from .schema import canonical_window_id, identity_digest
 
 HISTORY_DAYS = 180
 FIELDS = ("date", "provider", "window", "peak_used_percent", "samples_count", "source")
@@ -35,6 +37,13 @@ def local_day(stamp):
         return None
 
 
+def _valid_series(window):
+    if not isinstance(window, str):
+        return False
+    base, separator, suffix = window.partition("~")
+    return window_key(base) is not None and (not separator or re.fullmatch(r"[a-f0-9]{64}", suffix))
+
+
 def daily_row(row, start, today):
     """Read only the fields used for history from a stored daily record."""
     try:
@@ -44,10 +53,24 @@ def daily_row(row, start, today):
     except (KeyError, TypeError, ValueError):
         return None
     if (start <= day <= today and isinstance(provider, str) and provider in PROVIDERS
-            and window_key(window) and peak is not None and 0 <= peak <= 100
+            and _valid_series(window) and peak is not None and 0 <= peak <= 100
             and type(count) is int and count > 0):
-        return dict(zip(FIELDS, (day.isoformat(), provider, window, peak, count, SOURCE)))
+        result = dict(zip(FIELDS, (day.isoformat(), provider, window, peak, count, SOURCE)))
+        if (stamp := number(row.get("last_capture"))) is not None:
+            result["last_capture"] = stamp
+        return result
     return None
+
+
+def daily_key(sample):
+    day = local_day(sample["t"])
+    provider = sample["p"]
+    pool, identity, account = (sample.get(key) for key in ("pool", "limit", "account_key"))
+    window = canonical_window_id(provider, sample["w"])
+    base = window_key(window, pool)
+    if base and (identity or account or sample.get("captured") and ("/" in window or "/" in (pool or ""))):
+        base += "~" + identity_digest(pool, window, identity, account)
+    return day.isoformat() if day else None, provider, base
 
 
 def fold_samples(daily, samples, today):
@@ -56,17 +79,20 @@ def fold_samples(daily, samples, today):
     cutoff = today - timedelta(days=HISTORY_DAYS - 1)
     for sample in samples:
         day = local_day(sample["t"])
-        provider = sample["p"]
-        window = window_key(canonical_window_id(provider, sample["w"]), sample.get("pool"))
+        key = daily_key(sample)
+        _, provider, window = key
         if day is None or not cutoff <= day <= today or provider not in PROVIDERS or not window:
             continue
         peak = sample["u"]
         if not 0 <= peak <= 100:
             continue
-        key = day.isoformat(), provider, window
         previous = rows.get(key)
         rows[key] = dict(zip(FIELDS, (*key, max(peak, previous["peak_used_percent"]) if previous else peak,
                                      previous["samples_count"] + 1 if previous else 1, SOURCE)))
+        if sample.get("captured"):
+            rows[key]["last_capture"] = max(sample["t"], (previous or {}).get("last_capture", sample["t"]))
+        elif previous and "last_capture" in previous:
+            rows[key]["last_capture"] = previous["last_capture"]
     return sorted(rows.values(), key=lambda row: (row["date"], row["provider"], row["window"]), reverse=True)
 
 
@@ -126,7 +152,26 @@ def _csv_cell(value):
     return "'" + value if isinstance(value, str) and value.startswith(("=", "+", "-", "@")) else value
 
 
+def _private_rows(rows):
+    if not rows:
+        return rows
+    path = data_path("history-export.key")
+    with file_lock(path):
+        try:
+            key = path.read_bytes()
+        except FileNotFoundError:
+            key = secrets.token_bytes(32)
+            with atomic_file(path, "wb") as handle:
+                handle.write(key)
+        if len(key) != 32:
+            raise OSError("Invalid quota history export key")
+    return [dict(row, window="quota-" + hmac.digest(
+        key, f'{row["provider"]}/{row["window"]}'.encode(), "sha256").hex()) for row in rows]
+
+
 def export_history(rows, format_, out=None):
+    if setting_enabled(desktop_settings(), "privacy", "hide_account"):
+        rows = _private_rows(rows)
     if format_ == "json":
         data = json.dumps([{key: row[key] for key in FIELDS} for row in rows], indent=2) + "\n"
     else:
