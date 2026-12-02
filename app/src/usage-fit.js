@@ -44,6 +44,7 @@ export function fitUsage(root) {
   root.style.removeProperty('flex-shrink');
   root.style.removeProperty('padding-bottom');
   for (const card of cards) {
+    card.removeAttribute('data-hide-forecast');
     delete card.dataset.usageCompact;
     delete card.dataset.usageStacked;
     delete card.dataset.usageMetadata;
@@ -70,10 +71,17 @@ export function fitUsage(root) {
   }
   cards.forEach(fitPortraitGraphics);
   cards.forEach(stackNarrowWindows);
+  const paceWidth = Math.max(220, 11.25 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+  for (const row of root.querySelectorAll('.quota-window:has(.pace-delta)'))
+    row.toggleAttribute('data-narrow-pace', row.clientWidth < paceWidth);
   cards.forEach(compactCard);
   cards.forEach(stackNarrowWindows);
   cards.forEach(compactCard);
   cards.forEach(fitInlineResets);
+  if (shape !== 'portrait') for (const card of cards) {
+    if ([...card.querySelectorAll('.forecast-line')].some(line => line.getClientRects().length) && overflows(card))
+      card.setAttribute('data-hide-forecast', '');
+  }
   // Spend the existing compact tier before scrolling a long Portrait list.
   if (shape === 'portrait' && overflows(root.closest('.widget'))) {
     cards.forEach(card => { card.dataset.usageCompact = 'true'; });

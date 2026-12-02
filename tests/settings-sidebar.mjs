@@ -99,6 +99,18 @@ test('Settings sidebar browser behavior', async t => {
     check(native.saves.at(-1).showExtraWindows === false && $('#status').dataset.state === 'success', 'Save turns All limits off');
     await native.emit('settings-reopened');
     check(!allLimits.checked && $('#status').dataset.state === 'clean', 'Reopen starts clean with All limits off');
+    const forecastToggles = [['show-forecast','showForecast',true], ['show-pace-marker','showPaceMarker',true], ['show-pace-delta','showPaceDelta',false]];
+    for (const [id, key, initial] of forecastToggles) {
+      const input = $('#' + id);
+      check(input.checked === initial && input.closest('#category-general'), key + ' default in Widget content');
+      input.click(); await wait();
+      check(native.previews.at(-1)[key] === !initial, key + ' previews live');
+    }
+    $('#save').click(); await wait();
+    check(forecastToggles.every(([, key, initial]) => native.saves.at(-1)[key] === !initial), 'Save persists forecast controls');
+    for (const [id] of forecastToggles) $('#' + id).click();
+    $('#revert').click(); await wait();
+    check(forecastToggles.every(([id, key, initial]) => $('#' + id).checked === !initial && native.previews.at(-1)[key] === !initial), 'Revert restores saved forecast controls and preview');
     check($('#category-quote label input')?.id === 'quote-enabled', 'Quote tab starts with the enable switch');
     check($('#history-explanation').textContent.includes('History data stays on this computer'), 'History privacy explanation');
     $('[data-category=general]').focus();

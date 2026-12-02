@@ -82,6 +82,9 @@ export const settingsMarkup = `
     </label>
     <label class="toggle-setting">Show all limits<input id="show-extra-windows" type="checkbox">
     </label>
+    <label class="toggle-setting">Show time to limit<input id="show-forecast" type="checkbox"></label>
+    <label class="toggle-setting">Show even-pace marker<input id="show-pace-marker" type="checkbox"></label>
+    <label class="toggle-setting">Show pace difference<input id="show-pace-delta" type="checkbox"></label>
     <label class="toggle-setting">Start at login<input id="start-at-login" type="checkbox" disabled>
     </label>
     <p id="autostart-status" class="setting-note" role="status" hidden>

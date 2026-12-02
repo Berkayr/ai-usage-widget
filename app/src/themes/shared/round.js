@@ -2,6 +2,7 @@ import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
 import { escapeHtml as esc, pctOf, countdown, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
 import { createRenderer } from './render.js';
+import { forecastLine, paceDescription, pacePosition, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
 const renderers = new Map();
 // Width, cap and segmentation form a stable signature for each dial theme.
 export const dialStyles = {
@@ -27,11 +28,11 @@ function endpoint(w, r) {
   return `<circle class="dial-status" cx="${170+r*Math.cos(angle)}" cy="${170+r*Math.sin(angle)}" r="${level==='danger'?5:4}" style="fill:${color};stroke:var(--bgWidget);stroke-width:2"/>`;
 }
 function dialTrack(item, i, context) {
-  const {p:provider,w} = item, {style,settings,multi,color} = context;
+  const {p:provider,w,position} = item, {style,settings,multi,color} = context;
   const r = 151 - i * 17, p = usage(w), index = providerIndex(provider, i);
   const pattern = multi && settings.colorMode === 'mono' ? identityPatterns[index] : style.pattern;
   const dash = pattern ? `stroke-dasharray="${pattern}"` : '';
-  return `<defs><mask id="dial-mask-${i}"><circle class="dial-pattern" cx="170" cy="170" r="${r}" pathLength="100" fill="none" stroke="white" stroke-width="${style.width*(settings.colorMode==='vivid'?1.12:1)}" stroke-linecap="${style.cap}" ${dash}/></mask></defs><g transform="rotate(-90 170 170)"><circle mask="url(#dial-mask-${i})" class="dial-track" cx="170" cy="170" r="${r}"/><circle mask="url(#dial-mask-${i})" class="dial-value" style="stroke:${color(provider,w,i)}" data-identity="${index}" data-severity="${severity(p??0)}" cx="170" cy="170" r="${r}" pathLength="100" stroke-dasharray="${p??0} 100"/></g>${endpoint(w,r)}`;
+  return `<defs><mask id="dial-mask-${i}"><circle class="dial-pattern" cx="170" cy="170" r="${r}" pathLength="100" fill="none" stroke="white" stroke-width="${style.width*(settings.colorMode==='vivid'?1.12:1)}" stroke-linecap="${style.cap}" ${dash}/></mask></defs><g transform="rotate(-90 170 170)"><circle mask="url(#dial-mask-${i})" class="dial-track" cx="170" cy="170" r="${r}"/><circle mask="url(#dial-mask-${i})" class="dial-value" style="stroke:${color(provider,w,i)}" data-identity="${index}" data-severity="${severity(p??0)}" cx="170" cy="170" r="${r}" pathLength="100" stroke-dasharray="${p??0} 100"/></g>${endpoint(w,r)}${ringPaceMark(position, 170, r, style.width + 4)}`;
 }
 function formatPct(w) {
   const v = usage(w);
@@ -50,10 +51,11 @@ function secondaryRowsText(hero) {
   // The center fits one line; the rings carry the remaining windows.
   return others.slice(0, 1).map(w => `${esc(shortWindowLabel(w, separateCard))} ${formatPct(w)}`).join('');
 }
-function center(hero, count, providers) {
+function center(hero, count, limitAt, now) {
   if (!hero) return `<div class="dial-safe"><strong class="dial-number">—</strong><div class="dial-name">${count?'ALL PROVIDERS':'NO ACTIVE PROVIDERS'}</div><small class="dial-reset">${count?'Select a featured provider':'Choose providers in Settings'}</small></div>`;
   const value = usage(hero.w);
-  return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset">${esc(countdown(hero.w?.resets_at))}</small></div>`;
+  const line = forecastLine(limitAt(hero.p, hero.w));
+  return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset">${esc(countdown(hero.w?.resets_at, now))}</small>${line}</div>`;
 }
 function quotaTracks(providers, items) {
   if (providers.length !== 1) return items;
@@ -64,24 +66,26 @@ function quotaTracks(providers, items) {
   const rank = w => w.kind === 'session' ? 0 : w.kind === 'weekly' ? 1 : 2;
   return [...wins].sort((a, b) => rank(a) - rank(b)).slice(0, 4).map(w => ({p:providers[0],w}));
 }
-function renderPill(root, snapshot, settings) {
+function renderPill(root, snapshot, settings, now) {
   if (!renderers.has(settings.theme)) renderers.set(settings.theme, createRenderer(settings.theme));
-  renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows });
+  renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows, settings, now });
 }
-export function renderRound(root, snapshot, settings) {
+export function renderRound(root, snapshot, settings, now = Date.now()) {
   const providers = snapshot?.providers || [];
-  if (settings.shape === 'pill') return renderPill(root, snapshot, settings);
+  if (settings.shape === 'pill') return renderPill(root, snapshot, settings, now);
   const items = providers.map(p => ({p,w:providerWindow(p)}));
   const chosen = featuredProvider(providers, settings);
   const hero = items.find(item => item.p === chosen);
-  const tracks = quotaTracks(providers, items);
+  const limitAt = (p, w) => settings.showForecast !== false ? timeToLimit(w, windowForecast(p, w, now), now) : null;
+  const tracks = quotaTracks(providers, items).map(({p,w}) =>
+    ({p,w,position:pacePosition(windowForecast(p, w, now), settings),limit:limitAt(p,w)}));
   const color = (p,w,i) => settings.colorMode === 'mono' ? 'var(--textPrimary)' : identityColor(providerIndex(p,i));
   const style = dialStyles[settings.theme] || dialStyles.system;
   const context = {style,settings,multi:providers.length>1,color};
   const core = settings.theme === 'reactor' ? '<div class="reactor-core" aria-hidden="true"></div>' : '';
-  const description = tracks.map(({p,w}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%`).join(', ');
+  const description = tracks.map(({p,w,position,limit}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%${paceDescription(position)}${limit ? `, ${limit.label}. ${limit.detail}` : ''}`).join(', ');
   const width = style.width * (settings.colorMode === 'vivid' ? 1.12 : 1);
-  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,providers)}</div>`;
+  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,limitAt,now)}</div>`;
 }
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {
@@ -102,11 +106,12 @@ function labelPosition(w, i, placed) {
 // Move nearby endpoints along their own ring; reserve the center and 8px rim.
 function arcLabels(tracks, color) {
   const placed = [];
-  return tracks.map(({p,w},i) => {
+  return tracks.map(({p,w,limit},i) => {
     const box = labelPosition(w,i,placed);
     if (!box) return '';
     placed.push(box);
     const value = usage(w);
-    return `<span class="dial-arc-label" data-provider="${esc(p.id)}" title="${esc(label(p))}" style="left:${(170+box.x)/3.4}%;top:${(170+box.y)/3.4}%;--identity:${color(p,w,i)}">${value===null?'—':`${w?.estimated?'~':''}${Math.round(value)}%`}</span>`;
+    const title = limit ? `${label(p)} · ${limit.label}. ${limit.detail}` : label(p);
+    return `<span class="dial-arc-label" data-provider="${esc(p.id)}"${limit ? ' data-forecast-tooltip' : ''} title="${esc(title)}" style="left:${(170+box.x)/3.4}%;top:${(170+box.y)/3.4}%;--identity:${color(p,w,i)}">${value===null?'—':`${w?.estimated?'~':''}${Math.round(value)}%`}</span>`;
   }).join('');
 }

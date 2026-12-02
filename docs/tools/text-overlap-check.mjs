@@ -2,6 +2,7 @@
 import {readFile, writeFile} from 'node:fs/promises';
 import {browser} from './browser-harness.mjs';
 import {fittedGeometry, normalizeSize} from '../../app/src/sizing.js';
+import {sampleWindow} from '../../app/src/sample-window.js';
 const sample = JSON.parse(await readFile(new URL('../../app/src/sample-snapshot.json', import.meta.url), 'utf8'));
 const monitor = {name:'Synthetic laptop',x:0,y:0,width:1536,height:960,scale:1.25,primary:true,detectedTop:0,detectedBottom:44};
 const selected = (key, values) => process.env[key] ? values.filter(v => process.env[key].split(',').includes(v)) : values;
@@ -17,7 +18,7 @@ function inspectText() {
     return true;
   };
   const leaves=[], issues=[];
-  const required = '.window-top>span,.window-top b,.provider-name,.provider-heading h2,.plan,.reset,.dial-name,.dial-number,.dial-reset,.heading-reset,.ring-center strong,.ring-center small';
+  const required = '.window-top>span,.window-top b,.provider-name,.provider-heading h2,.plan,.reset,.dial-name,.dial-number,.dial-reset,.heading-reset,.ring-center strong,.ring-center small,.forecast-line,.pace-delta';
   const walker=document.createTreeWalker(widget,NodeFilter.SHOW_TEXT);
   for(let node;node=walker.nextNode();) {
     const e=node.parentElement;
@@ -107,7 +108,7 @@ try {
   for(const shape of selected('AUDIT_SHAPES',['portrait','landscape','square','strip','circle','pill']))
   for(const size of selected('AUDIT_SIZES',['screen','Medium']))
   for(const quote of selected('AUDIT_QUOTES',['off','top','bottom'])) for(const extra of [false,true]) for(const theme of themes) {
-    const settings={theme,shape,sizePreset:size==='screen'?'Small':'Medium',fineTune:size==='screen'?82:100,sizeMode:size==='screen'?'screen':'fixed',fitFraction:1,fitHeight:true,quoteEnabled:quote!=='off',quotePosition:quote==='bottom'?'bottom':'top',quoteMode:'mixed',featuredPosition:'top',position:'Free',showExtraWindows:extra,appearance:'dark',linux:{layer:'bottom',margin:23,monitor:monitor.name}};
+    const settings={theme,shape,sizePreset:size==='screen'?'Small':'Medium',fineTune:size==='screen'?82:100,sizeMode:size==='screen'?'screen':'fixed',fitFraction:1,fitHeight:true,quoteEnabled:quote!=='off',quotePosition:quote==='bottom'?'bottom':'top',quoteMode:'mixed',...(shape==='circle'?{featuredProvider:'claude'}:{}),featuredPosition:'top',position:'Free',showExtraWindows:extra,showPaceDelta:extra,appearance:'dark',linux:{layer:'bottom',margin:23,monitor:monitor.name}};
     const geometry=fittedGeometry(normalizeSize(settings),3,monitor,'linux');
     await b.cdp('Emulation.setDeviceMetricsOverride',{width:Math.round(geometry.width),height:Math.round(geometry.height),deviceScaleFactor:1,mobile:false});
     const issues=await b.evaluate(`(async()=>{
@@ -115,7 +116,8 @@ try {
       await api.setWorkArea([${JSON.stringify(monitor)}],'linux');
       await api.setSettings(${JSON.stringify(settings)});
       const sample=${JSON.stringify({...sample,providers:sample.providers.slice(0,3)})};
-      await api.setSnapshot({...sample,providers:sample.providers.map(p=>({...p,windows:p.windows.map(w=>({...w,resets_at:Number.isFinite(w.resets_in_minutes)?new Date(Date.now()+w.resets_in_minutes*60000).toISOString():null}))}))});
+      const now=Date.now(), rebase=${sampleWindow.toString()};
+      await api.setSnapshot({...sample,generated_at:new Date(now).toISOString(),providers:sample.providers.map(p=>({...p,windows:p.windows.map(w=>rebase(w,now))}))});
       if(${JSON.stringify(quote !== 'off')} && ['square','circle'].includes(document.documentElement.dataset.shape) && document.documentElement.dataset.quotePage!=='true') document.querySelector('.quote-toggle').click();
       await document.fonts.ready;await new Promise(r=>setTimeout(r,50));
       return (${inspectText.toString()})();

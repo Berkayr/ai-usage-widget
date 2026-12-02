@@ -387,3 +387,23 @@
 
 :root[data-shape=square][data-small-size=true] #widget.widget #providers .provider-card:nth-child(n):has(.quota-window:nth-child(3)) .provider-heading{padding-block:0;margin-bottom:0}
 :root[data-shape=square][data-small-size=true] #widget.widget #providers .provider-card:nth-child(n):has(.quota-window:nth-child(3)) .window-top>b{padding-block:0}
+
+.meter-pace-mark{position:absolute;inset-block:0;left:clamp(0px,calc(var(--pace-position) - 1px),calc(100% - 2px));width:2px;background:var(--textPrimary)}
+:is(.segments,.dot-bar) [data-pace-mark]{outline:1px solid var(--textPrimary);outline-offset:1px}
+.ring-pace-mark{stroke:var(--textPrimary);stroke-width:2;stroke-linecap:butt}
+.forecast-line,.pace-delta{white-space:nowrap;font-variant-numeric:tabular-nums}
+.widget .forecast-line{font-size:var(--size-font-small);color:var(--textSecondary)}
+#widget.widget #providers .window-bottom:has(.forecast-line){column-gap:max(8px,.5rem)}
+.pace-delta{margin-inline-start:max(8px,.5rem);color:var(--textMuted)}
+.reset:has(.pace-delta){white-space:nowrap}
+[data-narrow-pace] .pace-delta{display:none}
+:root:is([data-shape=square],[data-shape=landscape][data-dense-shape=true],[data-shape=strip][data-dense-shape=true]) #widget.widget .provider-card:not([data-hide-forecast]) .window-bottom:has(.forecast-line){display:flex;margin-top:0}
+:root:is([data-shape=square],[data-shape=landscape][data-dense-shape=true],[data-shape=strip][data-dense-shape=true]) #widget.widget .window-bottom .reset{display:none}
+:root[data-shape=circle] .dial-safe .forecast-line{font-size:max(var(--shape-min-font),.6875rem)}
+:root[data-shape=landscape][data-dense-shape=true] #widget.widget .quota-window:not([data-narrow-pace]) .window-bottom:has(.pace-delta){display:flex;margin-top:0}
+:root[data-shape=landscape][data-dense-shape=true] #widget.widget .quota-window:not([data-narrow-pace]) .window-bottom .reset:has(.pace-delta){display:inline}
+:root[data-shape=pill] .forecast-line{display:none}
+:root[data-shape=pill][data-large-shape=true] .window-bottom .forecast-line{display:inline}
+:root[data-shape=pill][data-large-shape=true] .provider-card:not([data-hide-forecast]) .window-bottom:has(.forecast-line) .reset{display:none}
+[data-hide-forecast] .forecast-line{display:none!important}
+:root[data-theme] #widget.widget #providers .provider-card[data-usage-inline-reset=true] .forecast-line{grid-column:1/-1;grid-row:3}

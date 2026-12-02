@@ -61,6 +61,9 @@
   "fineTune": 82.0,
   "position": "Free",
   "showExtraWindows": true,
+  "showForecast": false,
+  "showPaceMarker": false,
+  "showPaceDelta": true,
   "limitVisibility": {
     "gemini/claude-and-gpt-models": true
   },

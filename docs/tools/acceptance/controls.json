@@ -1155,6 +1155,33 @@
     "selector": "input#show-extra-windows"
   },
   {
+    "id": "show-forecast",
+    "where": "general",
+    "setting": "showForecast",
+    "effect": "Shows the projected time to a quota limit",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#show-forecast"
+  },
+  {
+    "id": "show-pace-marker",
+    "where": "general",
+    "setting": "showPaceMarker",
+    "effect": "Marks the even-pace position on supported quota meters",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#show-pace-marker"
+  },
+  {
+    "id": "show-pace-delta",
+    "where": "general",
+    "setting": "showPaceDelta",
+    "effect": "Shows the difference from even pace on wide Portrait and Landscape cards",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#show-pace-delta"
+  },
+  {
     "id": "size-mode",
     "where": "layout",
     "setting": "sizeMode",

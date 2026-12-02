@@ -20,7 +20,8 @@ try {
     const result=await b.evaluate(`(async()=>{
       const api=window.__AI_USAGE_DEMO__;
       await api.setSettings(${JSON.stringify(settings)});
-      await api.setSnapshot({providers:Array.from({length:${count}},(_,i)=>({id:['claude','codex','gemini'][i%3],plan:'DEMO',state:'OK',windows:[{kind:'session',used_percent:i%2?34:100,resets_at:new Date(Date.now()+9600000).toISOString()},{kind:'weekly',used_percent:62,resets_at:new Date(Date.now()+144000000).toISOString()}]}))});
+      const forecast = ${JSON.stringify(theme === 'minimal-pace')} ? {will_last:true,pace_expected:75} : undefined;
+      await api.setSnapshot({providers:Array.from({length:${count}},(_,i)=>({id:['claude','codex','gemini'][i%3],plan:'DEMO',state:'OK',windows:[{kind:'session',used_percent:i%2?34:100,resets_at:new Date(Date.now()+9600000).toISOString()},{kind:'weekly',used_percent:62,resets_at:new Date(Date.now()+144000000).toISOString(),forecast}]}))});
       if (document.querySelectorAll('.shape-pages button').length) {document.querySelectorAll('.shape-pages button')[${page}].click();await new Promise(r=>requestAnimationFrame(r));}
       await document.fonts.ready;
       const shape=${JSON.stringify(shape)},theme=${JSON.stringify(theme)},failures=[],metrics={};
@@ -159,7 +160,7 @@ try {
         }
         if(theme==='system')check(card.querySelectorAll('.meter').length===2,'Continuous meters');
         if(theme==='dot-matrix')check(card.querySelectorAll('.dot-bar').length===2,'Dot meters');
-        if(theme==='minimal-pace')check(card.querySelectorAll('.pace').length===2,'Pace labels');
+        if(theme==='minimal-pace'&&shape!=='pill')check(card.querySelectorAll('[data-pace-mark]').length===1,'Weekly even-pace marker');
         if(shape==='strip')check(getComputedStyle(list).flexDirection==='row','Horizontal strip');
       }
       if(shape!=='portrait') for(const el of document.querySelectorAll('.widget *')) {

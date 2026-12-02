@@ -41,7 +41,8 @@ Overrides accept only `theme`, `shape`, `scale`, `sizePreset`, `fineTune`,
 `appearance`, `palette`, `accent`, `background`, `widgetOpacity`,
 `backgroundOpacity`, `colorMode`, `dotCount`, `accentEdge`, `historyEnabled`,
 `historyMode`, `historyCost`, `historyModels`, `historyHeatmap`, `historyMachines`,
-`historyPanelLayout`, `historyPanelOpen`, `showExtraWindows`, `limitVisibility`,
+`historyPanelLayout`, `historyPanelOpen`, `showExtraWindows`, `showForecast`,
+`showPaceMarker`, `showPaceDelta`, `limitVisibility`,
 `separatePools`, `widgetProviders`, `featuredProvider`, `featuredPosition`,
 `quoteEnabled`, `quoteMode`, `quotePosition`, `quoteNavigation`,
 `position`, `lockPosition`, `placementEditing`, `reservedTop`, `reservedBottom`,
@@ -88,10 +89,17 @@ Older application versions discard `widgets` when saving the settings file.
 | `fitHeight` | `true` | Resize to content height. Width still controls the responsive layout. |
 | `position` | `Top right` | Top/Bottom + left/right corners, or `Free` where supported. |
 | `showExtraWindows` | `false` | Enable the widget details view and include eligible extra provider quotas and credits in panel tooltips. |
+| `showForecast` | `true` | Show the projected time to a quota limit when fresh data predicts it will be reached before reset. |
+| `showPaceMarker` | `true` | Mark the share of the quota window that has elapsed on meters with room. |
+| `showPaceDelta` | `false` | Show percentage points ahead of or behind even pace beside the reset countdown on wide Portrait and Landscape cards. |
 | `limitVisibility` | `{}` | Per-pool overrides keyed as `<provider>/<pool>` (`true` to show, `false` to hide, absent for automatic); non-boolean values are ignored. |
 | `separatePools` | `false` | Show each visible non-main pool as its own card next to its base provider. |
 | `linux` | See below | Linux layer-shell controls; hidden when unsupported. |
 | `taskbar` | See below | Windows strip, independent from desktop widget layout. |
+
+The forecast controls are under **Settings → General → Widget content**.
+The indicator can stay visible when the forecast predicts the quota will last until reset.
+When a card is too compact for the forecast line, hover over the usage percentage to see the projected limit and reset times.
 
 ```json
 {

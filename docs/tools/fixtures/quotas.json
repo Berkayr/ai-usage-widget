@@ -16,6 +16,17 @@
           "used_percent": 34,
           "resets_in_minutes": 160,
           "kind": "session",
+          "forecast": {
+            "method": "recent",
+            "rate_per_hour": 50.77,
+            "minutes_to_limit": 78,
+            "exhausts_at": "2026-11-01T13:18:00+00:00",
+            "will_last": false,
+            "projected_at_reset": 169,
+            "pace_expected": 46.67,
+            "pace_delta": -12.7,
+            "computed_at": "2026-11-01T12:00:00+00:00"
+          },
           "resets_at": "2026-11-01T14:40:00+00:00"
         },
         {
@@ -24,6 +35,17 @@
           "used_percent": 61,
           "resets_in_minutes": 2310,
           "kind": "weekly",
+          "forecast": {
+            "method": "recent",
+            "rate_per_hour": 0.6,
+            "minutes_to_limit": null,
+            "exhausts_at": null,
+            "will_last": true,
+            "projected_at_reset": 84,
+            "pace_expected": 77.08,
+            "pace_delta": -16.1,
+            "computed_at": "2026-11-01T12:00:00+00:00"
+          },
           "resets_at": "2026-11-03T02:30:00+00:00"
         },
         {

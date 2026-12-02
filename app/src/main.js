@@ -21,6 +21,7 @@ import './themes/shared/chrome.css';
 import { limitsMarkup } from './themes/shared/all-limits.js';
 import { loadTheme, allThemes } from './themes/registry.js';
 import defaultSample from './sample-snapshot.json';
+import { sampleWindow } from './sample-window.js';
 import providerSample from './sample-providers-a1.json';
 const widgetId = new URLSearchParams(location.search).get('widget') || 'main';
 const storageKey = key => widgetId === 'main' ? key : `${key}:${widgetId}`;
@@ -62,6 +63,7 @@ async function subscribe(name, handler) {
   if (disposed) unlisten(); else unlisteners.push(unlisten);
 }
 let pollTimer;
+let forecastTimer;
 function dispose() {
   usageFit.disconnect();
   disposed = true;
@@ -69,7 +71,7 @@ function dispose() {
   refreshFeedback.dispose();
   domEvents.abort();
   unlisteners.splice(0).forEach(stop => stop());
-  clearInterval(pollTimer); clearTimeout(toastTimer);
+  clearInterval(pollTimer); clearInterval(forecastTimer); clearTimeout(toastTimer);
   cancelAnimationFrame(drawFrame);
   fitObserver?.disconnect(); meterObserver?.disconnect(); themeStyle.remove(); motionStyle.remove();
   systemAppearance.removeEventListener('change', appearanceChanged);
@@ -81,7 +83,7 @@ const isSample = new URLSearchParams(location.search).has('sample') || !('__TAUR
 const defaultTaskbar = { enabled: false, providers: ['claude', 'codex', 'gemini'], window: 'session', showBars: false, offsetX: 0, style: 'transparent', theme: 'auto' };
 const systemAppearance = matchMedia('(prefers-color-scheme: light)');
 const historyState = {};
-let settings = { ...historyDefaults, quoteEnabled:false, quoteMode:'qotd', quotePosition:'bottom', quoteNavigation:true, theme: 'system', appearance: 'auto', colorMode: 'calm', dotCount: 20, matchPhysicalSize: false, accentEdge: 'off', taskbar: { ...defaultTaskbar }, palette: 'default', accent: null, background: null, widgetOpacity: 100, backgroundOpacity: 100, showExtraWindows: false, limitVisibility: {}, separatePools: false, fitHeight: true, scale: 100, position: 'Top right' };
+let settings = { ...historyDefaults, quoteEnabled:false, quoteMode:'qotd', quotePosition:'bottom', quoteNavigation:true, theme: 'system', appearance: 'auto', colorMode: 'calm', dotCount: 20, matchPhysicalSize: false, accentEdge: 'off', taskbar: { ...defaultTaskbar }, palette: 'default', accent: null, background: null, widgetOpacity: 100, backgroundOpacity: 100, showExtraWindows: false, showForecast: true, showPaceMarker: true, showPaceDelta: false, limitVisibility: {}, separatePools: false, fitHeight: true, scale: 100, position: 'Top right' };
 try { settings.showExtraWindows = localStorage.getItem(storageKey('showExtraWindows')) === 'true'; } catch {}
 let shapePage = 0;
 let currentSnapshot = null;
@@ -250,7 +252,9 @@ function draw(snapshot, noData = false) {
     const resetCredits = settings.shape === 'portrait' && limitsTrigger
       ? limitGroups.find(g => g.provider.id === 'codex')?.pools.find(p => p.id === 'main')
         ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale)?.remaining : undefined;
-    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData, resetCredits });
+    const now = Date.now();
+    if (round) renderRound($('#providers'), paged, { ...settings, showExtraWindows: false }, now);
+    else (settings.shape === 'square' ? createRenderer(settings.theme) : renderSnapshot)($('#providers'), paged, { noData, resetCredits, settings, now });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);
       card.style.setProperty('--provider-identity',`var(--provider-${index})`);
@@ -318,7 +322,7 @@ async function requestFit() {
 }
 function currentSample() {
   const now = Date.now();
-  return { ...sample, generated_at: new Date(now).toISOString(), providers: sample.providers.map(provider => ({ ...provider, captured_at: new Date(now).toISOString(), windows: (provider.windows || []).map(window => ({ ...window, resets_at: Number.isFinite(window.resets_in_minutes) ? new Date(now + window.resets_in_minutes * 60000).toISOString() : null })) })) };
+  return { ...sample, generated_at: new Date(now).toISOString(), providers: sample.providers.map(provider => ({ ...provider, captured_at: new Date(now).toISOString(), windows: (provider.windows || []).map(window => sampleWindow(window, now)) })) };
 }
 // While settings are open, `settings` may hold an unsaved preview.
 async function settingsOpen() { return !isSample && await invoke('settings_open').catch(() => false) === true; }
@@ -508,6 +512,7 @@ window.addEventListener('blur', () => {
 }, { signal: domEvents.signal });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) closeMenu();
+  else if (isSample && currentSnapshot) draw(currentSnapshot, currentNoData);
 }, { signal: domEvents.signal });
 
 let initialSettingsError = null;
@@ -583,6 +588,10 @@ else {
   }
 }
 
+forecastTimer = setInterval(() => {
+  if ($('#providers').querySelector('.forecast-line,[data-forecast-tooltip],[data-pace-mark],.meter-pace-mark,.ring-pace-mark,.pace-delta'))
+    draw(currentSnapshot, currentNoData);
+}, 60_000);
 
 // Documentation captures can inject synthetic data only in explicit sample mode.
 if (new URLSearchParams(location.search).has('sample') && window.__QUOTA_DOCS_FIXTURE__) {
