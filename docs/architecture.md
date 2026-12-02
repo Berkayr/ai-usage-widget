@@ -24,10 +24,15 @@ flowchart LR
 2. The [snapshot schema](../quotacore/schema.py) stores `schema`, `generated_at`,
    and ordered provider records. Each record carries its identity, plan, source,
    freshness and availability state, and quota windows or balance meters. Unknown
-   usage is `null`. Providers can attach optional usage history.
+   usage is `null`. Providers can attach optional usage history. Eligible windows
+   can carry a schema-v1 `forecast` with its method (`recent` or `window_avg`),
+   hourly rate, projected usage at reset, pace, and computation time. Forecasts
+   include an ISO exhaustion time and minutes to limit when `will_last` is false.
 3. `quotacore write` publishes `snapshot.json` by atomic replacement. A collection
-   that changes only `generated_at` keeps the existing file. A new provider
-   capture timestamp still counts as a change.
+   that changes only `generated_at` or `forecast.computed_at` keeps the existing
+   file. A new provider capture timestamp or a change to any other forecast field
+   still counts as a change. Snapshot and Claude hook writes share the private
+   `usage-samples.jsonl` store.
 4. The native app invokes `quotacore` for collection and serves the local snapshot
    through `get_snapshot` and `snapshot` events. The widget applies visibility,
    pool, ordering, and history settings before rendering. Settings previews

@@ -63,8 +63,7 @@ class GeminiProviderTests(unittest.TestCase):
             with self.subTest(writer=writer), \
                  mock.patch.object(gemini, "iso_now", return_value=older), \
                  mock.patch.object(hooks, "datetime", wraps=datetime) as hook_clock, \
-                 mock.patch.object(hooks, "snapshot_path", return_value=self.path), \
-                 mock.patch.object(hooks, "windows_from_usage", side_effect=publish_newer_during_normalization), \
+                 mock.patch.object(gemini, "snapshot_path", return_value=self.path), \
                  mock.patch.object(gemini, "windows_from_usage", side_effect=publish_newer_during_normalization), \
                  mock.patch("sys.stdin", io.StringIO(payload)):
                 hook_clock.now.return_value = datetime.fromisoformat(older)

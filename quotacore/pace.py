@@ -43,7 +43,7 @@ def _age_minutes(provider: dict[str, Any], now: datetime) -> float | None:
 def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
                    ceilings: dict[str, float] | None = None,
                    previous_profiles: dict[str, str] | None = None,
-                   max_age_minutes: float = 30) -> dict[str, Any]:
+                   max_age_minutes: float = 30, forecast_samples=None) -> dict[str, Any]:
     """Build a pacing report. Pure apart from the supplied snapshot and clock."""
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -51,6 +51,9 @@ def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
     ceilings = ceilings or {}
     if not isinstance(previous_profiles, dict):
         previous_profiles = {}
+    if forecast_samples is not None:
+        from .forecast import calculate_forecast
+
     output = []
     providers = snapshot.get("providers")
     for provider in providers if isinstance(providers, list) else []:
@@ -88,6 +91,10 @@ def calculate_pace(snapshot: dict[str, Any], *, now: datetime | None = None,
                     used = 0.0
             common = {"id": source.get("id"), "label": source.get("label"), "kind": source.get("kind"),
                       "used": used, "resets_at": reset.isoformat()}
+            if forecast_samples is not None:
+                forecast = calculate_forecast(provider, source, now=now, samples=forecast_samples)
+                if forecast is not None:
+                    common["forecast"] = forecast
             if length is None:
                 windows.append({**common, "status": "unknown"})
                 continue

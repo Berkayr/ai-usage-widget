@@ -11,7 +11,7 @@ from http.client import HTTPException, HTTPResponse, IncompleteRead
 from typing import Any
 
 from ..numbers import MAX_WINDOW_MINUTES, number
-from ..schema import provider_record, window_record
+from ..schema import provider_record, timestamp as timestamp, window_record
 from ..paths import config_dir
 
 
@@ -104,22 +104,6 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
         return None, "SOURCE_UNAVAILABLE", "Provider request unavailable", None
     except (ValueError, RecursionError):
         return None, "SCHEMA_CHANGED", "Provider returned invalid JSON", None
-
-
-def timestamp(value: Any) -> str | None:
-    try:
-        if isinstance(value, bool):
-            return None
-        if isinstance(value, (int, float)):
-            return datetime.fromtimestamp(value, timezone.utc).isoformat()
-        if isinstance(value, str) and value:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            return parsed.astimezone(timezone.utc).isoformat()
-    except (ValueError, OverflowError, OSError):
-        pass
-    return None
 
 
 def history_is_fresh(history: Any) -> bool:

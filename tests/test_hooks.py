@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -42,7 +43,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(output, b"x" * (64 * 1024))
 
     def test_chain_closes_stdin_after_write_failure(self):
-        with mock.patch.object(hooks.subprocess, "Popen") as popen:
+        with mock.patch.object(subprocess, "Popen") as popen:
             process = popen.return_value
             process.stdin = mock.Mock(spec=io.BufferedWriter)
             process.stdin.write.side_effect = BrokenPipeError
@@ -64,7 +65,7 @@ class HookTests(unittest.TestCase):
 
             with self.subTest(failing_worker=failing_worker), \
                  mock.patch.object(hooks, "os", SimpleNamespace(name="nt")), \
-                 mock.patch.object(hooks.subprocess, "Popen") as popen, \
+                 mock.patch.object(subprocess, "Popen") as popen, \
                  mock.patch.object(threading.Thread, "start", autospec=True, side_effect=start):
                 process = popen.return_value
                 process.stdout.read.return_value = b""
@@ -189,5 +190,5 @@ class HookTests(unittest.TestCase):
     @unittest.skip("Changing the hook exit status for an unlaunchable chain needs a CLI contract decision")
     def test_missing_chain_program_reports_failure(self):
         with mock.patch("sys.stdin", io.StringIO("{}")), \
-             mock.patch.object(hooks.subprocess, "Popen", side_effect=FileNotFoundError):
+             mock.patch.object(subprocess, "Popen", side_effect=FileNotFoundError):
             self.assertNotEqual(hooks.run_hook("claude", ["missing-fixture"]), 0)

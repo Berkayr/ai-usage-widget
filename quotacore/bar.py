@@ -1,7 +1,6 @@
 """Read-only panel output from the shared snapshot; never contacts providers."""
 from __future__ import annotations
 
-import html
 import json
 import math
 import os
@@ -10,7 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .limit_meters import read_limit_meters, single_line
 from .paths import data_path
-from .providers.common import number, timestamp
+from .numbers import number
+from .pace import _date
+from .schema import timestamp
 
 SHORT = {"claude": "CL", "codex": "CX", "gemini": "GM", "copilot": "CP"}
 LABELS = {"claude": "Claude", "codex": "Codex", "gemini": "Gemini", "copilot": "Copilot"}
@@ -21,17 +22,29 @@ def _text(value):
     return value if isinstance(value, str) else None
 
 
+def day_duration(minutes):
+    return f"{minutes // 1440}d{minutes % 1440 // 60:02}h"
+
+
+def display_usage(used, estimated, rolled):
+    return (0, True) if used is not None and rolled else (used, bool(estimated))
+
+
+def quota_percent(used, estimated):
+    return f"{'~' if estimated else ''}{used:.0f}%" if used is not None else "?"
+
+
 def remaining(value, now):
-    try:
-        seconds = (datetime.fromisoformat(value.replace("Z", "+00:00")) - now).total_seconds()
-        if seconds <= 0:
-            return RESET_DUE
-        minutes = int(seconds) // 60
-        if minutes >= 1440:
-            return f"{minutes // 1440}d{minutes % 1440 // 60:02}h"
-        return f"{minutes // 60}h{minutes % 60:02}"
-    except (TypeError, ValueError, AttributeError):
+    reset = _date(value)
+    if reset is None:
         return "?"
+    seconds = (reset - (now if now.tzinfo else now.replace(tzinfo=timezone.utc))).total_seconds()
+    if seconds <= 0:
+        return RESET_DUE
+    minutes = int(seconds) // 60
+    if minutes >= 1440:
+        return day_duration(minutes)
+    return f"{minutes // 60}h{minutes % 60:02}"
 
 
 def limit_settings():
@@ -74,16 +87,15 @@ def _limit_details(provider, key, now, visibility, stale):
         if visibility.get(pool_key(key, row)) is False:
             continue
         unit = single_line(row["unit"])
+        reset = remaining(row.get("resets_at"), now)
         if unit == "%":
-            used = number(row.get("used"))
-            estimate = "~" if row.get("estimated") else ""
-            usage = f"{estimate}{used:.0f}%" if used is not None else "Usage unavailable"
+            used, estimated = display_usage(number(row.get("used")), row.get("estimated"), reset == RESET_DUE)
+            usage = quota_percent(used, estimated) if used is not None else "Usage unavailable"
         else:
             usage = _amount(row, unit)
         values = [usage]
         if isinstance(row.get("credits"), dict):
             values.append(_amount(row["credits"], "credits"))
-        reset = remaining(row.get("resets_at"), now)
         if reset == RESET_DUE:
             values.append(reset)
         elif reset != "?":
@@ -153,14 +165,14 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             if visibility.get(pool_key(key, w)) is False:
                 hidden_pool = True
                 continue
-            used = max(0, min(100, used))
-            text = ("~" if w.get("estimated") else "") + f"{used:.0f}%" if used is not None else "?"
             reset = remaining(w.get("resets_at"), now)
+            used, estimated = display_usage(max(0, min(100, used)), w.get("estimated"), reset == RESET_DUE)
+            text = quota_percent(used, estimated)
             if reset == RESET_DUE:
                 reset += " · stale"
             label = str(w.get("label") or w.get("id") or "Quota").replace("\n", " ")
             line = f"{label}: {text} · {reset}"
-            all_windows.append({"label": label, "used_percent": used, "remaining": reset, "text": line, "kind": _text(w.get("kind")), "hidden": bool(w.get("hidden_by_default")), "estimated": bool(w.get("estimated"))})
+            all_windows.append({"label": label, "used_percent": used, "remaining": reset, "text": line, "kind": _text(w.get("kind")), "hidden": bool(w.get("hidden_by_default")), "estimated": estimated})
         # Every usable window was hidden by choice; drop non-error states so "?" is not read as a failure.
         skip_compact = key not in compact_providers or (hidden_pool and not all_windows and state in ("OK", "STALE"))
         label = LABELS.get(key) or str(p.get("label") or key).replace("\n", " ")
@@ -180,7 +192,7 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             if pct is not None:
                 percentages.append(pct)
             prefix = ("S " if w["kind"] == "session" else "W ") if window == "both" else ""
-            bits.append(prefix + (("~" if w.get("estimated") else "") + f"{pct:.0f}%" if pct is not None else "?") + " · " + w["remaining"])
+            bits.append(prefix + quota_percent(pct, w["estimated"]) + " · " + w["remaining"])
         compact = SHORT.get(key, key.upper()) + " " + (" / ".join(bits) or "?") + (" [stale]" if stale else "")
         rows.append({"id": key, "label": label, "short": SHORT.get(key, key.upper()), "plan": _text(p.get("plan")), "percentage": max((w["used_percent"] for w in selected if w["used_percent"] is not None), default=None), "text": compact, "state": state, "stale": stale, "windows": all_windows})
         if not show_all_limits:
@@ -202,6 +214,8 @@ def render(format="plain", providers=None, window="session"):
     result = report(value, providers, window, visibility=visibility if isinstance(visibility, dict) else {},
                     show_all_limits=settings.get("showExtraWindows") is True)
     if format == "waybar":
+        import html
+
         result = {key: result[key] for key in ("text", "tooltip", "class", "percentage")}
         result["text"] = html.escape(result["text"])
         result["tooltip"] = html.escape(result["tooltip"])

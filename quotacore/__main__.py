@@ -1,10 +1,8 @@
 """Command line interface for quotacore."""
 from __future__ import annotations
 
-import argparse
 import json
 import os
-import shutil
 import sys
 import time
 from datetime import datetime, timezone
@@ -62,16 +60,21 @@ def write_snapshot() -> dict:
 
 
 def store_snapshot(result: dict) -> dict:
-    """Keep the file/inotify quiet when only the collection timestamp changed.
+    """Keep the file/inotify quiet when only generation or computation stamps changed.
 
     Provider timestamps remain significant: a successful fresh observation must
     still advance freshness even when its quota percentage has not changed.
     """
+    from .forecast import append_samples, attach_forecasts, snapshot_content
+
+    now = datetime.now(timezone.utc)
+    samples = append_samples(result.get("providers"), now)
+    result = attach_forecasts(result, now, samples)
     path = data_path("snapshot.json")
     try:
         prior = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(prior, dict) and isinstance(prior.get("generated_at"), str) and {k: v for k, v in prior.items() if k != "generated_at"} == {
-                k: v for k, v in result.items() if k != "generated_at"}:
+        if (isinstance(prior, dict) and isinstance(prior.get("generated_at"), str)
+                and snapshot_content(prior) == snapshot_content(result)):
             return prior
     except (OSError, ValueError):
         pass
@@ -80,6 +83,8 @@ def store_snapshot(result: dict) -> dict:
 
 
 def doctor(live: bool = False) -> dict:
+    import shutil
+
     detected, config = _config()
     states = {}
     try:
@@ -152,8 +157,13 @@ def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
         previous_record = state.get("last", {}) if isinstance(state, dict) else {}
     except (OSError, ValueError):
         previous_profiles, previous_record = {}, {}
-    report = calculate_pace(snapshot_value, ceilings=ceilings, previous_profiles=previous_profiles,
-                            max_age_minutes=max_age_minutes)
+    now = datetime.now(timezone.utc)
+    samples = None
+    if mode == "json":
+        from .forecast import read_samples
+        samples = read_samples(now)
+    report = calculate_pace(snapshot_value, now=now, ceilings=ceilings, previous_profiles=previous_profiles,
+                            max_age_minutes=max_age_minutes, forecast_samples=samples)
     if not no_log:
         log_path = data_path("pace-log.jsonl")
         events = reset_events(report, previous_record)
@@ -192,7 +202,34 @@ def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
     return 0
 
 
+def _chain_options(parser):
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--chain-cmd", "--chain", dest="chain_cmd",
+                         help="JSON array of executable and arguments (no shell)")
+    options.add_argument("--chain-shell", help="explicit trusted shell command; receives raw hook input")
+
+
+def _parse_chain(value, parser):
+    if value is None:
+        return None
+    try:
+        chain = json.loads(value)
+        if isinstance(chain, list) and chain and all(isinstance(item, str) and item for item in chain):
+            return chain
+    except (ValueError, RecursionError):
+        pass
+    parser.error("--chain-cmd requires a nonempty JSON array of strings")
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    # Claude refreshes the default invocation frequently, so skip building the CLI parser.
+    if argv == ["statusline"]:
+        from .statusline import run_statusline
+        return run_statusline()
+
+    import argparse
+
     parser = argparse.ArgumentParser(prog="quotacore")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -200,6 +237,31 @@ def main(argv: list[str] | None = None) -> int:
     bar_parser.add_argument("--format", choices=("plain", "waybar", "polybar", "i3blocks", "json"), default="plain")
     bar_parser.add_argument("--providers", help="comma-separated IDs; defaults to all OK/STALE providers")
     bar_parser.add_argument("--window", choices=("session", "weekly", "both"), default="session")
+    statusline_parser = sub.add_parser("statusline", help="render a local Claude Code status line")
+    statusline_parser.add_argument("--preset", choices=("compact", "full", "two-line"))
+    statusline_parser.add_argument("--segments", help="comma-separated segment IDs")
+    statusline_parser.add_argument("--no-color", action="store_true")
+    statusline_parser.add_argument("--ascii", action="store_true")
+    statusline_parser.add_argument("--width", type=int, help="maximum columns (defaults to COLUMNS)")
+    _chain_options(statusline_parser)
+    if argv[:1] == ["statusline"]:
+        from .statusline import parse_segments, run_statusline
+        args = statusline_parser.parse_args(argv[1:])
+        if args.width is not None and args.width < 1:
+            statusline_parser.error("--width must be positive")
+        if args.segments is not None:
+            try:
+                args.segments = parse_segments([item.strip() for item in args.segments.split(",")])
+            except ValueError as exc:
+                statusline_parser.error(str(exc))
+        return run_statusline(_parse_chain(args.chain_cmd, statusline_parser), chain_shell=args.chain_shell,
+                              preset=args.preset, segments=args.segments, no_color=args.no_color,
+                              ascii_only=args.ascii, width=args.width)
+
+    status_parser = sub.add_parser("status", help="read quota status from the shared snapshot")
+    status_mode = status_parser.add_mutually_exclusive_group()
+    status_mode.add_argument("--line", action="store_true")
+    status_mode.add_argument("--json", action="store_true")
     quote_parser = sub.add_parser("quote", help="explicitly request daily Wikiquote cards")
     quote_parser.add_argument("--mode", choices=("qotd", "born", "died", "on-this-day", "mixed"), default="qotd")
     quote_parser.add_argument("--json", action="store_true")
@@ -237,16 +299,14 @@ def main(argv: list[str] | None = None) -> int:
     daemon_parser.add_argument("--interval", type=int, default=None)
     hook_parser = sub.add_parser("hook")
     hook_parser.add_argument("provider", choices=("claude", "agy"))
-    chain_options = hook_parser.add_mutually_exclusive_group()
-    chain_options.add_argument("--chain-cmd", "--chain", dest="chain_cmd", help="JSON array of executable and arguments (no shell)")
-    chain_options.add_argument("--chain-shell", help="explicit trusted shell command; receives raw hook input")
+    _chain_options(hook_parser)
     pace_parser = sub.add_parser("pace")
     pace_mode = pace_parser.add_mutually_exclusive_group()
     pace_mode.add_argument("--json", action="store_true")
     pace_mode.add_argument("--line", action="store_true")
     pace_parser.add_argument("--from-file")
     pace_parser.add_argument("--no-log", action="store_true", help="skip history appends; still update pace state")
-    pace_parser.add_argument("--purge", action="store_true", help="delete pace history and state without collecting")
+    pace_parser.add_argument("--purge", action="store_true", help="delete pace history, state and forecast samples without collecting")
     from . import queue
     queue_parser = queue.register(sub)
     args = parser.parse_args(argv)
@@ -347,23 +407,23 @@ def main(argv: list[str] | None = None) -> int:
         return daemon(max(30, args.interval if args.interval is not None else config["interval"]))
     elif args.command == "hook":
         from .hooks import run_hook
-        chain = None
-        if args.chain_cmd:
-            try:
-                chain = json.loads(args.chain_cmd)
-                if not isinstance(chain, list) or not chain or not all(isinstance(v, str) and v for v in chain):
-                    raise ValueError()
-            except ValueError:
-                parser.error("--chain-cmd requires a nonempty JSON array of strings")
-        return run_hook(args.provider, chain, chain_shell=args.chain_shell)
+        return run_hook(args.provider, _parse_chain(args.chain_cmd, hook_parser), chain_shell=args.chain_shell)
+    elif args.command == "status":
+        from .statusline import render_status
+        print(render_status(args.json))
     elif args.command == "pace":
         if args.purge:
+            from .forecast import SAMPLE_FILE
+            sample_path = data_path(SAMPLE_FILE)
+            with file_lock(sample_path):
+                sample_path.unlink(missing_ok=True)
             for name in ("pace-log.jsonl", "pace-state.json"):
                 data_path(name).unlink(missing_ok=True)
             return 0
         if args.from_file:
             try:
-                value = json.loads(open(args.from_file, encoding="utf-8").read())
+                with open(args.from_file, encoding="utf-8") as handle:
+                    value = json.load(handle)
             except (OSError, ValueError) as exc:
                 print(f"Unable to read snapshot: {exc}", file=sys.stderr)
                 return 2

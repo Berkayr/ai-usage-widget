@@ -1,0 +1,75 @@
+# Claude Code statusline and terminal status
+
+## Setup
+
+Add the following entry to `~/.claude/settings.json`. Use a Python environment that can import `quotacore` from Claude Code's working directory.
+
+```json
+{"statusLine": {"type": "command", "command": "python3 -m quotacore statusline", "refreshInterval": 30}}
+```
+
+On Windows, use `py -3 -m quotacore statusline` as the command. Claude Code supplies the statusline JSON on stdin. The command displays fresh usage for each Claude window supplied by Claude Code and falls back to the local snapshot for windows missing from stdin. It also writes the same local observation as `quotacore hook claude`, so one command handles both jobs.
+
+### Keep an existing statusline
+
+Pass the existing executable and arguments as a JSON array with `--chain-cmd`. The command receives the original input and its output appears first.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python3 -m quotacore statusline --chain-cmd '[\"python3\",\"/absolute/path/to/statusline.py\"]'",
+    "refreshInterval": 30
+  }
+}
+```
+
+For a trusted pipeline or shell expression, pass it with `--chain-shell`. Quota reads use local files. A chained command has its own runtime and access.
+
+## Layout and options
+
+- `compact` (default) displays session and weekly usage with the earliest time to limit beside its window.
+- `full` includes all available segments on one line.
+- `two-line` puts model, session, and pace on the first line. Weekly usage, context, and other providers go on the second line when available. The limit countdown goes on the line for its window.
+
+```text
+CL 38% 3h49 · ~1h18m · W 72%
+CL 30% 2h59 · W 60% ~2d00h
+```
+
+Forecasts and reset countdowns of 24 hours or more use days and whole hours, such as `2d16h`. After a window's reset time passes, the displayed usage is estimated at `~0%` and its forecast is hidden until a fresh window is available.
+
+```sh
+python3 -m quotacore statusline --preset full --segments model,session,limit,context --width 60 --no-color
+```
+
+| Segment | Display |
+| --- | --- |
+| `model` | Claude Code model name from stdin |
+| `session` | Five-hour usage and time until reset |
+| `limit` | Earliest projected exhaustion across the displayed Claude windows. A standalone weekly forecast shows `W ~2d00h`, and a scoped forecast uses its model pool label. Hidden when neither window is projected to exhaust before reset |
+| `pace` | Difference from the elapsed share of the quota window, such as `⇡8%` ahead or `⇣5%` behind. Uses the session forecast when available |
+| `weekly` | Seven-day usage |
+| `context` | Context window usage from stdin |
+| `others` | Usage for other providers with quota data and visible windows. Respects the widget's saved pool visibility |
+
+Use `--ascii` for ASCII arrows and separators. `--width N` defaults to `COLUMNS` when set and drops lower-priority segments first. Percentages use green below 50%, yellow from 50%, and red from 80%. Set `NO_COLOR` or pass `--no-color` to disable ANSI color.
+
+For persistent options, put `statusline.json` beside `snapshot.json` in the [collector state directory](architecture.md#file-locations):
+
+```json
+{"preset": "full", "segments": ["model", "session", "limit", "weekly"], "color": true}
+```
+
+Explicit flags override file settings. Invalid configuration uses the defaults and displays `!cfg` when space permits.
+
+## tmux, Starship, and Zellij
+
+`quotacore status --line` reads only the stored snapshot and prints one entry per enabled provider. Each entry displays the primary visible quota window and its stored limit countdown when available. For example, a Gemini window past its reset time displays `GM ~0%`. `quotacore status --json` prints an array with `provider`, `window`, `used`, `resets_at`, and `forecast` for each visible window. A rolled window with a known usage value reports `used: 0` and `forecast: null`. Use either command in a terminal status plugin.
+
+For tmux, add the following to `~/.tmux.conf`:
+
+```tmux
+set -g status-interval 30
+set -g status-right '#(python3 -m quotacore status --line)'
+```

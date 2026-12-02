@@ -56,6 +56,7 @@ Open Vite's displayed URL with `?sample` to see fictional data. For a native sou
 - **Clear failure states.** Cached and unavailable data remain distinguishable; see the [state gallery](docs/screenshots/states.png). Missing quota never becomes a reassuring zero.
 - **A shared local core.** Desktop and panel readers use the same snapshot, with [Windows and Linux panel layouts](docs/screenshots/taskbar-light.png).
 - **Optional quota pacing.** The CLI labels usage as SAVE, NORMAL, SPARE, LAST_CALL or UNKNOWN; [pacing documentation](docs/pace.md) explains ceilings and stale-data handling.
+- **Time to limit in your terminal.** See quota forecasts in Claude Code and terminal status bars. [Statusline setup](docs/statusline.md)
 
 ## Make it yours
 

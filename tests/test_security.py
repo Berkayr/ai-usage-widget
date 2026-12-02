@@ -369,7 +369,7 @@ class SecurityTests(unittest.TestCase):
             self.assertEqual(hooks.run_hook("claude","echo unsafe"),2)
 
     def test_chain_waits_for_slow_stdin_close(self):
-        original_popen = hooks.subprocess.Popen
+        original_popen = subprocess.Popen
 
         class SlowClose:
             def __init__(self, stream): self.stream = stream
@@ -383,7 +383,7 @@ class SecurityTests(unittest.TestCase):
             process.stdin = SlowClose(process.stdin)
             return process
 
-        with mock.patch.object(hooks.subprocess, "Popen", side_effect=popen):
+        with mock.patch.object(subprocess, "Popen", side_effect=popen):
             code, output = hooks._chain("echo fictional", "", shell=True)
         self.assertEqual(code, 0)
         self.assertIn(b"fictional", output)

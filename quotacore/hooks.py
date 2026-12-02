@@ -3,17 +3,15 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import threading
-import signal
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 from .paths import atomic_json, data_path, file_lock, read_json_store
-from .providers.common import number, timestamp
-from .providers.gemini import snapshot_path, windows_from_usage, write_snapshot
+from .numbers import number
+from .schema import timestamp
 
 
 def _claude(payload: Any) -> dict[str, Any] | None:
@@ -37,6 +35,8 @@ def _claude(payload: Any) -> dict[str, Any] | None:
 
 
 def _agy(payload: Any) -> dict[str, Any] | None:
+    from .providers.gemini import windows_from_usage
+
     if not isinstance(payload, dict):
         return None
     checked_at = datetime.now(timezone.utc).isoformat()
@@ -51,7 +51,17 @@ def _agy(payload: Any) -> dict[str, Any] | None:
     return {"checked_at": checked_at, "plan": plan, "windows": windows}
 
 
-def _write_claude_observation(result: dict[str, Any]) -> None:
+def claude_windows(observation: dict[str, Any]):
+    return [
+        {"id": key, "kind": kind, "used_percent": observation[key],
+         "resets_at": timestamp(observation.get(key + "_reset"))}
+        for key, kind in (("five", "session"), ("seven", "weekly")) if key in observation
+    ]
+
+
+def _write_claude_observation(result: dict[str, Any]):
+    from .forecast import append_samples
+
     path = data_path("claude-observation.json")
     with file_lock(path):
         try:
@@ -61,6 +71,8 @@ def _write_claude_observation(result: dict[str, Any]) -> None:
         if previous_epoch is not None and result["epoch"] < previous_epoch <= time.time():
             return
         atomic_json(path, result)
+        provider = {"id": "claude", "state": "OK", "windows": claude_windows(result)}
+        return append_samples([provider], datetime.fromtimestamp(result["epoch"], timezone.utc))
 
 
 MAX_HOOK_INPUT = 1024 * 1024
@@ -70,6 +82,9 @@ CHAIN_TIMEOUT = 5
 
 def _chain(command, raw: bytes | str, *, shell: bool = False) -> tuple[int, bytes]:
     """Drain output with a strict cap; bound input writes and runtime too."""
+    import signal
+    import subprocess
+
     process = subprocess.Popen(command, shell=shell, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                start_new_session=os.name != "nt",
@@ -140,6 +155,7 @@ def run_hook(provider: str, chain: list[str] | None = None, *, chain_shell: str 
             if provider == "claude":
                 _write_claude_observation(result)
             else:
+                from .providers.gemini import snapshot_path, write_snapshot
                 write_snapshot(snapshot_path(), result)
     except Exception:
         pass

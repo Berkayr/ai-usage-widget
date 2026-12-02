@@ -1,9 +1,8 @@
 """All-limits projection of normalized provider quota measurements."""
 import re
-from urllib.parse import quote
 
-from .providers.common import number, timestamp
-from .schema import iso_now, meter_record
+from .numbers import number
+from .schema import iso_now, meter_record, timestamp
 
 
 def single_line(value):
@@ -24,6 +23,8 @@ def _pool(provider, row):
 
 
 def _id(namespace, pool, source):
+    from urllib.parse import quote
+
     return f"{namespace}/{quote(pool['id'], safe='', errors='replace')}/{quote(source, safe='', errors='replace')}"
 
 

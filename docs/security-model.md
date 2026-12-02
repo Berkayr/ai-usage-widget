@@ -100,6 +100,7 @@ take ownership, and malware running as the same user can read these files.
 | `snapshot.json` | Plan labels, usage/balances, reset/capture times, source, state, error summaries |
 | `claude-observation.json`, `gemini-kota.json` | Quota fields extracted from explicitly supplied hooks or Gemini refresh |
 | `pace-log.jsonl`, `pace-state.json` | Usage timing, percentages, profiles, reset events and pacing state |
+| `usage-samples.jsonl` | Observation time, provider and window IDs, quota percentage and reset time |
 | `queue/jobs.json` | Linux command arguments, working directories, quota conditions, dispatch state and exit codes in plaintext |
 | `settings.json`, `window.json` | Widget appearance, taskbar preferences and geometry |
 | Webview local storage | Theme/display preferences |
@@ -108,19 +109,20 @@ Collector files are under the user's state/config directories; widget settings
 are under the user's platform config directory. Windows defaults stay inside the
 user profile (`LOCALAPPDATA` / platform config). `QUOTACORE_HOME`, XDG variables
 and other documented overrides are explicit relocation controls. Unix JSON files
-and pace history are saved as 0600; native settings/geometry writes also restrict
+and both JSONL histories are saved as 0600; native settings/geometry writes also restrict
 existing files before truncation. Windows native appearance settings inherit
-profile permissions; Python JSON files receive the restricted DACL above.
+profile permissions; Python JSON and JSONL files receive the restricted DACL above.
 
 Pace history retains at most 1 MiB and records from the last 30 days, pruning on
-each logged run without keeping backup copies. `pace --purge` removes history and
-pace state without collecting; `--no-log` skips history writes but still updates
-profile state. Expired records are not removed while the app is idle. Deleting
+each logged run without keeping backup copies. The usage sample file retains at
+most 512 KiB and eight days. Snapshot and Claude observation writes prune the file.
+`pace --purge` removes both JSONL files and pace state without collecting.
+`--no-log` skips the pace run log and still updates profile state. Expired records are not removed while the app is idle. Deleting
 files is not secure erasure. Snapshots and diagnostics are private metadata;
 error truncation is not a general secret-redaction guarantee.
 
 Implementation: [atomic files](../quotacore/paths.py),
-[history](../quotacore/history.py), [native writes](../app/src-tauri/src/lib.rs).
+[pace history](../quotacore/history.py), [forecast samples](../quotacore/forecast.py), [native writes](../app/src-tauri/src/lib.rs).
 
 ## Optional token usage history
 

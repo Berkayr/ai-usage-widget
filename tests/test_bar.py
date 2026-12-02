@@ -63,10 +63,13 @@ class BarTests(unittest.TestCase):
         for show_all in (False, True):
             with self.subTest(show_all_limits=show_all):
                 result = report(self.value, ['claude'], now=self.now, show_all_limits=show_all)
-                self.assertIn('Session: 34% · Reset due · stale', result['tooltip'])
+                self.assertIn('Session: ~0% · Reset due · stale', result['tooltip'])
                 self.assertIn(f"Weekly: 85% · {'Resets in ' if show_all else ''}0h00", result['tooltip'])
                 self.assertEqual(result['tooltip'].count('stale'), 1)
-                self.assertIn('34% · Reset due · stale', result['text'])
+                self.assertIn('~0% · Reset due · stale', result['text'])
+                self.assertEqual(result['percentage'], 0)
+                self.assertEqual(result['class'], 'ok')
+                self.assertTrue(result['providers'][0]['windows'][0]['estimated'])
 
     def test_empty_hidden_and_invalid_windows_are_absent(self):
         self.value['providers'][0]['windows'] += [

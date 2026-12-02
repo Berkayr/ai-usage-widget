@@ -16,6 +16,12 @@ Each quota window carries ``pool: {"id": str, "label": str}`` identifying the
 quota pool it belongs to (additive, schema v1). The primary pool uses id
 ``"main"`` with the provider's short label (or primary group name for Gemini);
 secondary model or group pools use a stable slug id and display label.
+
+Eligible windows may carry an optional ``forecast`` with ``method`` (recent or
+window_avg), ``rate_per_hour``, ``minutes_to_limit``, ``exhausts_at``,
+``will_last``, ``projected_at_reset``, ``pace_expected``, ``pace_delta``, and
+``computed_at``. When usage is projected to last until reset, exhaustion time
+and minutes are null. Rates and pace deltas are in percentage points.
 """
 from __future__ import annotations
 
@@ -29,6 +35,22 @@ SCHEMA_VERSION = 1
 
 def iso_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def timestamp(value: Any) -> str | None:
+    try:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value, timezone.utc).isoformat()
+        if isinstance(value, str) and value:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
 
 
 def provider_record(provider_id: str, label: str, *, plan: str | None = None,

@@ -2,6 +2,8 @@ import io
 import json
 import os
 import stat
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -193,7 +195,7 @@ class HookTests(unittest.TestCase):
             def write(self, _data):
                 raise BrokenPipeError
 
-        with (patch.object(hooks.subprocess, "Popen") as popen,
+        with (patch.object(subprocess, "Popen") as popen,
               patch.object(hooks.os, "killpg", create=True)):
             process = popen.return_value
             process.stdin = BrokenPipe()
@@ -215,7 +217,7 @@ class HookTests(unittest.TestCase):
                     real_start(worker)
 
                 with (
-                    patch.object(hooks.subprocess, "Popen") as popen,
+                    patch.object(subprocess, "Popen") as popen,
                     patch.object(hooks.threading.Thread, "start", autospec=True, side_effect=start),
                     patch.object(hooks.os, "killpg", create=True) as kill_group,
                 ):
@@ -227,7 +229,7 @@ class HookTests(unittest.TestCase):
                     if os.name == "nt":
                         process.kill.assert_called_once_with()
                     else:
-                        kill_group.assert_called_once_with(process.pid, hooks.signal.SIGKILL)
+                        kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
                     process.wait.assert_called_once()
                     self.assertTrue(process.stdin.closed)
                     self.assertTrue(process.stdout.closed)
