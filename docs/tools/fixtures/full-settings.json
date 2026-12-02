@@ -65,6 +65,7 @@
     "gemini/claude-and-gpt-models": true
   },
   "separatePools": true,
+  "tray": {"enabled": true, "provider": "codex", "style": "ring", "hide_widget": true},
   "taskbar": {
     "enabled": true,
     "providers": [

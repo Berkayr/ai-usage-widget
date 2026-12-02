@@ -47,6 +47,12 @@ its pending region without interfering with the layer-shell configure handshake.
 Portrait/Landscape/Square retain their rectangular native masks; CSS corner radii
 are not part of these masks. Native KDE appearance and remapping still require real-session acceptance on both Wayland and X11.
 
+## System tray
+
+**Settings → General → Tray icon** requires a StatusNotifierItem host in the current desktop session, such as KDE Plasma's **System Tray** widget or Waybar's `tray` module. On GNOME Shell, enable an **AppIndicator/KStatusNotifierItem** extension. The panel or extension controls how it presents tooltips and activation. The context menu includes **Open popup** for panels that use left click to display their menu.
+
+The desktop widget stays available if the StatusNotifier host is missing or exits. On Wayland, a compositor with GTK3 layer-shell support can place the popup in a corner near the panel. Other Wayland compositors choose the window position.
+
 ## Shared panel data
 
 Panel readers are passive: `python3 -m quotacore bar --format waybar` reads the existing snapshot without network requests or credentials. Keep the writer running with `python3 -m quotacore daemon --interval 300`, or use the widget's collector. Configure the same `QUOTACORE_HOME` for both if overriding storage. A packaged deb/rpm launcher also supports `quotacore bar`.

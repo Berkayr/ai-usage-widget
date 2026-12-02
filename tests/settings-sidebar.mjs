@@ -99,6 +99,22 @@ test('Settings sidebar browser behavior', async t => {
     check(native.saves.at(-1).showExtraWindows === false && $('#status').dataset.state === 'success', 'Save turns All limits off');
     await native.emit('settings-reopened');
     check(!allLimits.checked && $('#status').dataset.state === 'clean', 'Reopen starts clean with All limits off');
+    const tray = $('#tray-enabled'), trayProvider = $('#tray-provider'), trayStyle = $('#tray-style'), trayOnly = $('#tray-hide-widget');
+    check(!tray.checked && trayOnly.disabled, 'Tray defaults off and tray-only depends on it');
+    tray.click();
+    trayProvider.value = 'codex'; trayProvider.dispatchEvent(new Event('change'));
+    trayStyle.value = 'ring'; trayStyle.dispatchEvent(new Event('change'));
+    trayOnly.click(); await wait();
+    check(JSON.stringify(native.previews.at(-1).tray) === JSON.stringify({enabled:true,provider:'codex',style:'ring',hide_widget:true}),
+      'Tray changes preview together');
+    $('#save').click(); await wait();
+    await native.emit('settings-reopened');
+    check(native.saves.at(-1).tray.hide_widget && tray.checked && trayProvider.value === 'codex' && trayStyle.value === 'ring' && trayOnly.checked,
+      'Tray settings survive Save and reopening');
+    tray.click(); await wait();
+    check(trayOnly.disabled && !trayOnly.checked && !native.previews.at(-1).tray.hide_widget, 'Turning tray off clears tray-only');
+    $('#revert').click(); await wait();
+    check(tray.checked && trayOnly.checked && native.previews.at(-1).tray.hide_widget, 'Revert restores saved tray settings');
     check($('#category-quote label input')?.id === 'quote-enabled', 'Quote tab starts with the enable switch');
     check($('#history-explanation').textContent.includes('History data stays on this computer'), 'History privacy explanation');
     $('[data-category=general]').focus();

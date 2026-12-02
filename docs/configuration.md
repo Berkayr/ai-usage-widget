@@ -112,6 +112,17 @@ Linux `layer` is `top` or `bottom`; margin is 0–64 logical pixels in the UI; m
 
 XS/S/M/L are descriptive responsive layouts, not selectable settings. Current CSS uses ≤219 px for XS and 220–320 px for S at 100% scale; larger widths use detailed cards, with more space at 520 px or 700 px height. Portrait provider grids follow the theme and featured-provider settings; Landscape and Square use shape-specific columns. The theme metadata's nominal tier widths are not runtime breakpoint selectors.
 
+### System tray
+
+These settings apply to the entire app and are available in **Settings → General → Tray icon**. Changes are previewed live and saved with the other display settings.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `tray.enabled` | `false` | Shows a system tray icon when the desktop provides a tray. |
+| `tray.provider` | `"auto"` | Selects the visible, enabled provider with the highest current primary-window usage. Set a provider ID such as `"claude"` or `"codex"` to prefer that provider. Auto is used when the chosen provider is unavailable. |
+| `tray.style` | `"percent"` | `"percent"` shows a numeric badge. `"ring"` shows a gauge. Unknown or stale readings produce a gray question mark. |
+| `tray.hide_widget` | `false` | Hides desktop widgets while the tray icon is active. The widget is available when the desktop tray is unavailable. |
+
 ## Collector configuration
 
 The widget shows **Loading provider settings…** while checking provider

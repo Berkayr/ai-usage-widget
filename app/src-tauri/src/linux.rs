@@ -155,6 +155,28 @@ pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str
     gtk.set_skip_taskbar_hint(true);
     gtk.set_skip_pager_hint(true);
     gtk.stick();
+    initialize_layer(window, &gtk, (340, 640));
+    if !layered(window.label()) {
+        gtk.set_type_hint(gtk::gdk::WindowTypeHint::Utility);
+        if wayland() { eprintln!("AI Usage: layer-shell unavailable; fixed corners require XWayland or a panel integration."); }
+    }
+    if window.label() != crate::widgets::MAIN_ID {
+        let label = window.label().to_owned();
+        let app = window.app_handle().clone();
+        gtk.connect_unmap(move |_| {
+            if crate::tray::widget_hidden() { return; }
+            mark_layer_closed(&label);
+            crate::placement::monitor_changed(app.clone());
+        });
+    }
+    apply(window, options, corner);
+    // Explicitly clear WebKitGTK's backing surface; opacity belongs to the CSS widget.
+    let _ = window.set_background_color(Some(tauri::window::Color(0,0,0,0)));
+    // Tao queues the initial visible=false request. A direct GTK show here is
+    // undone when that queue drains; enqueue our show through Tao as well.
+    if window.label() == crate::widgets::MAIN_ID && !crate::tray::widget_hidden() { let _ = window.show(); }
+}
+fn initialize_layer(window: &tauri::WebviewWindow, gtk: &gtk::ApplicationWindow, size: (u32, u32)) {
     // Hidden startup prevents Tao's titlebar-after-realize warning and lets layer-shell
     // initialize before the first native surface is created.
     if wayland() && !gtk.is_realized() {
@@ -168,7 +190,7 @@ pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str
                     // A layer surface has no xdg ConfigureNotify to complete GTK's
                     // normal resize handshake. Give GTK a requisition before map,
                     // and update that requisition for subsequent content resizes.
-                    gtk.set_size_request(340, 640);
+                    gtk.set_size_request(size.0 as i32, size.1 as i32);
                     init.unwrap()(gtk.upcast_ref::<gtk::Window>().to_glib_none().0);
                     SHELL.with(|slot| *slot.borrow_mut()=Some(lib));
                     LAYER.lock().unwrap_or_else(|e| e.into_inner()).insert(window.label().into(), true);
@@ -176,25 +198,31 @@ pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str
             }
         }
     }
-    if !layered(window.label()) {
-        gtk.set_type_hint(gtk::gdk::WindowTypeHint::Utility);
-        if wayland() { eprintln!("AI Usage: layer-shell unavailable; fixed corners require XWayland or a panel integration."); }
-    }
-    if window.label() != crate::widgets::MAIN_ID {
-        let label = window.label().to_owned();
-        let app = window.app_handle().clone();
-        gtk.connect_unmap(move |_| {
-            mark_layer_closed(&label);
-            crate::placement::monitor_changed(app.clone());
-        });
-    }
-    apply(window, options, corner);
-    // Explicitly clear WebKitGTK's backing surface; opacity belongs to the CSS widget.
-    let _ = window.set_background_color(Some(tauri::window::Color(0,0,0,0)));
-    // Tao queues the initial visible=false request. A direct GTK show here is
-    // undone when that queue drains; enqueue our show through Tao as well.
-    if window.label() == crate::widgets::MAIN_ID { let _ = window.show(); }
 }
+
+pub(crate) fn place_tray_popup(window: &tauri::WebviewWindow, monitor: &crate::placement::Monitor, point: (i32, i32), size: (u32, u32)) {
+    let Ok(gtk) = window.gtk_window() else { return; };
+    let label = window.label();
+    LAYER.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+    gtk.resize(size.0 as i32, size.1 as i32);
+    initialize_layer(window, &gtk, size);
+    if layered(label) {
+        let middle = monitor.x + monitor.width.saturating_sub(size.0) as i32 / 2;
+        let left = point.0 < middle;
+        let top = point.1 <= monitor.y + monitor.height.saturating_sub(size.1) as i32 / 2;
+        let corner = match (top, left) {
+            (true, true) => "Top left", (true, false) => "Top right",
+            (false, true) => "Bottom left", (false, false) => "Bottom right",
+        };
+        let options = Options { layer: "top".into(), margin: 8, monitor: Some(MonitorSelection::Name(monitor.name.clone())) };
+        SETTINGS_OPEN.lock().unwrap_or_else(|e| e.into_inner()).insert(label.into(), true);
+        apply(window, &options, corner);
+    } else {
+        gtk.set_keep_above(true);
+        gtk.move_(point.0, point.1);
+    }
+}
+
 pub fn resize_layer(window: &tauri::WebviewWindow, width: Option<i32>, height: Option<f64>) -> Result<(), String> {
     if height.is_some_and(|h| !h.is_finite()) { return Err("Invalid widget height".into()); }
     let target = window.clone();

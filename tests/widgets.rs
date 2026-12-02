@@ -15,13 +15,14 @@ fn fixture() -> Settings {
 fn value(settings: &Settings) -> Value { serde_json::to_value(settings).unwrap() }
 
 #[test]
-fn legacy_fixture_adds_layout_default_and_preserves_other_bytes_and_omits_empty_widgets() {
+fn legacy_fixture_adds_new_defaults_and_preserves_other_bytes_and_omits_empty_widgets() {
     let bytes = include_bytes!("fixtures/widget-settings.json");
     let settings = parse_settings(bytes);
     assert_eq!(settings.history.history_panel_layout, "stacked");
     assert!(settings.limit_visibility.is_empty());
     assert!(!settings.separate_pools);
     let expected = std::str::from_utf8(bytes).unwrap()
+        .replacen("{\n", "{\n  \"tray\": {\n    \"enabled\": false,\n    \"provider\": \"auto\",\n    \"style\": \"percent\",\n    \"hide_widget\": false\n  },\n", 1)
         .replace("\"historyPanelOpen\": false,", "\"historyPanelOpen\": false,\n  \"historyPanelLayout\": \"stacked\",")
         .replace("\"showExtraWindows\": true,", "\"showExtraWindows\": true,\n  \"limitVisibility\": {},\n  \"separatePools\": false,");
     assert_eq!(serde_json::to_vec_pretty(&settings).unwrap(), expected.as_bytes());

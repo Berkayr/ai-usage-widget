@@ -1,0 +1,322 @@
+use chrono::{DateTime, Local, Utc};
+use serde_json::Value;
+
+use super::TrayStyle;
+use crate::Settings;
+
+pub(super) fn providers<'a>(snapshot: &'a Value, settings: &Settings) -> Vec<&'a Value> {
+    let mut providers: Vec<_> = snapshot["providers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|provider| {
+            let Some(id) = provider["id"].as_str().filter(|id| !id.trim().is_empty()) else {
+                return false;
+            };
+            let Some(state) = provider["state"].as_str() else {
+                return false;
+            };
+            provider["enabled"].as_bool() != Some(false)
+                && !matches!(
+                    state.to_ascii_uppercase().as_str(),
+                    "DISABLED" | "NOT_INSTALLED"
+                )
+                && !settings.hidden_providers.iter().any(|hidden| hidden == id)
+                && settings
+                    .provider_preview
+                    .as_ref()
+                    .is_none_or(|ids| ids.iter().any(|item| item == id))
+        })
+        .collect();
+    providers.sort_by_key(|provider| {
+        settings
+            .provider_order
+            .iter()
+            .position(|id| provider["id"].as_str() == Some(id.as_str()))
+            .unwrap_or(usize::MAX)
+    });
+    providers
+}
+
+fn pool(window: &Value) -> &str {
+    window["pool"]["id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or("main")
+}
+
+pub(super) fn primary<'a>(provider: &'a Value, settings: &Settings) -> &'a Value {
+    let windows = provider["windows"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let id = provider["id"].as_str().unwrap_or_default();
+    let visible = |window: &&Value| {
+        let pool = pool(window);
+        let hidden = window["hidden_by_default"].as_bool() == Some(true);
+        let visibility = settings
+            .limit_visibility
+            .get(&format!("{id}/{pool}"))
+            .copied();
+        if settings
+            .hidden_providers
+            .iter()
+            .any(|item| item == &format!("{id}~{pool}"))
+            || visibility == Some(false)
+        {
+            return false;
+        }
+        if pool == "main" {
+            return !hidden || settings.show_extra_windows && !window["used_percent"].is_null();
+        }
+        !window["used_percent"].is_null()
+            && (visibility == Some(true)
+                || settings.show_extra_windows
+                || windows.iter().any(|row| {
+                    self::pool(row) == pool && row["hidden_by_default"].as_bool() != Some(true)
+                }))
+    };
+    windows
+        .iter()
+        .filter(visible)
+        .min_by_key(|window| match (pool(window), window["kind"].as_str()) {
+            ("main", Some("session")) => 0,
+            (_, Some("session")) => 1,
+            ("main", _) => 2,
+            _ => 3,
+        })
+        .unwrap_or(&Value::Null)
+}
+
+pub(super) fn timestamp(value: &Value) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|time| time.to_utc())
+}
+
+pub(super) fn usage(
+    provider: &Value,
+    window: &Value,
+    snapshot: &Value,
+    now: DateTime<Utc>,
+) -> Option<f64> {
+    if !provider["state"].as_str()?.eq_ignore_ascii_case("OK")
+        || provider["stale"].as_bool() == Some(true)
+        || timestamp(&snapshot["generated_at"]).is_some_and(|time| now - time > chrono::Duration::minutes(10))
+    {
+        return None;
+    }
+    window["used_percent"]
+        .as_f64()
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0., 100.))
+}
+
+pub(super) fn choice<'a>(
+    options: &[&'a Value],
+    settings: &Settings,
+    snapshot: &Value,
+    now: DateTime<Utc>,
+) -> Option<&'a Value> {
+    if let Some(selected) = options
+        .iter()
+        .find(|provider| provider["id"].as_str() == Some(settings.tray.provider.as_str()))
+    {
+        return Some(*selected);
+    }
+    options.iter().copied().rev().max_by(|a, b| {
+        let score =
+            |provider| usage(provider, primary(provider, settings), snapshot, now).unwrap_or(-1.);
+        score(a).total_cmp(&score(b))
+    })
+}
+
+pub(super) fn tooltip(
+    options: &[&Value],
+    settings: &Settings,
+    snapshot: &Value,
+    now: DateTime<Utc>,
+) -> String {
+    if options.is_empty() {
+        return "AI Usage · No provider readings".into();
+    }
+    options
+        .iter()
+        .map(|provider| {
+            let window = primary(provider, settings);
+            let name = provider["label"]
+                .as_str()
+                .or_else(|| provider["id"].as_str())
+                .unwrap_or("Provider");
+            let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+            let Some(percent) = usage(provider, window, snapshot, now) else {
+                return format!("{name} ?");
+            };
+            let mut line = format!("{name} {}%", percent.round());
+            if let Some(time) = timestamp(&window["resets_at"]) {
+                line.push_str(&format!(
+                    " · resets {}",
+                    time.with_timezone(&Local).format("%H:%M")
+                ));
+            }
+            let forecast = &window["forecast"];
+            if let Some(minutes) = forecast["minutes_to_limit"]
+                .as_f64()
+                .filter(|m| *m >= 0. && forecast["will_last"].as_bool() == Some(false))
+            {
+                let minutes = minutes.round() as u64;
+                let unit = if minutes < 60 {
+                    format!("{minutes}m")
+                } else {
+                    format!("{}h{}m", minutes / 60, minutes % 60)
+                };
+                line.push_str(&format!(" · limit ~{unit}"));
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+const GREY: [u8; 3] = [155, 159, 166];
+const AMBER: [u8; 3] = [248, 193, 103];
+const RED: [u8; 3] = [255, 132, 133];
+const NEUTRAL: [u8; 3] = [238, 241, 245];
+const BACKGROUND: [u8; 3] = [39, 43, 49];
+const GLYPHS: [[u8; 5]; 11] = [
+    [7, 5, 5, 5, 7],
+    [2, 6, 2, 2, 7],
+    [7, 1, 7, 4, 7],
+    [7, 1, 7, 1, 7],
+    [5, 5, 7, 1, 1],
+    [7, 4, 7, 1, 7],
+    [7, 4, 7, 5, 7],
+    [7, 1, 2, 2, 2],
+    [7, 5, 7, 5, 7],
+    [7, 5, 7, 1, 7],
+    [7, 1, 3, 0, 2],
+];
+
+pub(super) fn icon(size: u32, percent: Option<f64>, style: TrayStyle) -> Vec<u8> {
+    let color = match percent {
+        None => GREY,
+        Some(p) if p >= 80. => RED,
+        Some(p) if p >= 50. => AMBER,
+        Some(_) => NEUTRAL,
+    };
+    let center = size as f64 / 2.;
+    let mut pixels = vec![0; (size * size * 4) as usize];
+    let mut put = |x, y, color: [u8; 3], alpha| {
+        let index = ((y * size + x) * 4) as usize;
+        pixels[index..index + 4].copy_from_slice(&[color[0], color[1], color[2], alpha]);
+    };
+    for y in 0..size {
+        for x in 0..size {
+            let (dx, dy) = (x as f64 + 0.5 - center, y as f64 + 0.5 - center);
+            let d = if style == TrayStyle::Percent {
+                dx.abs().max(dy.abs())
+            } else {
+                dx.hypot(dy)
+            };
+            let alpha = ((center - d).clamp(0., 1.) * 255.) as u8;
+            let fill = if let (TrayStyle::Ring, Some(percent)) = (style, percent) {
+                let progress = dy.atan2(dx) / std::f64::consts::TAU + 0.25;
+                if d > center * 0.66 && progress.rem_euclid(1.) < percent / 100. {
+                    color
+                } else if d > center * 0.66 {
+                    [88, 95, 105]
+                } else {
+                    BACKGROUND
+                }
+            } else {
+                BACKGROUND
+            };
+            put(x, y, fill, alpha);
+        }
+    }
+    if style == TrayStyle::Percent || percent.is_none() {
+        let digits = percent.map_or_else(|| "?".into(), |p| (p.round() as u32).to_string());
+        let scale = (size / 16).max(1);
+        let width = (4 * digits.len() as u32 - 1) * scale;
+        for (index, digit) in digits.bytes().enumerate() {
+            let glyph = if digit == b'?' {
+                10
+            } else {
+                (digit - b'0') as usize
+            };
+            for y in 0..5 * scale {
+                for x in 0..3 * scale {
+                    if GLYPHS[glyph][(y / scale) as usize] & (4 >> (x / scale)) != 0 {
+                        put(
+                            (size - width) / 2 + index as u32 * 4 * scale + x,
+                            (size - 5 * scale) / 2 + y,
+                            color,
+                            255,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    pixels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn icons_draw_both_styles_thresholds_and_unknown() {
+        for size in [16, 32] {
+            for style in [TrayStyle::Percent, TrayStyle::Ring] {
+                for (value, color) in [
+                    (None, GREY),
+                    (Some(49.9), NEUTRAL),
+                    (Some(50.), AMBER),
+                    (Some(80.), RED),
+                ] {
+                    let pixels = icon(size, value, style);
+                    assert_eq!(pixels.len(), (size * size * 4) as usize);
+                    assert!(pixels
+                        .chunks_exact(4)
+                        .any(|p| p[0..3] == color && p[3] == 255));
+                    assert_ne!(pixels, icon(size, Some(0.), style));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn auto_uses_visible_primary_and_tooltip_keeps_unknown() {
+        let snapshot = json!({"generated_at":"2026-12-02T18:35:00Z","providers":[
+            {"id":"claude","label":"Claude","state":"OK","windows":[{"kind":"weekly","used_percent":99},{"kind":"session","used_percent":38,"resets_at":"2026-12-02T22:23:00Z","forecast":{"will_last":false,"minutes_to_limit":78}}]},
+            {"id":"codex","label":"Codex","state":"OK","windows":[{"kind":"session","used_percent":40}]},
+            {"id":"gemini","state":"STALE","windows":[{"kind":"session","used_percent":90}]},
+            {"id":"copilot","state":"DISABLED"}
+        ]});
+        let now = timestamp(&snapshot["generated_at"]).unwrap();
+        let mut settings = Settings::default();
+        let options = providers(&snapshot, &settings);
+        assert_eq!(
+            choice(&options, &settings, &snapshot, now).unwrap()["id"],
+            "codex"
+        );
+        settings.tray.provider = "claude".into();
+        assert_eq!(
+            choice(&options, &settings, &snapshot, now).unwrap()["id"],
+            "claude"
+        );
+        let tip = tooltip(&options, &settings, &snapshot, now);
+        assert!(tip.starts_with("Claude 38% · resets "));
+        assert!(tip.ends_with(" · limit ~1h18m\nCodex 40%\ngemini ?"));
+        assert!(!tooltip(
+            &options,
+            &settings,
+            &snapshot,
+            now + chrono::Duration::minutes(11)
+        )
+        .contains('%'));
+    }
+}

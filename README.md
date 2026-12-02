@@ -122,6 +122,10 @@ Prefer the familiar? System uses your desktop font, light/dark appearance and sy
 ![System theme adapts to light and dark desktop appearance](docs/screenshots/system.png)
 <sub>System / Desktop · Light and Dark · Calm · fictional data.</sub>
 
+### Tray icon and popup
+
+On Windows and Linux, enable **Settings → General → Tray icon** to put a quota badge or ring in the system tray. Click it for session and weekly limits, resets, available forecasts and recent usage history. **Hide desktop widget (tray only)** keeps the desktop clear while a tray is available. See [Linux tray requirements](docs/linux.md#system-tray).
+
 ### Seventeen designs, one snapshot
 
 <picture>

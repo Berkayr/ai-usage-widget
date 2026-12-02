@@ -101,6 +101,7 @@ pub fn apply(window: &tauri::WebviewWindow, settings: &Settings) -> Result<(),St
     apply_size(window,settings,#[cfg(any(windows,target_os="linux"))] None)
 }
 fn apply_size(window: &tauri::WebviewWindow, settings: &Settings, #[cfg(windows)] requested: Option<((u32,u32),(u32,u32))>, #[cfg(target_os="linux")] requested: Option<tauri::LogicalSize<u32>>) -> Result<(),String> {
+    if crate::tray::widget_hidden() { return window.hide().map_err(|error| error.to_string()); }
     let list=configured_monitors(window,settings);
     let p=&settings.placement;
     let Some(monitor)=selected(&list,settings) else { return window.hide().map_err(|e|e.to_string()); };
