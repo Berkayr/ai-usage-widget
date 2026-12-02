@@ -6,13 +6,13 @@ const now = Date.parse('2026-12-02T18:34:00Z');
 const fixture = () => ({
   generated_at: '2026-12-02T18:34:00Z',
   providers: [
-    {id: 'claude', label: 'Claude', plan: 'Pro', state: 'OK', windows: [
+    {id: 'claude', label: 'Claude', plan: 'Pro', state: 'OK', captured_at: '2026-12-02T18:34:00Z', windows: [
       {id: 'session', kind: 'session', used_percent: 38, resets_at: '2026-12-02T22:23:00Z'},
       {id: 'weekly', kind: 'weekly', used_percent: 61},
       {id: 'extra', label: 'Extra usage', kind: 'other', used_percent: 11, hidden_by_default: true},
       {id: 'model', label: 'Weekly', kind: 'weekly', used_percent: 8, pool: {id: 'model', label: 'Model pool'}}
     ]},
-    {id: 'codex', label: 'Codex', state: 'OK', windows: [{kind: 'session', used_percent: 12}]},
+    {id: 'codex', label: 'Codex', state: 'OK', captured_at: '2026-12-02T18:34:00Z', windows: [{kind: 'session', used_percent: 12}]},
     {id: 'gemini', label: 'Gemini', state: 'DISABLED'}
   ]
 });
@@ -78,6 +78,39 @@ test('provider buttons switch the primary and respect provider and pool visibili
   const filtered = renderTrayPopup(snapshot, {hiddenProviders:['codex'], limitVisibility:{'claude/model':false}, showExtraWindows:true}, undefined, now);
   assert.doesNotMatch(filtered, /Codex|Model pool/);
   assert.match(filtered, /Extra usage/);
+});
+
+test('auto prefers fresh Claude over cached Gemini even when the snapshot is recent', () => {
+  const generated_at = '2026-12-02T19:07:00Z';
+  const claude = {id: 'claude', label: 'Claude', state: 'OK', last_success_at: generated_at,
+    windows: [{kind: 'session', used_percent: 21, resets_at: '2026-12-02T22:23:00Z'}]};
+  const gemini = {id: 'gemini', label: 'Gemini', state: 'OK', stale: false, captured_at: '2026-12-02T00:03:00Z',
+    windows: [{kind: 'session', used_percent: 48, resets_at: '2026-12-02T05:03:00Z'}]};
+  const snapshot = {generated_at, providers: [gemini, claude]};
+  const render = selected => renderTrayPopup(snapshot, {tray: {provider: 'auto'}}, selected, Date.parse(generated_at));
+
+  assert.match(render(), /<h1[^>]*>Claude<\/h1>/);
+  assert.match(render(), /21% used/);
+  assert.match(render(), /data-provider="gemini">[\s\S]*?Gemini<small>Cached · 19h ago<\/small>/);
+  assert.doesNotMatch(render(), /48%/);
+  const selected = render('gemini');
+  assert.match(selected, /<h1[^>]*>Gemini<\/h1>/);
+  assert.match(selected, /<footer>Cached · 19h ago<\/footer>/);
+  assert.match(selected, /Awaiting refresh/);
+  assert.doesNotMatch(selected, /48%/);
+
+  gemini.windows[0].resets_at = '2026-12-02T22:23:00Z';
+  assert.match(render(), /<h1[^>]*>Claude<\/h1>/);
+  delete claude.last_success_at;
+  assert.match(render(), /<h1[^>]*>Gemini<\/h1>/);
+  assert.match(render('claude'), /<footer>Cached<\/footer>/);
+  claude.last_success_at = generated_at;
+  gemini.captured_at = generated_at;
+  gemini.windows[0].resets_at = generated_at;
+  assert.match(render(), /<h1[^>]*>Claude<\/h1>/);
+  assert.match(render('gemini'), /<footer>Cached · just now<\/footer>/);
+  claude.windows[0].used_percent = null;
+  assert.match(render(), /<h1[^>]*>Claude<\/h1>/);
 });
 
 test('sparkline needs 14-day history data and follows the History setting', () => {

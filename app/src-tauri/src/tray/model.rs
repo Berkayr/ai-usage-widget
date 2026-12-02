@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Duration, Local, Utc};
 use serde_json::Value;
 
 use super::TrayStyle;
@@ -95,22 +95,49 @@ pub(super) fn timestamp(value: &Value) -> Option<DateTime<Utc>> {
         .map(|time| time.to_utc())
 }
 
-pub(super) fn usage(
+const MAX_AGE: Duration = Duration::minutes(10);
+
+fn snapshot_usable(provider: &Value, snapshot: &Value, now: DateTime<Utc>) -> bool {
+    provider["state"]
+        .as_str()
+        .is_some_and(|state| state.eq_ignore_ascii_case("OK"))
+        && provider["stale"].as_bool() != Some(true)
+        && timestamp(&snapshot["generated_at"]).is_none_or(|time| now - time <= MAX_AGE)
+}
+
+fn previous_usage(
     provider: &Value,
     window: &Value,
     snapshot: &Value,
     now: DateTime<Utc>,
 ) -> Option<f64> {
-    if !provider["state"].as_str()?.eq_ignore_ascii_case("OK")
-        || provider["stale"].as_bool() == Some(true)
-        || timestamp(&snapshot["generated_at"]).is_some_and(|time| now - time > chrono::Duration::minutes(10))
-    {
+    if !snapshot_usable(provider, snapshot, now) {
         return None;
     }
     window["used_percent"]
         .as_f64()
         .filter(|value| value.is_finite())
         .map(|value| value.clamp(0., 100.))
+}
+
+fn fresh_window(provider: &Value, window: &Value, snapshot: &Value, now: DateTime<Utc>) -> bool {
+    !window.is_null()
+        && snapshot_usable(provider, snapshot, now)
+        && timestamp(&provider["captured_at"])
+            .or_else(|| timestamp(&provider["last_success_at"]))
+            .is_some_and(|captured| now - captured <= MAX_AGE)
+        && timestamp(&window["resets_at"]).is_none_or(|end| end > now)
+}
+
+pub(super) fn usage(
+    provider: &Value,
+    window: &Value,
+    snapshot: &Value,
+    now: DateTime<Utc>,
+) -> Option<f64> {
+    fresh_window(provider, window, snapshot, now)
+        .then(|| previous_usage(provider, window, snapshot, now))
+        .flatten()
 }
 
 pub(super) fn choice<'a>(
@@ -126,9 +153,18 @@ pub(super) fn choice<'a>(
         return Some(*selected);
     }
     options.iter().copied().rev().max_by(|a, b| {
-        let score =
-            |provider| usage(provider, primary(provider, settings), snapshot, now).unwrap_or(-1.);
-        score(a).total_cmp(&score(b))
+        let score = |provider| {
+            let window = primary(provider, settings);
+            (
+                fresh_window(provider, window, snapshot, now),
+                previous_usage(provider, window, snapshot, now).unwrap_or(-1.),
+            )
+        };
+        let (a_live, a_percent) = score(a);
+        let (b_live, b_percent) = score(b);
+        a_live
+            .cmp(&b_live)
+            .then_with(|| a_percent.total_cmp(&b_percent))
     })
 }
 
@@ -291,8 +327,8 @@ mod tests {
     #[test]
     fn auto_uses_visible_primary_and_tooltip_keeps_unknown() {
         let snapshot = json!({"generated_at":"2026-12-02T18:35:00Z","providers":[
-            {"id":"claude","label":"Claude","state":"OK","windows":[{"kind":"weekly","used_percent":99},{"kind":"session","used_percent":38,"resets_at":"2026-12-02T22:23:00Z","forecast":{"will_last":false,"minutes_to_limit":78}}]},
-            {"id":"codex","label":"Codex","state":"OK","windows":[{"kind":"session","used_percent":40}]},
+            {"id":"claude","label":"Claude","state":"OK","captured_at":"2026-12-02T18:35:00Z","windows":[{"kind":"weekly","used_percent":99},{"kind":"session","used_percent":38,"resets_at":"2026-12-02T22:23:00Z","forecast":{"will_last":false,"minutes_to_limit":78}}]},
+            {"id":"codex","label":"Codex","state":"OK","captured_at":"2026-12-02T18:35:00Z","windows":[{"kind":"session","used_percent":40}]},
             {"id":"gemini","state":"STALE","windows":[{"kind":"session","used_percent":90}]},
             {"id":"copilot","state":"DISABLED"}
         ]});
@@ -318,5 +354,40 @@ mod tests {
             now + chrono::Duration::minutes(11)
         )
         .contains('%'));
+    }
+
+    #[test]
+    fn auto_prefers_fresh_claude_and_cached_gemini_has_unknown_usage() {
+        let mut snapshot = json!({"generated_at":"2026-12-02T19:07:00Z","providers":[
+            {"id":"gemini","label":"Gemini","state":"OK","stale":false,"captured_at":"2026-12-02T00:03:00Z","windows":[{"kind":"session","used_percent":48,"resets_at":"2026-12-02T05:03:00Z"}]},
+            {"id":"claude","label":"Claude","state":"OK","last_success_at":"2026-12-02T19:07:00Z","windows":[{"kind":"session","used_percent":21,"resets_at":"2026-12-02T22:23:00Z"}]}
+        ]});
+        let now = timestamp(&snapshot["generated_at"]).unwrap();
+        let mut settings = Settings::default();
+        let selected = |snapshot: &Value, settings: &Settings| {
+            let options = providers(snapshot, settings);
+            let provider = choice(&options, settings, snapshot, now).unwrap();
+            let percent = usage(provider, primary(provider, settings), snapshot, now);
+            (provider["id"].as_str().unwrap().to_owned(), percent)
+        };
+        assert_eq!(selected(&snapshot, &settings), ("claude".into(), Some(21.)));
+        assert!(
+            tooltip(&providers(&snapshot, &settings), &settings, &snapshot, now)
+                .starts_with("Gemini ?\nClaude 21%")
+        );
+        settings.tray.provider = "gemini".into();
+        assert_eq!(selected(&snapshot, &settings), ("gemini".into(), None));
+        settings.tray.provider = "auto".into();
+
+        snapshot["providers"][0]["windows"][0]["resets_at"] = json!("2026-12-02T22:23:00Z");
+        assert_eq!(selected(&snapshot, &settings), ("claude".into(), Some(21.)));
+        snapshot["providers"][1]["last_success_at"] = Value::Null;
+        assert_eq!(selected(&snapshot, &settings), ("gemini".into(), None));
+        snapshot["providers"][1]["last_success_at"] = snapshot["generated_at"].clone();
+        snapshot["providers"][0]["captured_at"] = snapshot["generated_at"].clone();
+        snapshot["providers"][0]["windows"][0]["resets_at"] = snapshot["generated_at"].clone();
+        assert_eq!(selected(&snapshot, &settings), ("claude".into(), Some(21.)));
+        snapshot["providers"][1]["windows"][0]["used_percent"] = Value::Null;
+        assert_eq!(selected(&snapshot, &settings), ("claude".into(), None));
     }
 }

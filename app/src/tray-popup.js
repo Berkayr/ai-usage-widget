@@ -19,6 +19,9 @@ const pool = window => String(window?.pool?.id || '').trim() || 'main';
 const rate = window => pool(window) === 'main'
   ? (window.kind === 'session' ? 0 : 2) : (window.kind === 'session' ? 1 : 3);
 const time = value => typeof value === 'string' ? Date.parse(value) : NaN;
+const maxAge = 10 * 60000;
+const snapshotExpired = (snapshot, now) => now - time(snapshot.generated_at) > maxAge;
+const windowExpired = (window, now) => time(window?.resets_at) <= now;
 const percent = value => value === null ? '—' : `${Math.round(value)}%`;
 const level = value => value === null ? 'unknown' : severity(value);
 
@@ -26,9 +29,24 @@ function primaryWindow(windows) {
   return windows.reduce((best, window) => !best || rate(window) < rate(best) ? window : best, null);
 }
 
-function reading(provider, window, snapshot, now) {
-  return safeState(provider.state) === 'OK' && provider.stale !== true && !(now - time(snapshot.generated_at) > 600000)
+function previousReading(provider, window, snapshot, now) {
+  return safeState(provider.state) === 'OK' && provider.stale !== true && !snapshotExpired(snapshot, now)
     ? pctOf(window) : null;
+}
+
+function captureTime(provider) {
+  const captured = time(provider.captured_at);
+  return Number.isFinite(captured) ? captured : time(provider.last_success_at);
+}
+
+function isCached(provider, window, snapshot, now) {
+  const captured = captureTime(provider);
+  return provider.stale === true || safeState(provider.state) === 'STALE' || snapshotExpired(snapshot, now) ||
+    !Number.isFinite(captured) || now - captured > maxAge || windowExpired(window, now);
+}
+
+function reading(provider, window, snapshot, now) {
+  return isCached(provider, window, snapshot, now) ? null : previousReading(provider, window, snapshot, now);
 }
 
 function providersForTray(snapshot, settings) {
@@ -53,18 +71,18 @@ function resetDetails(window, now) {
   return {left: remaining, at: `Resets at ${clock.format(end)}`};
 }
 
-function freshness(provider, snapshot, now) {
+function freshness(provider, window, snapshot, now) {
   const state = safeState(provider.state);
-  const captured = time(provider.captured_at ?? provider.last_success_at ?? snapshot.generated_at);
-  const stale = provider.stale === true || state === 'STALE' || now - time(snapshot.generated_at) > 600000;
   if (state !== 'OK' && state !== 'STALE') {
     return ({AUTH_REQUIRED: 'Sign-in needed', RATE_LIMITED: 'Rate limited', NO_SUBSCRIPTION: 'No subscription',
       SCHEMA_CHANGED: 'Provider response changed'})[state] ?? 'Usage unavailable';
   }
-  if (!Number.isFinite(captured)) return stale ? 'Cached' : 'Live';
-  if (!stale) return `Live · ${clock.format(captured)}`;
+  const captured = captureTime(provider);
+  if (!isCached(provider, window, snapshot, now)) return `Live · ${clock.format(captured)}`;
+  if (!Number.isFinite(captured)) return 'Cached';
   const age = Math.max(0, Math.floor((now - captured) / 60000));
-  return age === 0 ? 'Cached · just now' : `Cached · ${duration(age)} ago`;
+  if (age === 0) return 'Cached · just now';
+  return `Cached · ${age >= 60 ? `${Math.floor(age / 60)}h` : `${age}m`} ago`;
 }
 
 function sparkline(provider, settings, now) {
@@ -109,9 +127,10 @@ function limitRows(primary, window, settings, snapshot, now) {
   const nonQuota = meters.map(meter => {
     const share = meter.unit === '%' ? meter.used :
       meter.limit > 0 && Number.isFinite(meter.used) ? meter.used * 100 / meter.limit : null;
+    const cached = meter.stale || isCached(primary, meter, snapshot, now);
     const detail = Number.isFinite(time(meter.resets_at)) ? resetDetails(meter, now).left :
-      Number.isFinite(meter.remaining) && !meter.stale ? `${meter.remaining.toLocaleString()} ${meter.unit || ''} remaining` : '';
-    return row(meter.label, meter.stale ? null : reading(primary, {used_percent: share}, snapshot, now), detail);
+      Number.isFinite(meter.remaining) && !cached ? `${meter.remaining.toLocaleString()} ${meter.unit || ''} remaining` : '';
+    return row(meter.label, cached ? null : previousReading(primary, {used_percent: share}, snapshot, now), detail);
   });
   return windows.length || nonQuota.length
     ? `<ul class="tray-limits" aria-label="Other limits">${windows.join('')}${nonQuota.join('')}</ul>` : '';
@@ -123,19 +142,38 @@ function otherRows(providers, primary, snapshot, now) {
   return `<ul class="tray-providers" aria-label="Other providers">${others.map(provider => {
     const window = primaryWindow(provider.windows);
     const value = reading(provider, window, snapshot, now);
+    const detail = isCached(provider, window, snapshot, now)
+      ? freshness(provider, window, snapshot, now) : resetDetails(window, now).at || 'Reset time unavailable';
     return `<li><button type="button" class="tray-provider" data-provider="${esc(provider.id)}">
-      ${providerLogo(provider.id)}<span>${esc(name(provider))}<small>${esc(resetDetails(window, now).at || 'Reset time unavailable')}</small></span>
+      ${providerLogo(provider.id)}<span>${esc(name(provider))}<small>${esc(detail)}</small></span>
       <b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b>
     </button></li>`;
   }).join('')}</ul>`;
 }
 
+function autoProvider(providers, snapshot, now) {
+  let live, fallback;
+  let liveUsage = -1, fallbackUsage = -1;
+  for (const provider of providers) {
+    const window = primaryWindow(provider.windows);
+    const previous = previousReading(provider, window, snapshot, now) ?? -1;
+    if (window && safeState(provider.state) === 'OK' && !isCached(provider, window, snapshot, now) &&
+      (!live || previous > liveUsage)) {
+      live = provider;
+      liveUsage = previous;
+    }
+    if (!fallback || previous > fallbackUsage) {
+      fallback = provider;
+      fallbackUsage = previous;
+    }
+  }
+  return live || fallback;
+}
+
 export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.now()) {
   const providers = providersForTray(snapshot, settings);
   const primary = providers.find(p => p.id === selected) || providers.find(p => p.id === settings.tray?.provider) ||
-    providers.reduce((best, p) => !best ||
-      (reading(p, primaryWindow(p.windows), snapshot, now) ?? -1) >
-      (reading(best, primaryWindow(best.windows), snapshot, now) ?? -1) ? p : best, null);
+    autoProvider(providers, snapshot, now);
   const window = primary && primaryWindow(primary.windows);
   const usage = primary ? reading(primary, window, snapshot, now) : null;
   const {left, at} = resetDetails(window, now);
@@ -155,7 +193,7 @@ export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.no
       <p>${esc(left)}</p>${at ? `<small>${esc(at)}</small>` : ''}${limit}</div></section>
       ${limitRows(primary, window, settings, snapshot, now)}${otherRows(providers, primary, snapshot, now)}
       ${sparkline(primary, settings, now)}` : '<p class="tray-empty">No provider readings</p>'}</div></div>
-    <footer>${primary ? esc(freshness(primary, snapshot, now)) : 'Usage unavailable'}</footer>
+    <footer>${primary ? esc(freshness(primary, window, snapshot, now)) : 'Usage unavailable'}</footer>
     <div class="tray-feedback" role="status" hidden></div></main>`;
 }
 
