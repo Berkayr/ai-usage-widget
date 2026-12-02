@@ -87,6 +87,14 @@ export const settingsMarkup = `
     <label class="toggle-setting">Show pace difference<input id="show-pace-delta" type="checkbox"></label>
     <label class="toggle-setting">Start at login<input id="start-at-login" type="checkbox" disabled>
     </label>
+    <label class="toggle-setting">Tray icon<input id="tray-enabled" type="checkbox"></label>
+    <label>Tray provider<select id="tray-provider"><option value="auto">Auto</option></select></label>
+    <label>Tray style<select id="tray-style">
+        <option value="percent">Percent</option>
+        <option value="ring">Ring</option>
+      </select>
+    </label>
+    <label class="toggle-setting">Hide desktop widget (tray only)<input id="tray-hide-widget" type="checkbox"></label>
     <p id="autostart-status" class="setting-note" role="status" hidden>
     </p>
     <section id="linux-settings" hidden>

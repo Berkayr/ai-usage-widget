@@ -1,0 +1,254 @@
+import { dailySeries, hasHistory } from './history.js';
+import { applyLimits, limitKey, visibleLimitMeters } from './limits.js';
+import { orderedProviders, providersInSnapshot } from './provider-layout.js';
+import { countdown, escapeHtml as esc, hiddenStates, pctOf, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
+import { safeState } from './themes/shared/safety.js';
+import { providerLogo } from './icons/provider-logos.js';
+import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
+
+const controls = [
+  ['refresh', 'Refresh', 'M20 11a8 8 0 1 0-2 6m2-11v5h-5'],
+  ['settings', 'Settings', 'M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2m0-12-2 2m-8 8-2 2 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'],
+  ['widget', 'Open widget', 'M4 5h16v14H4z M4 9h16m-6 0v10'],
+  ['close', 'Close', 'm6 6 12 12M18 6 6 18']
+];
+const clock = new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const name = provider => provider.label || provider.id;
+const pool = window => String(window?.pool?.id || '').trim() || 'main';
+const rate = window => pool(window) === 'main'
+  ? (window.kind === 'session' ? 0 : 2) : (window.kind === 'session' ? 1 : 3);
+const time = value => typeof value === 'string' ? Date.parse(value) : NaN;
+const percent = value => value === null ? '—' : `${Math.round(value)}%`;
+const level = value => value === null ? 'unknown' : severity(value);
+
+function primaryWindow(windows) {
+  return windows.reduce((best, window) => !best || rate(window) < rate(best) ? window : best, null);
+}
+
+function reading(provider, window, snapshot, now) {
+  return safeState(provider.state) === 'OK' && provider.stale !== true && !(now - time(snapshot.generated_at) > 600000)
+    ? pctOf(window) : null;
+}
+
+function providersForTray(snapshot, settings) {
+  const hidden = settings.hiddenProviders || [];
+  const visible = orderedProviders(providersInSnapshot(snapshot).filter(provider =>
+    provider.enabled !== false && !hiddenStates.has(provider.state.toUpperCase()) &&
+    (!settings.providerPreview || settings.providerPreview.includes(provider.id))), settings);
+  return applyLimits(visible, {...settings, separatePools: false}).map(provider => ({
+    ...provider, windows: provider.windows.filter(window =>
+      !hidden.includes(`${provider.id}~${pool(window)}`))
+  }));
+}
+
+function duration(minutes) {
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+function resetDetails(window, now) {
+  const end = time(window?.resets_at);
+  if (!Number.isFinite(end)) return {left: 'Reset time unavailable', at: ''};
+  const remaining = end > now ? `${countdown(end, now)} left` : 'Awaiting refresh';
+  return {left: remaining, at: `Resets at ${clock.format(end)}`};
+}
+
+function freshness(provider, snapshot, now) {
+  const state = safeState(provider.state);
+  const captured = time(provider.captured_at ?? provider.last_success_at ?? snapshot.generated_at);
+  const stale = provider.stale === true || state === 'STALE' || now - time(snapshot.generated_at) > 600000;
+  if (state !== 'OK' && state !== 'STALE') {
+    return ({AUTH_REQUIRED: 'Sign-in needed', RATE_LIMITED: 'Rate limited', NO_SUBSCRIPTION: 'No subscription',
+      SCHEMA_CHANGED: 'Provider response changed'})[state] ?? 'Usage unavailable';
+  }
+  if (!Number.isFinite(captured)) return stale ? 'Cached' : 'Live';
+  if (!stale) return `Live · ${clock.format(captured)}`;
+  const age = Math.max(0, Math.floor((now - captured) / 60000));
+  return age === 0 ? 'Cached · just now' : `Cached · ${duration(age)} ago`;
+}
+
+function sparkline(provider, settings, now) {
+  if (settings.historyEnabled === false || !hasHistory(provider)) return '';
+  const days = dailySeries(provider.history, 14, new Date(now));
+  if (!days.some(day => provider.history.daily.some(entry => entry?.date === day.date && Number.isFinite(entry.tokens)))) return '';
+  const scale = Math.max(1, ...days.map(day => day.tokens ?? 0));
+  let penDown = false;
+  const path = days.map((day, i) => {
+    if (!Number.isFinite(day.tokens)) { penDown = false; return ''; }
+    const command = penDown ? 'L' : 'M';
+    penDown = true;
+    const point = `${i * 20 + 2},${(30 - 26 * day.tokens / scale).toFixed(2)}`;
+    return `${command}${point} ${command === 'M' ? `l0.01,0` : ''}`;
+  }).join(' ');
+  return `<section class="tray-history" aria-label="Token history"><span>14-day token history</span>
+    <svg viewBox="0 0 264 34" role="img" aria-label="Daily tokens over the last 14 days">
+      <path d="${path}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    </svg></section>`;
+}
+
+function ring(value) {
+  return `<div class="tray-ring" data-severity="${level(value)}" role="img" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">
+    <svg viewBox="0 0 84 84" aria-hidden="true"><circle class="tray-track" cx="42" cy="42" r="36" />
+    ${value === null ? '' : `<circle class="tray-progress" cx="42" cy="42" r="36" pathLength="100" stroke-dasharray="${value} 100" transform="rotate(-90 42 42)" />`}</svg>
+    <b aria-hidden="true">${percent(value)}</b></div>`;
+}
+
+function row(label, value, detail) {
+  return `<li class="tray-limit">
+    <div><span>${esc(label)}</span><b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b></div>
+    ${value === null ? '' : `<div aria-hidden="true" class="tray-bar" data-severity="${level(value)}"><i style="width:${value}%"></i></div>`}
+    ${detail ? `<small>${esc(detail)}</small>` : ''}</li>`;
+}
+
+function limitRows(primary, window, settings, snapshot, now) {
+  const windows = primary.windows.filter(item => item !== window).map(item =>
+    row(shortWindowLabel(item), reading(primary, item, snapshot, now), resetDetails(item, now).left));
+  const meters = visibleLimitMeters([primary], {...settings, shape: 'portrait'}).flatMap(group =>
+    group.pools.flatMap(({meters}) => meters.filter(meter => !meter.source_window_id && !primary.windows.some(item =>
+      item.id === meter.id && limitKey(primary.id, item) === limitKey(primary.id, meter)))));
+  const nonQuota = meters.map(meter => {
+    const share = meter.unit === '%' ? meter.used :
+      meter.limit > 0 && Number.isFinite(meter.used) ? meter.used * 100 / meter.limit : null;
+    const detail = Number.isFinite(time(meter.resets_at)) ? resetDetails(meter, now).left :
+      Number.isFinite(meter.remaining) && !meter.stale ? `${meter.remaining.toLocaleString()} ${meter.unit || ''} remaining` : '';
+    return row(meter.label, meter.stale ? null : reading(primary, {used_percent: share}, snapshot, now), detail);
+  });
+  return windows.length || nonQuota.length
+    ? `<ul class="tray-limits" aria-label="Other limits">${windows.join('')}${nonQuota.join('')}</ul>` : '';
+}
+
+function otherRows(providers, primary, snapshot, now) {
+  const others = providers.filter(provider => provider !== primary);
+  if (!others.length) return '';
+  return `<ul class="tray-providers" aria-label="Other providers">${others.map(provider => {
+    const window = primaryWindow(provider.windows);
+    const value = reading(provider, window, snapshot, now);
+    return `<li><button type="button" class="tray-provider" data-provider="${esc(provider.id)}">
+      ${providerLogo(provider.id)}<span>${esc(name(provider))}<small>${esc(resetDetails(window, now).at || 'Reset time unavailable')}</small></span>
+      <b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b>
+    </button></li>`;
+  }).join('')}</ul>`;
+}
+
+export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.now()) {
+  const providers = providersForTray(snapshot, settings);
+  const primary = providers.find(p => p.id === selected) || providers.find(p => p.id === settings.tray?.provider) ||
+    providers.reduce((best, p) => !best ||
+      (reading(p, primaryWindow(p.windows), snapshot, now) ?? -1) >
+      (reading(best, primaryWindow(best.windows), snapshot, now) ?? -1) ? p : best, null);
+  const window = primary && primaryWindow(primary.windows);
+  const usage = primary ? reading(primary, window, snapshot, now) : null;
+  const {left, at} = resetDetails(window, now);
+  const forecast = window?.forecast;
+  const minutes = forecast?.minutes_to_limit;
+  const limit = usage !== null && forecast?.will_last === false && Number.isFinite(minutes) && minutes >= 0
+    ? `<p class="tray-forecast">Limit in ~${duration(Math.round(minutes))}</p>` : '';
+  const heading = primary ? name(primary) : 'AI Usage';
+  const actions = controls.map(([id, label, path]) => `<button type="button" class="tray-icon-button" data-action="${id}" aria-label="${label}" title="${label}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg></button>`).join('');
+  return `<main class="tray-panel widget" aria-labelledby="tray-title">
+    <header class="tray-header"><div class="tray-title">${providerLogo(primary?.id)}
+      <div><h1 id="tray-title" tabindex="-1">${esc(heading)}</h1>${primary?.plan ? `<small>${esc(primary.plan)}</small>` : ''}</div>
+    </div><div class="tray-controls">${actions}</div></header>
+    <div class="tray-content">${primary ? `<section class="tray-session" aria-label="Primary limit">
+      ${ring(usage)}<div><h2>${esc(window && window.kind !== 'session' ? shortWindowLabel(window) : 'Current session')}</h2>
+      <p>${esc(left)}</p>${at ? `<small>${esc(at)}</small>` : ''}${limit}</div></section>
+      ${limitRows(primary, window, settings, snapshot, now)}${otherRows(providers, primary, snapshot, now)}
+      ${sparkline(primary, settings, now)}` : '<p class="tray-empty">No provider readings</p>'}</div>
+    <footer>${primary ? esc(freshness(primary, snapshot, now)) : 'Usage unavailable'}</footer>
+    <div class="tray-feedback" role="status" hidden></div></main>`;
+}
+
+export function handleTrayKey(event, close) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  event.preventDefault();
+  close();
+}
+
+export async function mountTrayPopup() {
+  const [{invoke}, {listen}, {applyAppearance}, {loadTheme}] = await Promise.all([
+    import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('./appearance.js'), import('./themes/registry.js'),
+    import('./tray-popup.css'), import('./themes/shared/chrome.css')
+  ]);
+  const root = document.querySelector('#app');
+  const media = matchMedia('(prefers-color-scheme: light)');
+  const themeStyle = document.createElement('style');
+  document.head.append(themeStyle);
+  let snapshot, selected, status, timer, themeRequest = 0, snapshotVersion = 0;
+  let settings = {theme: 'system', appearance: 'auto', palette: 'default', colorMode: 'calm', position: 'Top right'};
+  const showStatus = () => {
+    const feedback = root.querySelector('.tray-feedback');
+    if (!feedback) return;
+    feedback.textContent = status || '';
+    feedback.hidden = !status;
+    root.querySelector('[data-action="refresh"]').setAttribute('aria-disabled', String(status === refreshProgress.message));
+  };
+  const displayStatus = ({message, duration}) => {
+    clearTimeout(timer);
+    status = message;
+    showStatus();
+    if (duration) timer = setTimeout(() => { status = ''; showStatus(); }, duration);
+  };
+  const draw = (focusPrimary = false) => {
+    const previous = document.activeElement?.dataset;
+    const scroll = root.querySelector('.tray-content')?.scrollTop ?? 0;
+    const html = renderTrayPopup(snapshot, settings, selected);
+    if (html !== draw.last) {
+      root.innerHTML = html;
+      draw.last = html;
+      root.querySelector('.tray-content').scrollTop = focusPrimary ? 0 : scroll;
+      const focus = [...root.querySelectorAll('button')].find(button =>
+        (previous?.action && button.dataset.action === previous.action) ||
+        (previous?.provider && button.dataset.provider === previous.provider));
+      if (focusPrimary || previous?.provider && !focus) root.querySelector('h1').focus({preventScroll: true});
+      else focus?.focus({preventScroll: true});
+    }
+    showStatus();
+  };
+  const useSettings = async value => {
+    settings = {...settings, ...value};
+    const request = ++themeRequest;
+    const theme = await loadTheme(settings.theme);
+    if (request !== themeRequest) return;
+    document.documentElement.dataset.theme = theme.manifest.id;
+    themeStyle.textContent = theme.css;
+    applyAppearance(settings, theme.manifest, media.matches);
+    draw();
+  };
+  const refresh = createRefreshFeedback(async () => {
+    const result = await invoke('refresh_now');
+    if (result) { snapshot = result; draw(); }
+    return result;
+  }, displayStatus);
+  const command = (name, args) => invoke(name, args).catch(error =>
+    displayStatus({message: String(error), duration: 8000}));
+  const close = () => command('close_popup');
+  document.addEventListener('keydown', event => handleTrayKey(event, close));
+  root.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.provider) { selected = button.dataset.provider; draw(true); return; }
+    switch (button.dataset.action) {
+      case 'refresh': refresh.run(); break;
+      case 'settings': invoke('open_settings').then(close, error => displayStatus({message: String(error), duration: 8000})); break;
+      case 'widget': command('show_widget'); break;
+      case 'close': close(); break;
+    }
+  });
+  media.addEventListener('change', () => useSettings(settings));
+  const settingsVersion = themeRequest;
+  const fromDisk = snapshotVersion;
+  await Promise.all([
+    listen('snapshot', ({payload}) => { snapshotVersion++; snapshot = payload.snapshot; draw(); }),
+    listen('settings-preview', ({payload}) => useSettings(payload)),
+    listen('tray-refresh', () => refresh.run()),
+    listen('refresh-error', ({payload}) => {
+      if (!refresh.isRunning()) displayStatus({message: String(payload), duration: 8000});
+    }),
+  ]);
+  const [initialSnapshot, initialSettings] = await Promise.all([invoke('get_snapshot'), invoke('get_tray_settings')]);
+  if (snapshotVersion === fromDisk) snapshot = initialSnapshot.snapshot;
+  if (themeRequest === settingsVersion) await useSettings(initialSettings);
+  draw();
+  setInterval(draw, 15000, false);
+  if (new URLSearchParams(location.search).has('refresh')) refresh.run();
+}

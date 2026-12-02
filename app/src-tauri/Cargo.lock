@@ -21,6 +21,7 @@ dependencies = [
 name = "ai-usage-widget"
 version = "0.4.0"
 dependencies = [
+ "chrono",
  "dirs",
  "gtk",
  "libloading 0.9.1",

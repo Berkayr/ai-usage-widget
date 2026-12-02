@@ -99,6 +99,7 @@ export const defaults = {
   showPaceDelta : false,
   limitVisibility : {},
   separatePools : false,
+  tray : {enabled:false, provider:"auto", style:"percent", hide_widget:false},
   taskbar : {
     colorMode : 'calm', dotCount : 20, offsetX : 0,
     enabled : false,
@@ -209,6 +210,7 @@ function normalizeDraft(value) {
   const normalized = normalizeSize(value);
   normalized.limitVisibility = normalizeLimitVisibility(normalized.limitVisibility);
   normalized.separatePools = normalized.separatePools === true;
+  if (!normalized.tray.enabled) normalized.tray.hide_widget = false;
   if (selectedWidget === 'main') normalized.taskbar = {...normalized.taskbar, colorMode:normalized.colorMode, dotCount:normalized.dotCount};
   return normalized;
 }
@@ -251,6 +253,7 @@ for (const id of ['layout', 'position', 'quote-content', 'desktop']) {
   if (id === 'layout') sections[id].append(document.createElement('h1'));
   panel.append(sections[id]);
 }
+const trayControls = ['tray-enabled', 'tray-provider', 'tray-style', 'tray-hide-widget'];
 const move = (id, category) => {
   const el = $(`#${id}`);
   if (el)
@@ -304,6 +307,7 @@ widgetChoices.id = 'widget-provider-choices';
 shapePicker.after(widgetChoices);
 move('start-at-login', 'about');
 move('autostart-status', 'about');
+for (const id of trayControls) move(id, 'general');
 sections.display.append($('#linux-settings'));
 $('#linux-settings').hidden = false;
 sections.taskbar.append($('#taskbar-settings'));
@@ -573,6 +577,7 @@ $('.look-section').remove();
 $('.theme-section legend').classList.remove('sr-only');
 $('.theme-section legend').textContent = 'Theme';
 sectionBlock(sections.general, 'Startup', [control('start-at-login'), $('#autostart-status')]);
+sectionBlock(sections.general, 'Tray icon', trayControls.map(control));
 sectionBlock(sections.general, 'Widget content', [
   control('show-extra-windows'), control('show-forecast'), control('show-pace-marker'), control('show-pace-delta')
 ]);
@@ -764,6 +769,12 @@ function renderControls() {
       draft.theme !== 'reactor' || draft.shape !== 'circle';
   for (const id of ['fit-fraction', 'fit-fine-tune'])
     $(`#${id}`).closest('label').hidden = effectiveSizeMode(draft) !== 'screen';
+  const trayProvider = $('#tray-provider');
+  const trayChoices = new Set(['auto', ...(providers || []), draft.tray.provider]);
+  trayProvider.replaceChildren(...[...trayChoices].map(id =>
+    new Option(id === 'auto' ? 'Auto (highest primary usage)' : providerNames[id] || id, id)));
+  for (const id of trayControls.slice(1))
+    $(`#${id}`).disabled = !draft.tray.enabled;
   for (const [id, key] of Object.entries(bindings)) {
     const el = $(`#${id}`);
     const value = get(key);
@@ -880,6 +891,10 @@ export const bindings = {
   'show-pace-marker' : 'showPaceMarker',
   'show-pace-delta' : 'showPaceDelta',
   'separate-pools' : 'separatePools',
+  'tray-enabled': 'tray.enabled',
+  'tray-provider': 'tray.provider',
+  'tray-style': 'tray.style',
+  'tray-hide-widget': 'tray.hide_widget',
   'taskbar-enabled' : 'taskbar.enabled',
   'taskbar-style' : 'taskbar.style',
   'taskbar-theme' : 'taskbar.theme',
@@ -1380,7 +1395,7 @@ async function readSession() {
   delete draft.paletteLoadError;
   draft.providerPreview = null;
   normalizeSettingsPlacements(draft);
-  for (const key of ['taskbar', 'linux', 'placement'])
+  for (const key of ['tray', 'taskbar', 'linux', 'placement'])
     draft[key] = {...defaults[key], ...draft[key]};
   if (!themes.some(t => t.id === draft.theme))
     draft.theme = 'system';

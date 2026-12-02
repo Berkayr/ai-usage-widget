@@ -38,6 +38,7 @@ pub fn set_preview(app: &tauri::AppHandle, settings: Settings) -> Result<(), Str
     user_palettes::validate(&settings.user_palettes)?;
     *CURRENT.get_or_init(|| Mutex::new(load_settings())).lock().unwrap_or_else(|e| e.into_inner()) = settings;
     PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    crate::tray::update_settings(app, &current());
     apply_previews(app.webview_windows().into_keys(), |label| {
         if widgets::id_from_label(&label).and_then(|id| widgets::effective(&current(), id)).is_ok() {
             apply_preview(app, current_for(&label), &label)?;
@@ -81,12 +82,14 @@ fn apply_preview(app: &tauri::AppHandle, mut settings: Settings, label: &str) ->
 #[tauri::command]
 pub fn preview_settings(app: tauri::AppHandle, settings: Settings, widget_id: Option<String>, root_settings: Option<Settings>) -> Result<(), String> {
     let label = widgets::label(widget_id.as_deref())?;
-    let root = root_settings.unwrap_or_else(current);
+    let mut root = root_settings.unwrap_or_else(current);
+    root.provider_preview = settings.provider_preview.clone();
     let id = widgets::id_from_label(&label)?;
     widgets::effective(&root, id)?;
     let settings = if id == widgets::MAIN_ID { settings } else {
         widgets::effective(&widgets::split(&root, id, &settings)?, id)?
     };
+    crate::tray::update_settings(&app, if id == widgets::MAIN_ID { &settings } else { &root });
     apply_preview(&app, settings, &label)
 }
 // Close only after the frontend has resolved Save / Discard / Cancel.
