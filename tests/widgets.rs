@@ -22,7 +22,33 @@ fn legacy_fixture_adds_new_defaults_and_preserves_other_bytes_and_omits_empty_wi
     assert!(settings.limit_visibility.is_empty());
     assert!(!settings.separate_pools);
     let expected = std::str::from_utf8(bytes).unwrap()
-        .replacen("{\n", "{\n  \"tray\": {\n    \"enabled\": false,\n    \"provider\": \"auto\",\n    \"style\": \"percent\",\n    \"hide_widget\": false\n  },\n", 1)
+        .replacen("{\n", r#"{
+  "tray": {
+    "enabled": false,
+    "provider": "auto",
+    "style": "percent",
+    "hide_widget": false
+  },
+  "notifications": {
+    "enabled": false,
+    "threshold": false,
+    "forecast": false,
+    "reset": false,
+    "use_or_lose": false,
+    "thresholds": [
+      70,
+      90,
+      100
+    ],
+    "forecast_lead_minutes": 30,
+    "quiet_start": null,
+    "quiet_end": null,
+    "webhook": {
+      "enabled": false,
+      "format": "json"
+    }
+  },
+"#, 1)
         .replace("\"historyPanelOpen\": false,", "\"historyPanelOpen\": false,\n  \"historyPanelLayout\": \"stacked\",")
         .replace("\"featuredPosition\": \"top\",", "\"featuredPosition\": \"top\",\n  \"showForecast\": true,\n  \"showPaceMarker\": true,\n  \"showPaceDelta\": false,")
         .replace("\"showExtraWindows\": true,", "\"showExtraWindows\": true,\n  \"limitVisibility\": {},\n  \"separatePools\": false,");

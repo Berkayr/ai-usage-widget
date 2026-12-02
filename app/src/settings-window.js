@@ -99,6 +99,11 @@ export const defaults = {
   showPaceDelta : false,
   limitVisibility : {},
   separatePools : false,
+  notifications : {
+    enabled:false, threshold:false, forecast:false, reset:false, use_or_lose:false,
+    thresholds:[70, 90, 100], forecast_lead_minutes:30, quiet_start:null, quiet_end:null,
+    webhook:{enabled:false, format:'json'}
+  },
   tray : {enabled:false, provider:"auto", style:"percent", hide_widget:false},
   taskbar : {
     colorMode : 'calm', dotCount : 20, offsetX : 0,
@@ -177,12 +182,14 @@ function preview(widgetId = selectedWidget, settings = draft) {
 function changed() {
   return !!saved && (!equalSettings(rootDraft, saved) ||
                      !equalSettings(providers, savedProviders) ||
-                     autostart !== savedAutostart || historyChanges() > 0);
+                     autostart !== savedAutostart || historyChanges() > 0 ||
+                     !!$('#webhook-url').value?.trim() || $('#webhook-remove').checked);
 }
 function mark() {
   const count = saved ? widgetChangeCount(rootDraft, saved) +
       Number(!equalSettings(providers, savedProviders)) +
-      Number(autostart !== savedAutostart) + historyChanges() : 0;
+      Number(autostart !== savedAutostart) + historyChanges() +
+      Number(!!$('#webhook-url').value.trim() || $('#webhook-remove').checked) : 0;
   const dirty = count > 0;
   if (dirty)
     saveMessage = '';
@@ -578,6 +585,48 @@ $('.theme-section legend').classList.remove('sr-only');
 $('.theme-section legend').textContent = 'Theme';
 sectionBlock(sections.general, 'Startup', [control('start-at-login'), $('#autostart-status')]);
 sectionBlock(sections.general, 'Tray icon', trayControls.map(control));
+sections.notifications.insertAdjacentHTML('beforeend', `<fieldset><legend>Desktop alerts</legend>
+<label>Enable notifications<input id="notify-enabled" type="checkbox"></label>
+<label>Usage thresholds<input id="notify-threshold" type="checkbox"></label>
+<label>Threshold percentages<input id="notify-thresholds" type="text" inputmode="text" maxlength="400"></label>
+<label>Forecast warning<input id="notify-forecast" type="checkbox"></label>
+<label>Forecast lead time (minutes)<input id="notify-lead" type="number" min="0" max="10080" step="1"></label>
+<label>Quota renewed<input id="notify-reset" type="checkbox"></label>
+<label>Unused quota before reset<input id="notify-unused" type="checkbox"></label>
+<button id="notify-test" type="button">Send test notification</button>
+<p id="notify-test-status" role="status" class="setting-note"></p>
+</fieldset><fieldset><legend>Quiet hours</legend>
+<label>Start<input id="notify-quiet-start" type="time"></label>
+<label>End<input id="notify-quiet-end" type="time"></label>
+</fieldset><fieldset><legend>Webhook</legend>
+<label>Enable webhook<input id="webhook-enabled" type="checkbox"></label>
+<label>Payload format<select id="webhook-format"><option value="json">JSON</option><option value="slack">Slack</option><option value="discord">Discord</option></select></label>
+<label>Webhook URL<input id="webhook-url" type="password" maxlength="4096" autocomplete="off" spellcheck="false"></label>
+<label>Remove saved URL<input id="webhook-remove" type="checkbox"></label>
+<p id="webhook-status" role="status" class="setting-note"></p>
+<p class="setting-note">The destination receives the provider, quota window, usage percentage, reset time and event type.</p>
+</fieldset>`);
+$('#webhook-url').oninput = () => {
+  if ($('#webhook-url').value.trim()) $('#webhook-remove').checked = false;
+  mark();
+};
+$('#webhook-remove').onchange = () => {
+  if ($('#webhook-remove').checked) $('#webhook-url').value = '';
+  mark();
+};
+$('#notify-test').onclick = async () => {
+  const button = $('#notify-test'), status = $('#notify-test-status');
+  button.disabled = true;
+  status.textContent = 'Sending desktop test…';
+  try {
+    if (!sample) await invoke('send_test_notification');
+    status.textContent = sample ? 'This preview has no desktop notification service.' : 'Desktop test sent.';
+  } catch (e) {
+    status.textContent = errorText(e);
+  } finally {
+    button.disabled = false;
+  }
+};
 sectionBlock(sections.general, 'Widget content', [
   control('show-extra-windows'), control('show-forecast'), control('show-pace-marker'), control('show-pace-delta')
 ]);
@@ -806,7 +855,7 @@ function renderControls() {
     if (el.type === 'checkbox')
       el.checked = !!value;
     else
-      el.value = value ?? '';
+      el.value = id === 'notify-thresholds' ? value.join(', ') : value ?? '';
     const output = $(`#${id.replace('-opacity', '')}-out`) || $(`#${id}-out`);
     if (output)
       output.value = `${value}${id === 'linux-margin' ? ' px' : id === 'dot-count' ? '' : '%'}`;
@@ -916,6 +965,17 @@ export const bindings = {
   'show-pace-marker' : 'showPaceMarker',
   'show-pace-delta' : 'showPaceDelta',
   'separate-pools' : 'separatePools',
+  'notify-enabled': 'notifications.enabled',
+  'notify-threshold': 'notifications.threshold',
+  'notify-thresholds': 'notifications.thresholds',
+  'notify-forecast': 'notifications.forecast',
+  'notify-lead': 'notifications.forecast_lead_minutes',
+  'notify-reset': 'notifications.reset',
+  'notify-unused': 'notifications.use_or_lose',
+  'notify-quiet-start': 'notifications.quiet_start',
+  'notify-quiet-end': 'notifications.quiet_end',
+  'webhook-enabled': 'notifications.webhook.enabled',
+  'webhook-format': 'notifications.webhook.format',
   'tray-enabled': 'tray.enabled',
   'tray-provider': 'tray.provider',
   'tray-style': 'tray.style',
@@ -957,6 +1017,18 @@ for (const [id, key] of Object.entries(bindings)) {
                     [ 'dot-count', 'fit-fraction' ].includes(id)
                 ? Number(el.value)
                 : el.value;
+        if (id === 'notify-thresholds') {
+          const values = el.value.split(',').map(part => part.trim());
+          if (!values.every(part => /^\d{1,3}$/.test(part) && Number(part) >= 1 && Number(part) <= 100)) {
+            error('Enter threshold percentages from 1 to 100, separated by commas.');
+            el.value = get(key).join(', ');
+            return;
+          }
+          value = [...new Set(values.map(Number))].sort((a, b) => a - b);
+        }
+        if (id === 'notify-lead')
+          value = el.value === '' ? 30 : Math.round(Math.max(0, Math.min(10080, Number(el.value))));
+        if (el.type === 'time' && value === '') value = null;
         if (id === 'placement-monitor' && value === '')
           value = null;
         if (id === 'linux-monitor' && value === '')
@@ -1215,6 +1287,9 @@ async function save() {
   mark();
   const value = structuredClone(rootDraft), chosen = structuredClone(providers),
         login = autostart, readLogs = {...localHistory};
+  const webhookUrl = $('#webhook-url').value?.trim();
+  const removeWebhook = $('#webhook-remove').checked;
+  let appliedWebhook = false;
   // Providers whose permission command already ran, so a later failure can re-read the real state.
   const appliedHistory = [];
   try {
@@ -1246,6 +1321,14 @@ async function save() {
         await settingsInvoke('set_autostart', {enabled : login});
         savedAutostart = login;
       }
+      if (webhookUrl || removeWebhook) {
+        const {saved: hasUrl} = await settingsInvoke('save_webhook_url', {url:webhookUrl || null});
+        appliedWebhook = true;
+        $('#webhook-status').textContent = hasUrl ? 'Saved' : 'No URL saved';
+        $('#webhook-remove').disabled = !hasUrl;
+        $('#webhook-url').value = '';
+        $('#webhook-remove').checked = false;
+      }
       await settingsInvoke('save_settings', {settings : value});
       const loaded = await settingsInvoke('load_settings');
       const differences = differingKeys(value, loaded);
@@ -1256,6 +1339,8 @@ async function save() {
       }
     }
     await preview();
+    $('#webhook-url').value = '';
+    $('#webhook-remove').checked = false;
     saved = value;
     savedProviders = chosen;
     savedAutostart = login;
@@ -1267,7 +1352,7 @@ async function save() {
                             [], {hour : '2-digit', minute : '2-digit'});
     return true;
   } catch (e) {
-    let message = `Unable to save: ${e}`;
+    let message = appliedWebhook ? `Webhook URL change saved; other settings failed: ${e}` : `Unable to save: ${e}`;
     if (appliedHistory.length) {
       try {
         const config = await settingsInvoke('get_provider_config');
@@ -1277,7 +1362,7 @@ async function save() {
           savedLocalHistory[id] = actual;
           localHistoryUnknown.delete(id);
         }
-        message = `History permission saved; other settings failed: ${e}`;
+        message = `${appliedWebhook ? 'Webhook URL change and history permission' : 'History permission'} saved; other settings failed: ${e}`;
       } catch (readError) {
         for (const id of appliedHistory) {
           localHistoryUnknown.add(id);
@@ -1321,6 +1406,8 @@ $('#revert').onclick = async () => {
       mark();
     }
   }
+  $('#webhook-url').value = '';
+  $('#webhook-remove').checked = false;
   rootDraft = structuredClone(saved);
   if (selectedWidget !== 'main' && !rootDraft.widgets?.some(w => w.id === selectedWidget)) selectedWidget = 'main';
   draft = effectiveWidget(rootDraft, selectedWidget);
@@ -1361,7 +1448,9 @@ $('#close-save').onclick = async () => {
 $('#close-discard').onclick = async () => {
   if (panel.inert) return;
   try {
-    rootDraft = structuredClone(saved);
+    $('#webhook-url').value = '';
+  $('#webhook-remove').checked = false;
+  rootDraft = structuredClone(saved);
     providers = structuredClone(savedProviders);
     await restorePreviews();
     await close();
@@ -1416,6 +1505,14 @@ async function readSession() {
     ...defaults,
     ...(sample ? {} : normalizeSize(await settingsInvoke('load_settings'), true))
   };
+  const savedNotifications = draft.notifications;
+  draft.notifications = {...defaults.notifications, ...savedNotifications,
+    webhook:{...defaults.notifications.webhook, ...savedNotifications?.webhook}};
+  $('#webhook-url').value = '';
+  $('#webhook-remove').checked = false;
+  $('#webhook-remove').disabled = true;
+  $('#webhook-status').textContent = 'No URL saved';
+  $('#notify-test-status').textContent = '';
   const paletteLoadError = draft.paletteLoadError;
   delete draft.paletteLoadError;
   draft.providerPreview = null;
@@ -1442,6 +1539,13 @@ async function readSession() {
   providerConfigError = '';
   if (!sample) {
     snapshotProviders = providersInSnapshot((await settingsInvoke('get_snapshot')).snapshot);
+    try {
+      const {saved: hasUrl} = await invoke('get_webhook_status');
+      $('#webhook-status').textContent = hasUrl ? 'Saved' : 'No URL saved';
+      $('#webhook-remove').disabled = !hasUrl;
+    } catch {
+      $('#webhook-status').textContent = 'Webhook URL status unavailable';
+    }
     try {
       providerConfig = await invoke('get_provider_config');
     } catch (e) {

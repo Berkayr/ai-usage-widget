@@ -79,6 +79,19 @@ def read_json_store(path: Path) -> dict[str, Any]:
         return {}
 
 
+def update_secret(key: str, value: str | None) -> None:
+    path = config_dir() / "secrets.json"
+    with file_lock(path):
+        values = read_json_store(path)
+        if not all(isinstance(item, str) for item in values.values()):
+            raise ValueError("Expected string keys")
+        if value is None:
+            values.pop(key, None)
+        else:
+            values[key] = value
+        atomic_json(path, values)
+
+
 def _config_int(value: Any, default: int) -> int:
     try:
         return int(value)

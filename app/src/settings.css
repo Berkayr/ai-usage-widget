@@ -120,7 +120,8 @@ button:disabled {background:var(--control)}
 .setting-copy {flex:1;min-width:0}
 .setting-copy strong {display:block;font-size:14px;font-weight:500}
 .setting-copy small {display:block;color:var(--muted);font-size:12px;margin-top:0}
-.settings-content select,.settings-content input[type=number] {
+.settings-content select,.settings-content input[type=number],
+#category-notifications input:is([type=text],[type=password],[type=time]) {
   width:160px;
   max-width:40%;
   min-width:0;

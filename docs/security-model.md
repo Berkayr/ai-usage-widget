@@ -61,7 +61,7 @@ metadata and exit codes through a fixed command.
 | Anthropic Admin | `ANTHROPIC_ADMIN_KEY`, otherwise `anthropic_admin` | Admin key to `api.anthropic.com` |
 | JetBrains | Quota XML in the platform JetBrains config directory | No credential read or network request |
 
-Direct HTTP calls are bodyless GETs to these fixed HTTPS URLs:
+Direct provider HTTP calls are bodyless GETs to these fixed HTTPS URLs:
 
 | Endpoint | Headers carrying credentials / request identity |
 | --- | --- |
@@ -96,7 +96,8 @@ take ownership, and malware running as the same user can read these files.
 | Written locally | Contents / purpose |
 | --- | --- |
 | `config.json` | Provider consent, enabled flags, display ordering, interval |
-| `secrets.json` | Optional OpenRouter, DeepSeek, Z.ai, Moonshot, SiliconFlow, OpenAI Admin and Anthropic Admin keys, plaintext |
+| `secrets.json` | Optional OpenRouter, DeepSeek, Z.ai, Moonshot, SiliconFlow, OpenAI Admin and Anthropic Admin keys and notification webhook URL, plaintext |
+| `notification-state.json`, `notification-delivery.json` | Optional notification rule state and failure timestamps, private local files |
 | `snapshot.json` | Plan labels, usage/balances, reset/capture times, source, state, error summaries |
 | `claude-observation.json`, `gemini-kota.json` | Quota fields extracted from explicitly supplied hooks or Gemini refresh |
 | `pace-log.jsonl`, `pace-state.json` | Usage timing, percentages, profiles, reset events and pacing state |
