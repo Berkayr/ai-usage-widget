@@ -36,7 +36,13 @@ pub fn current_for(label: &str) -> Settings {
 }
 pub fn set_preview(app: &tauri::AppHandle, settings: Settings) -> Result<(), String> {
     user_palettes::validate(&settings.user_palettes)?;
+    #[cfg(windows)]
+    let new_privacy = (current().privacy != settings.privacy).then_some(settings.privacy.hide_account);
     *CURRENT.get_or_init(|| Mutex::new(load_settings())).lock().unwrap_or_else(|e| e.into_inner()) = settings;
+    #[cfg(windows)]
+    if let Some(hide_account) = new_privacy {
+        update_taskbar_snapshot(read_snapshot(), hide_account);
+    }
     PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     crate::tray::update_settings(app, &current());
     apply_previews(app.webview_windows().into_keys(), |label| {
@@ -89,6 +95,10 @@ pub fn preview_settings(app: tauri::AppHandle, settings: Settings, widget_id: Op
     let settings = if id == widgets::MAIN_ID { settings } else {
         widgets::effective(&widgets::split(&root, id, &settings)?, id)?
     };
+    let previous = current();
+    if previous.privacy != root.privacy || previous.status_badge != root.status_badge {
+        return set_preview(&app, root);
+    }
     crate::tray::update_settings(&app, if id == widgets::MAIN_ID { &settings } else { &root });
     apply_preview(&app, settings, &label)
 }

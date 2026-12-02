@@ -1,3 +1,5 @@
+import { displayProviders } from './display-privacy.js';
+import { openServiceLinks } from './service-status.js';
 import {historyDefaults, mountHistory, historyGeometry} from './history.js';
 import './history.css';
 import { paletteChoices } from './user-palettes.js';
@@ -222,7 +224,7 @@ function draw(snapshot, noData = false) {
     const onboarding = !$('#provider-onboarding').hidden;
     const snapshot = onboarding ? null : currentSnapshot;
     const noData = !onboarding && currentNoData;
-    let providers = providersInSnapshot(snapshot);
+    let providers = displayProviders(providersInSnapshot(snapshot), settings);
     if (settings.providerPreview) providers = providers.filter(p => settings.providerPreview.includes(p.id));
     if (snapshotOld(snapshot)) providers = providers.map(p => ({ ...p, stale: true, state: ['OK', 'STALE'].includes(p.state) ? 'STALE' : p.state }));
     const activeProviders = providers.filter(p => !hiddenStates.has(p.state.toUpperCase()));
@@ -373,6 +375,8 @@ function appearanceChanged() { if (settings.appearance === 'auto') applySettings
 systemAppearance.addEventListener('change', appearanceChanged);
 const openSettings = () => isSample ? window.open('/?settings&sample', 'settings', 'width=900,height=680') : invoke('open_settings').catch(error => showToast(String(error)));
 $('#gear').onclick = openSettings;
+if (!isSample) openServiceLinks($('#providers'), provider => invoke('open_service_status', {provider}),
+  error => showToast(String(error)));
 const menu = $('#context-menu');
 let limitsTrigger, limitsMenu, limitsPanel;
 let limitGroups = [];
@@ -524,7 +528,7 @@ if (!isSample) {
 const initialOverrides = {accent:settings.accent, background:settings.background};
 await activateTheme(settings.theme);
 Object.assign(settings, initialOverrides); applySettings();
-$('#widget').addEventListener('pointerdown', event => { if (event.button === 0 && settings.lockPosition === false && (['circle','pill'].includes(settings.shape) || event.target.closest('.header')) && !event.target.closest('button') && !isSample) getCurrentWindow().startDragging().catch(() => showToast('Use the monitor map to place this widget.')); }, { signal: domEvents.signal });
+$('#widget').addEventListener('pointerdown', event => { if (event.button === 0 && settings.lockPosition === false && (['circle','pill'].includes(settings.shape) || event.target.closest('.header')) && !event.target.closest('button, a') && !isSample) getCurrentWindow().startDragging().catch(() => showToast('Use the monitor map to place this widget.')); }, { signal: domEvents.signal });
 let lastTier;
 meterObserver = new ResizeObserver(() => { updateNarrowViewport(); const tier = $('#app').clientWidth < 220 * parseFloat(getComputedStyle(document.documentElement).fontSize) / 16; if (tier !== lastTier) { lastTier = tier; if (currentSnapshot || currentNoData) draw(currentSnapshot,currentNoData); } });
 meterObserver.observe($('#app'));

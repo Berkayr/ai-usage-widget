@@ -49,6 +49,8 @@ fn legacy_fixture_adds_new_defaults_and_preserves_other_bytes_and_omits_empty_wi
     }
   },
 "#, 1)
+        .replace("\"historyEnabled\"",
+            "\"status_badge\": {\n    \"enabled\": false\n  },\n  \"privacy\": {\n    \"hide_account\": false\n  },\n  \"historyEnabled\"")
         .replace("\"historyPanelOpen\": false,", "\"historyPanelOpen\": false,\n  \"historyPanelLayout\": \"stacked\",")
         .replace("\"featuredPosition\": \"top\",", "\"featuredPosition\": \"top\",\n  \"showForecast\": true,\n  \"showPaceMarker\": true,\n  \"showPaceDelta\": false,")
         .replace("\"showExtraWindows\": true,", "\"showExtraWindows\": true,\n  \"limitVisibility\": {},\n  \"separatePools\": false,");

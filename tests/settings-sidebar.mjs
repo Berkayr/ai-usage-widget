@@ -141,6 +141,17 @@ test('Settings sidebar browser behavior', async t => {
     check(native.saves.at(-1).showExtraWindows === false && $('#status').dataset.state === 'success', 'Save turns All limits off');
     await native.emit('settings-reopened');
     check(!allLimits.checked && $('#status').dataset.state === 'clean', 'Reopen starts clean with All limits off');
+    for (const [id, group, key] of [
+      ['hide-account', 'privacy', 'hide_account'],
+      ['status-badge-enabled', 'status_badge', 'enabled']
+    ]) {
+      const input = $('#' + id);
+      check(!input.checked && input.closest('#category-general'), id + ' defaults off in General');
+      input.click(); await wait();
+      check(native.previews.at(-1)[group][key] === true, id + ' previews live');
+      input.click(); await wait();
+      check(native.previews.at(-1)[group][key] === false, id + ' previews turning off');
+    }
     const forecastToggles = [['show-forecast','showForecast',true], ['show-pace-marker','showPaceMarker',true], ['show-pace-delta','showPaceDelta',false]];
     for (const [id, key, initial] of forecastToggles) {
       const input = $('#' + id);

@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 from .limit_meters import read_limit_meters, single_line
-from .paths import data_path
+from .paths import data_path, desktop_settings, setting_enabled
+from .display_privacy import private_snapshot
 from .numbers import number
 from .pace import _date
 from .schema import timestamp
@@ -45,22 +44,6 @@ def remaining(value, now):
     if minutes >= 1440:
         return day_duration(minutes)
     return f"{minutes // 60}h{minutes % 60:02}"
-
-
-def limit_settings():
-    """The main widget's pool choices; the app keeps them in its own config directory."""
-    if os.name == "nt":
-        root = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
-    else:
-        # The app ignores a relative XDG path, as the specification requires.
-        root = Path(os.environ.get("XDG_CONFIG_HOME") or "")
-        if not root.is_absolute():
-            root = Path.home() / ".config"
-    try:
-        value = json.loads((root / "ai-usage" / "settings.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError, RecursionError):
-        return {}
-    return value if isinstance(value, dict) else {}
 
 
 def pool_key(provider, window):
@@ -209,7 +192,9 @@ def render(format="plain", providers=None, window="session"):
             value = {}
     except (OSError, ValueError, RecursionError):
         value = {}
-    settings = limit_settings()
+    settings = desktop_settings()
+    if setting_enabled(settings, "privacy", "hide_account"):
+        value = private_snapshot(value)
     visibility = settings.get("limitVisibility")
     result = report(value, providers, window, visibility=visibility if isinstance(visibility, dict) else {},
                     show_all_limits=settings.get("showExtraWindows") is True)

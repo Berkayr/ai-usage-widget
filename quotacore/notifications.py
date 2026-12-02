@@ -5,11 +5,12 @@ import os
 from pathlib import Path
 import sys
 
-from .forecast import CLAUDE_ALIASES, _objects, _sample_number
+from .forecast import _objects, _sample_number
 from .limit_meters import _pool
 from .pace import _date, window_length
 from .paths import atomic_json, config_dir, data_path, file_lock, read_json_store
 from .providers import METADATA
+from .schema import CLAUDE_WINDOW_ALIASES
 
 STATE_FILE = "notification-state.json"
 MAX_AGE = timedelta(minutes=10)
@@ -94,7 +95,7 @@ def _visible_windows(snapshot, settings, now):
                     or (window.get("resets_at") is not None and (reset is None or reset <= now))):
                 continue
             if provider_id == "claude" and pool == "main":
-                identity = CLAUDE_ALIASES.get(identity, identity)
+                identity = CLAUDE_WINDOW_ALIASES.get(identity, identity)
             key = json.dumps([provider_id, pool, identity], ensure_ascii=True)
             yield key, provider_id, window, used, captured, reset
 

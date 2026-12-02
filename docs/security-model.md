@@ -83,6 +83,25 @@ timeout and a 1 MiB response limit before JSON decoding. Codex/agy/gh may use
 services or proxies configured in those tools; their indirect traffic is outside
 this app's fixed-endpoint boundary.
 
+## Optional provider status and account redaction
+
+**Show service status badges** defaults off. After saving the opt-in, quota
+collection can also check `https://status.claude.com/api/v2/status.json`,
+`https://status.openai.com/api/v2/status.json` and
+`https://www.githubstatus.com/api/v2/status.json` for the corresponding enabled
+providers. Each HTTPS GET uses system TLS verification, a five-second timeout
+and a 1 MiB response limit. Requests send the standard Host header and a
+generic `User-Agent: AI Usage`. They carry no cookies, credentials or account
+identifiers and follow no redirects. A local `service-status.json` cache limits
+attempts, including failures, to one per site per ten minutes across collectors.
+Failures suppress the badge and leave quota state independent. A badge opens a
+fixed public status page in the system browser when selected.
+
+**Hide account details** also defaults off. It redacts display data for the
+widget, tray popup, tooltips, Settings preview and terminal output.
+`quotacore status --json` sets `account` to null, and `status --line` keeps
+its plain-text format. This setting leaves the private local storage intact.
+
 ## Local storage
 
 `key set` reads stdin and saves **unencrypted plaintext** keys in `secrets.json`.

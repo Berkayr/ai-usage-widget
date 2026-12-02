@@ -258,3 +258,6 @@ dialog.all-limits-panel::backdrop { background: #0006; }
   background: linear-gradient(currentColor, currentColor) left / var(--used) 100% no-repeat var(--bgTrackOff);
 }
 .all-limits-panel :focus-visible, .all-limits-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.service-badge{display:inline-block;width:max-content;max-width:100%;font-size:.6875rem;color:var(--textPrimary);text-decoration:underline;text-underline-offset:.15em;line-height:1.35}
+.service-badge:focus-visible{outline:2px solid currentColor;outline-offset:2px}

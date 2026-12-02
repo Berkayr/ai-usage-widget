@@ -56,3 +56,6 @@ body { overflow: hidden; color: var(--chromeText, #f3f6fc); background: var(--bg
 .tray-feedback { flex: none; padding: 6px 12px; overflow-wrap: anywhere; color: var(--textPrimary); background: var(--bgCard); }
 :root[data-mode=light] { color-scheme: light; }
 :root[data-mode=dark] { color-scheme: dark; }
+
+.tray-rows>.service-badge{margin:0 12px 4px}
+.tray-providers li>.service-badge{margin:0 12px 6px 40px}

@@ -18,6 +18,8 @@
       "format": "json"
     }
   },
+  "status_badge": {"enabled": true},
+  "privacy": {"hide_account": true},
   "sizeMode": "screen",
   "fitFraction": 0.75,
   "fitFineTune": 82.0,
