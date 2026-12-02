@@ -34,7 +34,6 @@
 :root[data-theme=liquid-glass] .widget :is(.window-top>span,.history-card-hint) {color:var(--textSecondary)}
 :root[data-theme=liquid-glass]:not([data-shape=pill]):not([data-shape=circle]) .widget .window-top b {font-size:calc(var(--size-font-number) * 1.5);font-weight:500;letter-spacing:-.045em}
 :root[data-theme=liquid-glass] .widget .segments {display:block;width:100%;height:6px;flex-shrink:0;margin:.375rem 0 0;background:var(--glass-track);border-radius:999px;overflow:hidden;--severityNormal:var(--glass-accent)}
-:root[data-theme=liquid-glass] .widget .segments>i {display:none}
 :root[data-theme=liquid-glass] .widget .segments::before {content:'';display:block;width:var(--used);height:100%;border-radius:inherit;background:linear-gradient(#ffffff45,transparent 65%),var(--level);box-shadow:inset 0 1px 0 #ffffff45}
 :root[data-theme=liquid-glass] .widget .segments.unknown {background:repeating-linear-gradient(135deg,var(--glass-track) 0 3px,transparent 3px 6px);border:1px dashed var(--textMuted)}
 :root[data-theme=liquid-glass] .widget .segments.unknown::before {display:none}

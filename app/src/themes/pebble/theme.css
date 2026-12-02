@@ -2,7 +2,6 @@
 .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Keep shared renderer labels and unknown states while drawing a continuous track. */
 :root[data-theme=pebble] .widget .segments {display:block;width:100%;height:var(--size-meter);margin:.375rem 0 0;background:var(--bgTrackOff);border-radius:999px;overflow:hidden}
-:root[data-theme=pebble] .widget .segments>i {display:none}
 :root[data-theme=pebble] .widget .segments::before {content:'';display:block;width:var(--used);height:100%;background:var(--level);border-radius:inherit}
 :root[data-theme=pebble] .widget .segments.unknown {background:repeating-linear-gradient(135deg,var(--bgTrackOff) 0 3px,transparent 3px 6px);border:1px dashed var(--textMuted)}
 :root[data-theme=pebble] .widget .segments.unknown::before {display:none}

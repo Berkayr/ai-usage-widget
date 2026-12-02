@@ -2,7 +2,6 @@
 :root[data-theme=crisp] .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Flat 3px precision bar with single accent color and zero shadow or gradient. */
 :root[data-theme=crisp] .widget .segments {display:block;width:100%;height:3px;margin:4px 0 0;background:var(--bgTrackOff);border:0;border-radius:0;box-shadow:none;overflow:hidden;flex-shrink:0}
-:root[data-theme=crisp] .widget .segments>i {display:none}
 :root[data-theme=crisp] .widget .segments::before {content:'';display:block;width:var(--used);height:100%;background:var(--accent);border-radius:0;box-shadow:none}
 :root[data-theme=crisp] .widget .quota-window:has(b[data-severity=warning]) .segments::before,:root[data-theme=crisp] .widget .quota-window:has(b[data-severity=danger]) .segments::before {background:var(--level)}
 :root[data-theme=crisp] .widget .segments.unknown {background:transparent;border:1px dashed var(--textMuted);box-shadow:none}

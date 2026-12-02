@@ -2,7 +2,6 @@
 :root[data-theme=layer] .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Recessed paper-slot progress bar with tactile depth and preserved severity states. */
 :root[data-theme=layer] .widget .segments {display:block;width:100%;height:7px;margin:6px 0 0;background:var(--bgTrackOff);border-radius:4px;box-shadow:inset 0 1px 2px rgba(0,0,0,0.28);overflow:hidden;flex-shrink:0}
-:root[data-theme=layer] .widget .segments>i {display:none}
 :root[data-theme=layer] .widget .segments::before {content:'';display:block;width:var(--used);height:100%;background:var(--level);border-radius:inherit;box-shadow:inset 0 1px 0 rgba(255,255,255,0.25)}
 :root[data-theme=layer] .widget .segments.unknown {background:repeating-linear-gradient(135deg,var(--bgTrackOff) 0 3px,transparent 3px 6px);border:1px dashed var(--textMuted);box-shadow:none}
 :root[data-theme=layer] .widget .segments.unknown::before {display:none}
