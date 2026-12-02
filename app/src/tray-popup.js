@@ -4,11 +4,12 @@ import { orderedProviders, providersInSnapshot } from './provider-layout.js';
 import { countdown, escapeHtml as esc, hiddenStates, pctOf, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
 import { safeState } from './themes/shared/safety.js';
 import { providerLogo } from './icons/provider-logos.js';
+import { settingsGear } from './icons/controls.js';
 import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
 
 const controls = [
   ['refresh', 'Refresh', 'M20 11a8 8 0 1 0-2 6m2-11v5h-5'],
-  ['settings', 'Settings', 'M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2m0-12-2 2m-8 8-2 2 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'],
+  ['settings', 'Settings'],
   ['widget', 'Open widget', 'M4 5h16v14H4z M4 9h16m-6 0v10'],
   ['close', 'Close', 'm6 6 12 12M18 6 6 18']
 ];
@@ -144,16 +145,16 @@ export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.no
     ? `<p class="tray-forecast">Limit in ~${duration(Math.round(minutes))}</p>` : '';
   const heading = primary ? name(primary) : 'AI Usage';
   const actions = controls.map(([id, label, path]) => `<button type="button" class="tray-icon-button" data-action="${id}" aria-label="${label}" title="${label}">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg></button>`).join('');
+    ${path ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg>` : `<span aria-hidden="true">${settingsGear}</span>`}</button>`).join('');
   return `<main class="tray-panel widget" aria-labelledby="tray-title">
     <header class="tray-header"><div class="tray-title">${providerLogo(primary?.id)}
       <div><h1 id="tray-title" tabindex="-1">${esc(heading)}</h1>${primary?.plan ? `<small>${esc(primary.plan)}</small>` : ''}</div>
     </div><div class="tray-controls">${actions}</div></header>
-    <div class="tray-content">${primary ? `<section class="tray-session" aria-label="Primary limit">
+    <div class="tray-content"><div class="tray-rows">${primary ? `<section class="tray-session" aria-label="Primary limit">
       ${ring(usage)}<div><h2>${esc(window && window.kind !== 'session' ? shortWindowLabel(window) : 'Current session')}</h2>
       <p>${esc(left)}</p>${at ? `<small>${esc(at)}</small>` : ''}${limit}</div></section>
       ${limitRows(primary, window, settings, snapshot, now)}${otherRows(providers, primary, snapshot, now)}
-      ${sparkline(primary, settings, now)}` : '<p class="tray-empty">No provider readings</p>'}</div>
+      ${sparkline(primary, settings, now)}` : '<p class="tray-empty">No provider readings</p>'}</div></div>
     <footer>${primary ? esc(freshness(primary, snapshot, now)) : 'Usage unavailable'}</footer>
     <div class="tray-feedback" role="status" hidden></div></main>`;
 }
@@ -164,12 +165,32 @@ export function handleTrayKey(event, close) {
   close();
 }
 
+export function observeTrayHeight(invoke, onError, Observer = ResizeObserver) {
+  let panel, content, rows, lastHeight;
+  const observer = new Observer(() => {
+    // Replace the visible scroll area with the full height of its rows.
+    const height = Math.ceil(panel.getBoundingClientRect().height -
+      content.getBoundingClientRect().height + rows.getBoundingClientRect().height);
+    if (!height || height === lastHeight) return;
+    lastHeight = height;
+    invoke('resize_popup', {height}).catch(onError);
+  });
+  return element => {
+    observer.disconnect();
+    panel = element;
+    content = panel.querySelector('.tray-content');
+    rows = panel.querySelector('.tray-rows');
+    for (const part of [panel, content, rows]) observer.observe(part, {box: 'border-box'});
+  };
+}
+
 export async function mountTrayPopup() {
   const [{invoke}, {listen}, {applyAppearance}, {loadTheme}] = await Promise.all([
     import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('./appearance.js'), import('./themes/registry.js'),
     import('./tray-popup.css'), import('./themes/shared/chrome.css')
   ]);
   const root = document.querySelector('#app');
+  const observeHeight = observeTrayHeight(invoke, error => console.error('Could not resize tray popup:', error));
   const media = matchMedia('(prefers-color-scheme: light)');
   const themeStyle = document.createElement('style');
   document.head.append(themeStyle);
@@ -201,6 +222,7 @@ export async function mountTrayPopup() {
         (previous?.provider && button.dataset.provider === previous.provider));
       if (focusPrimary || previous?.provider && !focus) root.querySelector('h1').focus({preventScroll: true});
       else focus?.focus({preventScroll: true});
+      observeHeight(root.firstElementChild);
     }
     showStatus();
   };
