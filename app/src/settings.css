@@ -260,3 +260,6 @@ summary {cursor:pointer;min-height:32px}
 
 #queue-jobs {padding-inline-start:1.25rem;overflow-wrap:anywhere}
 #queue-jobs li {margin-block:.55rem}
+
+.history-export-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.history-export-actions + [role="status"]{overflow-wrap:anywhere}

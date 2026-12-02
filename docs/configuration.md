@@ -305,7 +305,7 @@ palette. Built-in ids and their ordering are preserved.
 
 ### Widget usage history
 
-The History settings category controls whether supplied token history is shown.
+The History settings category controls whether token history and quota summaries are shown.
 Choose **Under each card** (14 days), **Click a card** (the default, 30 days),
 or **Side panel** (Today, 7 days, 30 days, 3 months or 6 months). The month views use 90 and 180 days. Enter or Space expands
 one card at a time. The side arrow opens toward the inside of the screen and
@@ -327,3 +327,41 @@ types. **Read Codex session logs** defaults to off
 totals from `sessions` and `archived_sessions` under `$CODEX_HOME` and
 `~/.codex`. The CLI equivalent is `python3 -m quotacore local-history on --provider codex`. The chart
 labels local totals and leaves days without records blank. Settings and permission changes take effect on Save.
+
+#### Quota history and export
+
+The widget displays quota summaries in **Side panel** and **Click a card**
+when a provider has at least two measured days. Days use the computer’s local
+calendar. A provider’s daily peak is its highest sampled percentage across
+quota windows and pools. Averages include only measured days, and gaps display
+**No data**. Weeks start on Monday. The week comparison uses the average of
+available daily peaks and shows a difference in percentage points when both
+weeks have data. A streak counts consecutive days with a positive measured
+peak and can end today or yesterday. **Daily peaks** always shows the last 14
+local dates, newest first.
+
+**Settings → History → Export CSV** and **Export JSON** save a new file to
+Downloads and show its path. The equivalent CLI commands are:
+
+```bash
+quotacore history --summary [--provider PROVIDER]
+quotacore history --export csv [--days N] [--provider PROVIDER] [--out PATH]
+quotacore history --export json [--days N] [--provider PROVIDER] [--out PATH]
+```
+
+The same options work with `python3 -m quotacore`. Export defaults to all
+retained providers and dates. `--days` accepts 1–180, including today. Each row
+has `date`, `provider`, `window` (or `pool/window`), `peak_used_percent`,
+`samples_count`, and `source` (`quota-samples`). Empty history gives a CSV
+header or an empty JSON array. CSV uses RFC 4180 line endings and quoting, and
+prefixes formula-like cells with an apostrophe. Exports contain no conversation
+content, account names, or email addresses. Files saved to Downloads or
+`--out` are written atomically with current-user permissions.
+
+Quota history uses local collector measurements and works independently of
+the local token-log permission. It retains up to 180 days or 512 KiB of daily
+aggregates alongside the existing short-term forecast samples. The available
+older forecast samples supply the initial history. `quotacore pace --purge`
+removes these aggregates along with the forecast samples. Files already
+exported can be deleted from the destination folder. Plain `quotacore history`
+and `quotacore history --json` still read the selected local token log.

@@ -225,6 +225,26 @@ async fn set_local_history(app: tauri::AppHandle, enabled: bool, provider: Optio
     let _=app.emit("provider-config-changed", ());
     Ok(())
 }
+#[tauri::command]
+async fn export_history(window: tauri::WebviewWindow, format: String) -> Result<Value, String> {
+    if window.label() != "settings" {
+        return Err("History export is available in Settings".into());
+    }
+    if !["csv", "json"].contains(&format.as_str()) {
+        return Err("Unknown history export format".into());
+    }
+    run_collector_worker("History export worker unavailable", move || {
+        let directory = dirs::download_dir().or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
+            .ok_or("Downloads folder unavailable")?;
+        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?.as_nanos();
+        let path = directory.join(format!("ai-usage-history-{timestamp}.{format}"));
+        let path = path.to_str().ok_or("Downloads path is not valid UTF-8")?;
+        collector("history", &["--export".into(), format, "--out".into(), path.into()])?;
+        Ok(json!({ "path": path }))
+    }).await
+}
+
 fn private_write(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
     private_publish(&path, |file| file.write_all(&bytes), |temporary, target| {
         fs::rename(temporary, target)
@@ -592,7 +612,7 @@ fn set_linux_focus(window: tauri::WebviewWindow, open: bool, focus: Option<bool>
     let _ = (window, open, focus);
 }
 pub fn run() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,get_quote,get_queue,get_runtime_diagnostics,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,get_quote,get_queue,get_runtime_diagnostics,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,export_history,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
 }
 
 #[cfg(test)]

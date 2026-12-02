@@ -140,6 +140,7 @@ export function applyLimits(providers, settings = {}) {
         meters: []
       };
       delete derived.history;
+      delete derived.quota_history;
       derivedCards.push(derived);
     }
 

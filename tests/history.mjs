@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatTokens,formatMoney,hasHistory,splitMachines,dailySeries,bars,dayDetails,panelOnLeft,historyGeometry} from '../app/src/history.js';
+import {formatTokens,formatMoney,hasHistory,splitMachines,dailySeries,bars,dayDetails,panelOnLeft,historyGeometry,quotaSummary} from '../app/src/history.js';
 test('history number and price formatting',()=>{
   assert.equal(formatTokens(72000000),'72M'); assert.equal(formatTokens(2500000000),'2.50B');
   assert.equal(formatTokens(0),'0'); assert.equal(formatTokens(NaN),'0');
@@ -242,4 +242,34 @@ test('daily history crosses the year boundary and preserves gaps in incomplete l
     ['2026-12-31', 0, false],
     ['2027-01-01', 25, true],
   ]);
+});
+
+test('quota cards and daily peaks preserve absent days and real zero', () => {
+  const now = new Date(2026, 11, 2, 12);
+  const summary = {
+    as_of: '2026-12-02', today: null, average: 63, peak: {date: '2026-12-01', used_percent: 66},
+    current_streak: 1, best_streak: 4, this_week: 63, last_week: null,
+    daily_peaks: [
+      {date: '2026-12-02', used_percent: null},
+      {date: '2026-12-01', used_percent: 66},
+      {date: '2026-11-30', used_percent: 0}
+    ]
+  };
+  const markup = quotaSummary(summary, now);
+  assert.match(markup, /aria-label="Quota usage summary"/);
+  assert.match(markup, /14-day average<\/dt><dd>63%/);
+  assert.match(markup, /14-day peak<\/dt><dd>66% <time datetime="2026-12-01">2026-12-01/);
+  assert.match(markup, /Today<\/dt><dd>No data/);
+  assert.match(markup, /Current streak<\/dt><dd>1 day/);
+  assert.match(markup, /Best streak<\/dt><dd>4 days/);
+  assert.match(markup, /This week 63%/);
+  assert.doesNotMatch(markup, /[↑↓]/);
+  assert.match(quotaSummary({...summary, last_week: 59}, now), /↑4% vs last week/);
+  assert.match(quotaSummary({...summary, last_week: 64}, now), /↓1% vs last week/);
+  const days = [...markup.matchAll(/<li><time datetime="([^"]+)">[^<]+<\/time><span>([^<]+)/g)];
+  assert.deepEqual(days.map(match => match.slice(1)), [
+    ['2026-12-02', 'No data'], ['2026-12-01', '66%'], ['2026-11-30', '0%']
+  ]);
+  assert.equal(quotaSummary(undefined, now), '');
+  assert.equal(quotaSummary({...summary, as_of: '2026-12-01'}, now), '');
 });

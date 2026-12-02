@@ -191,6 +191,42 @@ const localLabel = history => ({
   'antigravity-cli-logs': 'Antigravity CLI logs',
   'codex-session-logs': 'Codex session logs',
 })[history.source] || 'Claude Code logs';
+const quotaPercent = value => Number.isFinite(value) ? `${+value.toFixed(1)}%` : 'No data';
+const streakDays = days => `${days} ${days === 1 ? 'day' : 'days'}`;
+
+export function quotaSummary(summary, now = new Date()) {
+  if (summary?.as_of !== dayKey(now) || !Array.isArray(summary.daily_peaks)) return '';
+  const peak = summary.peak;
+  const cards = [
+    ['14-day average', quotaPercent(summary.average)],
+    ['14-day peak', peak ? `${quotaPercent(peak.used_percent)} <time datetime="${esc(peak.date)}">${esc(peak.date)}</time>` : 'No data'],
+    ['Today', quotaPercent(summary.today)],
+    ['Current streak', streakDays(summary.current_streak)],
+    ['Best streak', streakDays(summary.best_streak)]
+  ];
+  let change = '';
+  if (Number.isFinite(summary.this_week) && Number.isFinite(summary.last_week)) {
+    const delta = summary.this_week - summary.last_week;
+    const points = +Math.abs(delta).toFixed(1);
+    change = points
+      ? ` · <span aria-label="${points} percentage points ${delta > 0 ? 'higher' : 'lower'} than last week">${delta > 0 ? '↑' : '↓'}${points}% vs last week</span>`
+      : ' · Same as last week';
+  }
+  return `<section class="history-quota" aria-label="Quota usage summary">
+    <dl class="history-quota-cards">${cards.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${change}</p>
+    <h3>Daily peaks</h3>
+    <ul class="history-quota-peaks" aria-label="Daily peaks, latest first">${summary.daily_peaks.map(row =>
+      `<li><time datetime="${esc(row.date)}">${esc(row.date)}</time><span>${quotaPercent(row.used_percent)}</span></li>`).join('')}</ul>
+  </section>`;
+}
+
+function providerDetails(provider, settings, days, panel, now) {
+  const tokenHistory = hasHistory(provider) || provider.history?.scope === 'all';
+  return quotaSummary(provider.quota_history, now) +
+    (tokenHistory ? details(provider.history, settings, days, panel, now) : '');
+}
+
 function details(history, settings, days, panel, now) {
   const rows = dailySeries(history,Math.max(days,30),now);
   const today=rows.slice(-1);
@@ -256,23 +292,27 @@ export function panelOnLeft(settings) {
 export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers) {
   const settings = {...historyDefaults,...value};
   const oldChart = widget.querySelector('.history-day-chart');
-  const oldBody = oldChart?.closest('.history-body');
-  const active = oldBody?.contains(document.activeElement) ? document.activeElement : null;
+  const oldBody = widget.querySelector('.history-body');
+  const active = oldChart?.closest('.history-body')?.contains(document.activeElement) ? document.activeElement : null;
   const scrollTop = oldBody?.scrollTop ?? 0;
   widget.querySelectorAll('.history-panel, .history-toggle, :scope > .history-total').forEach(el=>el.remove());
   // Panel and aggregate totals use the unpaged list while card mapping uses the current page.
-  const available = (scopeProviders ?? providers).filter(hasHistory);
+  const today = dayKey(now);
+  const canShowHistory = p => hasHistory(p) ||
+    (settings.historyMode !== 'under' && p?.quota_history?.as_of === today);
+  const available = (scopeProviders ?? providers).filter(canShowHistory);
+  const tokenProviders = available.filter(hasHistory);
   const enabled = settings.historyEnabled && available.length > 0;
   widget.classList.toggle('has-history-panel',Boolean(enabled && settings.historyMode === 'panel' && settings.historyPanelOpen));
   widget.classList.toggle('history-left',panelOnLeft(settings));
   if (!enabled) return false;
-  const combined=available.length >= 2 ? aggregateHistory(available,settings.historyMode === 'panel' ? maxHistoryDays : 7,now) : null;
+  const combined=tokenProviders.length >= 2 ? aggregateHistory(tokenProviders,settings.historyMode === 'panel' ? maxHistoryDays : 7,now) : null;
   if (settings.historyMode !== 'panel') {
     if (combined && (settings.historyMode === 'under' || state.open)) {
       const line=document.createElement('div');line.innerHTML=combinedLine(combined,now);line.className='history-total';widget.insertBefore(line,root);
     }
     root.querySelectorAll('.provider-card').forEach((card,i)=>{
-      const provider = providers[i]; if (!hasHistory(provider)) return;
+      const provider = providers[i]; if (!canShowHistory(provider)) return;
       const section = document.createElement('section'); section.className='usage-history';
       if (settings.historyMode === 'under') {
         const rows = dailySeries(provider.history,14,now);
@@ -282,13 +322,13 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
         const open = state.open === provider.id;
         card.tabIndex=0; card.setAttribute('role','button'); card.setAttribute('aria-expanded',String(open));
         card.setAttribute('aria-label',`${provider.label || provider.id} usage history`);
-        const hint=document.createElement('span'); hint.className='history-card-hint'; hint.textContent=open?'▴ Hide history':'▾ 30d history'; card.append(hint);
+        const hint=document.createElement('span'); hint.className='history-card-hint'; hint.textContent=open?'▴ Hide history':hasHistory(provider)?'▾ 30d history':'▾ Quota history'; card.append(hint);
         card.dataset.historyProvider=provider.id;
         const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===provider.id)?.focus());};
         card.onclick=e=>{if (!e.target.closest('button,a,input,select')) toggle();};
         card.onkeydown=e=>{if(e.target===card && ['Enter',' '].includes(e.key)){e.preventDefault();toggle();}};
         if (!open) return;
-        section.innerHTML=details(provider.history,settings,30,false,now);
+        section.innerHTML=providerDetails(provider,settings,30,false,now);
       }
       card.append(section);
     });
@@ -305,17 +345,17 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   available.forEach(p=>select.add(new Option(p.label || p.id,p.id)));
   const provider=available.find(p=>p.id===state.provider) || (combined ? {id:'all',history:combined} : available[0]); select.value=provider.id;
   select.onchange=()=>{state.provider=select.value;redraw();}; if (!stacked) controls.append(select);
-  for(const [days,label] of historyRanges) {const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',String((state.days || 30)===days));b.onclick=()=>{state.days=days;redraw();};controls.append(b);}
+  if (tokenProviders.length) for(const [days,label] of historyRanges) {const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',String((state.days || 30)===days));b.onclick=()=>{state.days=days;redraw();};controls.append(b);}
   panel.append(controls);
   const body=document.createElement('div'); body.className='history-body';
   const days = state.days || 30;
-  const allHistory = stacked ? (combined || aggregateHistory(available,maxHistoryDays,now)) : combined;
+  const allHistory = stacked && tokenProviders.length ? (combined || aggregateHistory(tokenProviders,maxHistoryDays,now)) : combined;
   if (stacked) {
-    const sections=[{id:'all',label:'All tools',history:allHistory},...available];
-    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id)}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${details(p.history,settings,days,true,now)}</section>`).join('');
-  } else body.innerHTML=details(provider.history,settings,days,true,now);
+    const sections=allHistory ? [{id:'all',label:'All tools',history:allHistory},...available] : available;
+    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id)}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${providerDetails(p,settings,days,true,now)}</section>`).join('');
+  } else body.innerHTML=providerDetails(provider,settings,days,true,now);
   panel.append(body); widget.append(panel);
   bindDayDetails(body,allHistory?.tools,state,active);
-  if (oldChart && oldChart.children.length === days && body.querySelector('.history-day-chart')) body.scrollTop = scrollTop;
+  if (oldBody && (!oldChart || (oldChart.children.length === days && body.querySelector('.history-day-chart')))) body.scrollTop = scrollTop;
   return true;
 }

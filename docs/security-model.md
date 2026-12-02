@@ -100,7 +100,7 @@ take ownership, and malware running as the same user can read these files.
 | `snapshot.json` | Plan labels, usage/balances, reset/capture times, source, state, error summaries |
 | `claude-observation.json`, `gemini-kota.json` | Quota fields extracted from explicitly supplied hooks or Gemini refresh |
 | `pace-log.jsonl`, `pace-state.json` | Usage timing, percentages, profiles, reset events and pacing state |
-| `usage-samples.jsonl` | Observation time, provider and window IDs, quota percentage and reset time |
+| `usage-samples.jsonl` | Observation time, provider and window IDs, quota percentage and reset time, plus local daily quota peaks and sample counts |
 | `queue/jobs.json` | Linux command arguments, working directories, quota conditions, dispatch state and exit codes in plaintext |
 | `settings.json`, `window.json` | Widget appearance, taskbar preferences and geometry |
 | Webview local storage | Theme/display preferences |
@@ -115,7 +115,8 @@ profile permissions; Python JSON and JSONL files receive the restricted DACL abo
 
 Pace history retains at most 1 MiB and records from the last 30 days, pruning on
 each logged run without keeping backup copies. The usage sample file retains at
-most 512 KiB and eight days. Snapshot and Claude observation writes prune the file.
+most 512 KiB and eight days of raw samples, plus up to 512 KiB and 180 local
+days of daily quota aggregates. Snapshot and Claude observation writes prune the file.
 `pace --purge` removes both JSONL files and pace state without collecting.
 `--no-log` skips the pace run log and still updates profile state. Expired records are not removed while the app is idle. Deleting
 files is not secure erasure. Snapshots and diagnostics are private metadata;
