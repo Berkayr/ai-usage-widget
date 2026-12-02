@@ -609,6 +609,31 @@ historyExtras.insertAdjacentHTML('beforeend', `
 <label class="toggle-setting">Split by computer<input id="history-machines" type="checkbox" aria-describedby="history-machines-note"></label>
 <p id="history-machines-note" class="setting-note">Shown only when 2+ computers are found</p>`);
 // Log-reading permissions are saved through their own native command, one per provider.
+const historyExport = sectionBlock(sections.history, 'Export quota history', []);
+historyExport.insertAdjacentHTML('beforeend', `
+<div class="history-export-actions">
+  <button type="button" data-export-format="csv">Export CSV</button>
+  <button type="button" data-export-format="json">Export JSON</button>
+</div>
+<p class="setting-note" role="status">Exports are saved to Downloads.</p>`);
+const exportButtons = [...historyExport.querySelectorAll('button')];
+const exportStatus = historyExport.querySelector('[role="status"]');
+for (const button of exportButtons) {
+  button.disabled = sample;
+  button.addEventListener('click', async () => {
+    exportButtons.forEach(control => { control.disabled = true; });
+    exportStatus.textContent = 'Saving quota history…';
+    try {
+      const result = await invoke('export_history', {format: button.dataset.exportFormat});
+      exportStatus.textContent = `Saved to ${result.path}`;
+    } catch (cause) {
+      exportStatus.textContent = `Export failed. ${errorText(cause)}`;
+    } finally {
+      exportButtons.forEach(control => { control.disabled = false; });
+    }
+  });
+}
+
 const historyProviders = {claude : 'local-history', codex : 'local-history-codex', gemini : 'local-history-gemini'};
 let localHistory = {claude : false, codex : false, gemini : false}, savedLocalHistory = {...localHistory};
 const localHistoryUnknown = new Set();

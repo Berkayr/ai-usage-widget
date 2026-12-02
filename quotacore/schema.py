@@ -32,6 +32,13 @@ from .numbers import number
 
 SCHEMA_VERSION = 1
 
+CLAUDE_WINDOW_ALIASES = {"fiveHour": "five", "five_hour": "five",
+                         "sevenDay": "seven", "seven_day": "seven"}
+
+
+def canonical_window_id(provider, window):
+    return CLAUDE_WINDOW_ALIASES.get(window, window) if provider == "claude" and isinstance(window, str) else window
+
 
 def iso_now() -> str:
     return datetime.now(timezone.utc).isoformat()

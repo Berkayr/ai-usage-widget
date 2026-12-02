@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from quotacore import __main__ as cli
 from quotacore import hooks, statusline
+from quotacore.forecast import read_daily_quota, read_samples
 from quotacore.paths import atomic_json
 
 NOW = datetime(2030, 1, 8, tzinfo=timezone.utc)
@@ -72,14 +73,16 @@ class StatuslineTests(unittest.TestCase):
         self.assertNotIn("CL 38%", output)
         observed = json.loads((self.root / "claude-observation.json").read_text())
         self.assertEqual(observed, hooks._claude(self.live))
-        record = json.loads((self.root / "usage-samples.jsonl").read_text())
+        record, = read_samples(NOW)
         self.assertEqual((record["p"], record["w"], record["u"]), ("claude", "five", 61))
 
     def test_existing_hook_also_writes_usage_samples(self):
         with patch("sys.stdin", io.StringIO(json.dumps(self.live))):
             self.assertEqual(cli.main(["hook", "claude"]), 0)
-        data = json.loads((self.root / "usage-samples.jsonl").read_text())
+        data, = read_samples(NOW)
         self.assertEqual([data["p"], data["w"], data["u"]], ["claude", "five", 61])
+        daily, = read_daily_quota(NOW)
+        self.assertEqual((daily["window"], daily["peak_used_percent"], daily["samples_count"]), ("five", 61, 1))
 
     def test_empty_invalid_and_missing_snapshot(self):
         for payload in ("", "bad{", "[1,2]", "{" * 10000):

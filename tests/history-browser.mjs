@@ -356,6 +356,43 @@ test('Usage history browser behavior', async t => {
   assert.equal((await readDay()).date,dates[2],'Stacked All tools keeps the selected day');
   console.log('PASS: Day details in the 250 px panel, chart selection, missing vs. zero, keyboard navigation and range boundaries');
 
+  await b.evaluate(`(async () => {
+    const snapshot = ${JSON.stringify(sample)};
+    const claude = snapshot.providers[0];
+    const day = ${JSON.stringify(sampleDay)};
+    const yesterday = new Date(day + 'T12:00:00Z');
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    const previous = yesterday.toISOString().slice(0, 10);
+    claude.quota_history = {
+      as_of: day, average: 55, peak: {date: previous, used_percent: 67},
+      today: null, this_week: 63, last_week: 59, current_streak: 1, best_streak: 2,
+      daily_peaks: [{date: day, used_percent: null}, {date: previous, used_percent: 67}]
+    };
+    delete claude.history;
+    snapshot.providers = [claude];
+    await __AI_USAGE_DEMO__.setSnapshot(snapshot);
+    await __AI_USAGE_DEMO__.setSettings({historyPanelLayout:'single'});
+  })()`);
+  for (const theme of themes) for (const appearance of ['light', 'dark']) {
+    const result = await b.evaluate(`(async () => {
+      await __AI_USAGE_DEMO__.setSettings({theme:${JSON.stringify(theme)},appearance:${JSON.stringify(appearance)}});
+      const body = document.querySelector('.history-body');
+      const summary = body.querySelector('.history-quota');
+      const card = summary.querySelector('.history-quota-cards > div');
+      const colors = getComputedStyle(card);
+      return {
+        label: summary.getAttribute('aria-label'), width: card.offsetWidth, background: colors.backgroundColor,
+        text: colors.color, overflow: body.scrollWidth > body.clientWidth,
+        days: [...summary.querySelectorAll('li span')].map(node => node.textContent)
+      };
+    })()`);
+    assert.equal(result.label, 'Quota usage summary');
+    assert.ok(result.width > 0 && result.background !== result.text, `${theme}/${appearance}`);
+    assert.equal(result.overflow, false, `${theme}/${appearance}`);
+    assert.deepEqual(result.days, ['No data', '67%']);
+  }
+  console.log(`PASS: quota-only history panel across ${themes.length * 2} theme/appearance combinations`);
+
   await b.navigate('/?settings&sample' ,'window.__SETTINGS_READY__');
   console.log(await b.evaluate(`(()=>{
     const $=s=>document.querySelector(s),check=(v,m)=>{if(!v)throw Error(m);};
@@ -369,7 +406,9 @@ test('Usage history browser behavior', async t => {
     layout.value='stacked';layout.dispatchEvent(new Event('change'));const stacked=preview.innerHTML;
     check(preview.querySelectorAll('.history-preview-card').length===3,'Stacked preview');
     layout.value='single';layout.dispatchEvent(new Event('change'));check(preview.innerHTML!==stacked && preview.querySelectorAll('.history-preview-card').length===1,'Single preview');
-    return 'PASS: History explanation and responsive schematic previews';
+    check($('[data-export-format=csv]').textContent==='Export CSV' &&
+      $('[data-export-format=json]').textContent==='Export JSON','Export controls');
+    return 'PASS: History explanation, responsive schematic previews and export controls';
   })()`));
   await capture('history-settings-preview');
   const previews=await b.evaluate(`(()=>{document.querySelector('[data-category=theme]').click();return ['aurora','crisp','glyph','layer','liquid-glass','pastel','pebble'].map(id=>{const el=document.querySelector('[data-theme='+id+'] .theme-preview');return {id,text:el.textContent,width:el.clientWidth,height:el.clientHeight,gradient:getComputedStyle(el).backgroundImage};});})()`);

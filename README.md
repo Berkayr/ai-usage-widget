@@ -201,6 +201,15 @@ Optional extras include **API price equivalents** (estimates, not your subscript
 
 Codex uses **account-wide** daily totals where available. Enable **Read Codex session logs** and save to fill gaps with this computer’s recorded session tokens. The widget labels local totals. Missing days leave a break in the chart and show **No data** on hover. A recorded zero shows **0**. Antigravity CLI (Gemini) history is opt-in and comes from local conversation logs, without prices; that log format is unofficial and may break. History display is separate from permission to read local logs. See [history configuration](docs/configuration.md#widget-usage-history).
 
+### Quota summaries and export
+
+Open **Settings → History** and select **Side panel** to see a provider’s
+14-day average, peak and daily peaks, usage streaks, and week comparison.
+The same summary is available in **Click a card** after two measured days.
+Use **Export CSV** or **Export JSON** in **Settings → History** to save to
+Downloads, or run `quotacore history --export csv --days 14` for standard
+output. [Quota history and CLI options](docs/configuration.md#quota-history-and-export)
+
 ## Supported tools
 
 | Tool | Status | What is shown |

@@ -5,7 +5,8 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import __version__
 from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path,
@@ -65,11 +66,17 @@ def store_snapshot(result: dict) -> dict:
     Provider timestamps remain significant: a successful fresh observation must
     still advance freshness even when its quota percentage has not changed.
     """
-    from .forecast import append_samples, attach_forecasts, snapshot_content
+    from .forecast import append_observations, attach_forecasts, snapshot_content
+    from .quota_history import local_day, summaries
 
     now = datetime.now(timezone.utc)
-    samples = append_samples(result.get("providers"), now)
+    samples, daily = append_observations(result.get("providers"), now)
     result = attach_forecasts(result, now, samples)
+    if daily:
+        history = summaries(daily, local_day(now.timestamp()))
+        for provider in result.get("providers", []):
+            if isinstance(provider, dict) and provider.get("id") in history and provider.get("state") != "DISABLED":
+                provider["quota_history"] = history[provider["id"]]
     path = data_path("snapshot.json")
     try:
         prior = json.loads(path.read_text(encoding="utf-8"))
@@ -80,6 +87,29 @@ def store_snapshot(result: dict) -> dict:
         pass
     atomic_json(path, result)
     return result
+
+
+def _quota_history(args):
+    from .forecast import read_daily_quota
+    from .quota_history import export_history, local_day, summaries
+
+    now = datetime.now(timezone.utc)
+    today = local_day(now.timestamp())
+    try:
+        rows = [row for row in read_daily_quota(now) if args.provider in (None, row["provider"])]
+        if args.summary:
+            print(json.dumps(summaries(rows, today), indent=2))
+        else:
+            if args.days is not None:
+                start = (today - timedelta(days=args.days - 1)).isoformat()
+                rows = [row for row in rows if row["date"] >= start]
+            payload = export_history(rows, args.export, args.out)
+            if payload is not None:
+                sys.stdout.buffer.write(payload)
+    except OSError as exc:
+        print(f"Unable to read or export quota history: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def doctor(live: bool = False) -> dict:
@@ -266,9 +296,16 @@ def main(argv: list[str] | None = None) -> int:
     quote_parser.add_argument("--mode", choices=("qotd", "born", "died", "on-this-day", "mixed"), default="qotd")
     quote_parser.add_argument("--json", action="store_true")
     sub.add_parser("snapshot")
-    history_parser = sub.add_parser("history", help="summarize local Claude Code or Antigravity CLI token usage")
-    history_parser.add_argument("--json", action="store_true")
-    history_parser.add_argument("--provider", choices=("claude", "gemini"), default="claude")
+    from .quota_history import HISTORY_DAYS as QUOTA_HISTORY_DAYS
+
+    history_parser = sub.add_parser("history", help="summarize token history or read saved quota history")
+    history_parser.add_argument("--json", action="store_true", help="return local token history as JSON")
+    history_parser.add_argument("--provider", choices=PROVIDERS, help="filter quota history or select a token log")
+    history_mode = history_parser.add_mutually_exclusive_group()
+    history_mode.add_argument("--summary", action="store_true", help="return provider quota summaries as JSON")
+    history_mode.add_argument("--export", choices=("csv", "json"), help="export saved daily quota peaks")
+    history_parser.add_argument("--days", type=int, help=f"export the last N local days (1–{QUOTA_HISTORY_DAYS})")
+    history_parser.add_argument("--out", type=Path, help="save an export to this path instead of stdout")
     write_parser = sub.add_parser("write")
     write_parser.add_argument("--print", dest="print_snapshot", action="store_true",
                               help="also print the written snapshot as JSON")
@@ -306,13 +343,24 @@ def main(argv: list[str] | None = None) -> int:
     pace_mode.add_argument("--line", action="store_true")
     pace_parser.add_argument("--from-file")
     pace_parser.add_argument("--no-log", action="store_true", help="skip history appends; still update pace state")
-    pace_parser.add_argument("--purge", action="store_true", help="delete pace history, state and forecast samples without collecting")
+    pace_parser.add_argument("--purge", action="store_true", help="delete pace history, state and stored quota history without collecting")
     from . import queue
     queue_parser = queue.register(sub)
     args = parser.parse_args(argv)
     if args.command == "queue":
         return queue.dispatch(args, queue_parser)
     if args.command == "history":
+        if args.days is not None or args.out is not None:
+            if not args.export:
+                history_parser.error("--days and --out require --export")
+            if args.days is not None and not 1 <= args.days <= QUOTA_HISTORY_DAYS:
+                history_parser.error(f"--days must be between 1 and {QUOTA_HISTORY_DAYS}")
+        if args.summary or args.export:
+            if args.json and args.export:
+                history_parser.error("select the output format with --export")
+            return _quota_history(args)
+        if args.provider not in (None, "claude", "gemini"):
+            history_parser.error("local token history is available for claude and gemini")
         from .local_history import HISTORY_DAYS, claude_history, gemini_history
         gemini = args.provider == "gemini"
         result = gemini_history() if gemini else claude_history()

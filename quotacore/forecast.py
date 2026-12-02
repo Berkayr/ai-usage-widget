@@ -2,20 +2,20 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 
 from .numbers import number
 from .pace import _date, window_length
 from .paths import atomic_file, data_path, file_lock
+from .quota_history import HISTORY_DAYS, MAX_DAILY_BYTES, daily_row, fold_samples, local_day, window_key
+from .schema import canonical_window_id
 
 SAMPLE_FILE = "usage-samples.jsonl"
 MAX_BYTES = 512 * 1024
 MAX_AGE = 8 * 86400
 RECENT_AGE = 90 * 60
 MAX_MINUTES = 30 * 1440
-CLAUDE_ALIASES = {"fiveHour": "five", "five_hour": "five",
-                  "sevenDay": "seven", "seven_day": "seven"}
 
 
 def _objects(value):
@@ -23,9 +23,7 @@ def _objects(value):
 
 
 def _key(provider, window):
-    if provider == "claude" and isinstance(window, str):
-        window = CLAUDE_ALIASES.get(window, window)
-    return provider, window
+    return provider, canonical_window_id(provider, window)
 
 
 def _sample_number(value):
@@ -36,7 +34,8 @@ def _usable(provider, window):
     return provider.get("state") == "OK" and not provider.get("stale") and not window.get("hidden_by_default")
 
 
-def _sample_lines(path, cutoff):
+def _sample_lines(path, cutoff, today=None, *, include_future_days=False):
+    start = today - timedelta(days=HISTORY_DAYS - 1) if today is not None else None
     try:
         with path.open("rb") as handle:
             for raw in handle:
@@ -46,10 +45,18 @@ def _sample_lines(path, cutoff):
                     continue
                 if not isinstance(row, dict):
                     continue
+                if "date" in row:
+                    if today is not None and (daily := daily_row(row, start, date.max if include_future_days else today)):
+                        yield daily, raw.rstrip(b"\r\n") + b"\n"
+                    continue
                 stamp = _sample_number(row.get("t"))
+                pool = row.get("pool")
+                if pool is not None and not isinstance(pool, str):
+                    continue
                 if (stamp is not None and stamp >= cutoff
                         and isinstance(row.get("p"), str) and isinstance(row.get("w"), str)
-                        and _sample_number(row.get("u")) is not None and _date(row.get("r"))):
+                        and _sample_number(row.get("u")) is not None
+                        and (_date(row.get("r")) or (row.get("history_only") is True and row.get("r") is None))):
                     yield row, raw.rstrip(b"\r\n") + b"\n"
     except FileNotFoundError:
         return
@@ -58,57 +65,110 @@ def _sample_lines(path, cutoff):
 def read_samples(now):
     """Return recent samples, or None when the store cannot be read."""
     try:
-        return [row for row, _ in _sample_lines(data_path(SAMPLE_FILE), now.timestamp() - RECENT_AGE)]
+        return [row for row, _ in _sample_lines(data_path(SAMPLE_FILE), now.timestamp() - RECENT_AGE)
+                if not row.get("history_only")]
     except OSError:
         return None
 
 
-def _retained(lines):
+def _retained(lines, limit):
     size = 0
     for row, raw in reversed(lines):
         size += len(raw)
-        if size > MAX_BYTES:
+        if size > limit:
             break
         yield row, raw
 
 
+def _encode(row):
+    return json.dumps(row, separators=(",", ":"), ensure_ascii=True).encode() + b"\n"
+
+
+def _sample_key(row):
+    return _key(row["p"], row["w"]), row.get("pool"), row["u"], row.get("r")
+
+
+def _observations(providers, stamp):
+    for provider in _objects(providers):
+        pid = provider.get("id")
+        if provider.get("state") != "OK" or provider.get("stale") or not isinstance(pid, str):
+            continue
+        for window in _objects(provider.get("windows")):
+            wid, reset = window.get("id"), window.get("resets_at")
+            used = _sample_number(window.get("used_percent"))
+            if not isinstance(wid, str) or used is None:
+                continue
+            pool = window.get("pool")
+            pool_id = pool.get("id") if isinstance(pool, dict) else None
+            row = {"t": stamp, "p": pid, "w": wid, "u": used, "r": reset if _date(reset) else None}
+            if pool_id and pool_id != "main" and window_key(wid, pool_id):
+                row["pool"] = pool_id
+            if window.get("hidden_by_default") or not row["r"]:
+                if not window_key(wid, pool_id) or not 0 <= used <= 100:
+                    continue
+                row["history_only"] = True
+            yield row
+
+
+def read_daily_quota(now):
+    """Read daily data from the same atomic file as the forecast samples."""
+    stamp = now.timestamp()
+    today = local_day(stamp)
+    lines = _sample_lines(data_path(SAMPLE_FILE), stamp - MAX_AGE, today)
+    daily, samples = [], []
+    for row, _ in lines:
+        if "date" in row:
+            daily.append(row)
+        elif row["t"] <= stamp:
+            samples.append(row)
+    return daily or fold_samples([], samples, today)
+
+
 def append_samples(providers, now):
-    """Prune and append under one lock; return the retained recent samples."""
+    samples, _ = append_observations(providers, now)
+    return samples
+
+
+def append_observations(providers, now):
+    """Prune and append under one lock; publish raw samples and daily totals together."""
     try:
         stamp = now.timestamp()
-        incoming = []
-        for provider in _objects(providers):
-            pid = provider.get("id")
-            for window in _objects(provider.get("windows")):
-                wid, reset = window.get("id"), window.get("resets_at")
-                used = _sample_number(window.get("used_percent"))
-                if (_usable(provider, window) and isinstance(pid, str) and isinstance(wid, str)
-                        and used is not None and _date(reset)):
-                    incoming.append({"t": stamp, "p": pid, "w": wid, "u": used, "r": reset})
+        today = local_day(stamp)
+        incoming = list(_observations(providers, stamp))
         path = data_path(SAMPLE_FILE)
         if not incoming and not path.exists():
-            return []
+            return [], []
         with file_lock(path):
-            previous = list(_sample_lines(path, stamp - MAX_AGE))
-            keys = {(row["p"], row["w"], row["u"], row["r"]) for row, _ in previous
-                    if 0 <= stamp - row["t"] < 60}
-            lines = previous.copy()
+            previous = list(_sample_lines(path, stamp - MAX_AGE, today, include_future_days=True))
+            old_samples = [(row, raw) for row, raw in previous if "date" not in row]
+            old_daily = [row for row, _ in previous if "date" in row]
+            keys = {_sample_key(row) for row, _ in old_samples if
+                    0 <= stamp - row["t"] < 60 and local_day(row["t"]) == today}
+            added = []
             for row in incoming:
-                key = (row["p"], row["w"], row["u"], row["r"])
-                if key not in keys:
-                    raw = json.dumps(row, separators=(",", ":"), ensure_ascii=True).encode() + b"\n"
-                    if len(raw) <= MAX_BYTES:
-                        lines.append((row, raw))
-                        keys.add(key)
-            lines.sort(key=lambda item: item[0]["t"])
-            retained = list(reversed(list(_retained(lines))))
+                key = _sample_key(row)
+                if key not in keys and len(raw := _encode(row)) <= MAX_BYTES:
+                    added.append((row, raw))
+                    keys.add(key)
+            samples = sorted(
+                (item for item in old_samples + added
+                 if not item[0].get("history_only") or stamp - item[0]["t"] < 60),
+                key=lambda item: item[0]["t"],
+            )
+            raw_rows = list(reversed(list(_retained(samples, MAX_BYTES))))
+            backfill = [] if old_daily else [row for row, _ in old_samples if row["t"] <= stamp]
+            daily = fold_samples(old_daily, backfill + [row for row, _ in added], today)
+            daily_rows = list(_retained([(row, _encode(row)) for row in reversed(daily)], MAX_DAILY_BYTES))
+            retained = raw_rows + daily_rows
             if retained != previous or path.stat().st_size != sum(len(raw) for _, raw in retained):
                 with atomic_file(path, "wb") as handle:
                     handle.writelines(raw for _, raw in retained)
-            return [row for row, _ in retained if stamp - RECENT_AGE <= row["t"] <= stamp]
+            recent = [row for row, _ in raw_rows if stamp - RECENT_AGE <= row["t"] <= stamp
+                      and not row.get("history_only")]
+            return recent, [row for row, _ in daily_rows]
     except Exception:
         # Sampling must not interrupt a snapshot or observation write.
-        return None
+        return None, []
 
 
 def _recent_rate(key, used, reset, now, samples):

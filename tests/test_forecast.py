@@ -99,7 +99,8 @@ class SampleStoreTests(unittest.TestCase):
         self.path = Path(self.tmp.name, forecast.SAMPLE_FILE)
 
     def samples(self):
-        return [json.loads(line) for line in self.path.read_text().splitlines()]
+        rows = (json.loads(line) for line in self.path.read_text().splitlines())
+        return [row for row in rows if "t" in row and not row.get("history_only")]
 
     def append(self, *windows, now=NOW):
         return forecast.append_samples([{**PROVIDER, "windows": list(windows)}], now)
@@ -126,7 +127,9 @@ class SampleStoreTests(unittest.TestCase):
         self.assertEqual(forecast.read_samples(NOW), recent)
         with patch.object(forecast, "MAX_BYTES", 250):
             self.append(w)
-            self.assertLessEqual(self.path.stat().st_size, 250)
+            raw = [line for line in self.path.read_bytes().splitlines(keepends=True)
+                   if "t" in json.loads(line)]
+            self.assertLessEqual(sum(map(len, raw)), 250)
         self.assertEqual([row["u"] for row in self.samples()], [30, 40])
 
     def test_skips_non_ok_and_stale_providers(self):
