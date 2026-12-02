@@ -20,16 +20,24 @@
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]) .widget .provider-heading h2 {font-size:max(var(--shape-min-font),15px);font-weight:600;letter-spacing:0.1px}
 :root[data-theme=crisp]:not([data-shape=pill]) .widget :is(.plan,.status-badge) {font-size:max(var(--shape-min-font),11px);border:1px solid var(--border);border-radius:2px;padding:1px 6px;background:transparent}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .windows {display:flex;flex-direction:column;justify-content:center;gap:0}
-:root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .quota-window {display:grid;grid-template-columns:max-content minmax(0,1fr) max-content max-content;align-items:center;column-gap:10px;row-gap:2px;min-height:38px;padding:8px 10px;border:0;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent);border-radius:0;background:var(--bgCard)}
+:root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .quota-window {display:grid;grid-template-columns:var(--crisp-quota-columns,max-content minmax(0,1fr) max-content max-content);align-items:center;column-gap:10px;row-gap:2px;min-height:38px;padding:8px 10px;border:0;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent);border-radius:0;background:var(--bgCard)}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .quota-window:last-child {border-bottom:0}
 :root[data-theme=crisp]:is([data-shape=portrait],[data-shape=landscape],[data-shape=strip]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .quota-window {flex-grow:1;align-content:center}
-:root[data-theme=crisp]:is([data-shape=landscape],[data-shape=strip]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .quota-window {grid-template-columns:max-content minmax(0,1fr) max-content max-content;column-gap:6px;padding:7px 8px}
+:root[data-theme=crisp]:is([data-shape=landscape],[data-shape=strip]):not([data-dense-shape=true]) #widget.widget .provider-card:nth-child(n) .quota-window {column-gap:6px;padding:7px 8px}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .window-top,:root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .window-bottom {display:contents}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .window-top>span {grid-column:1;grid-row:1;font-size:max(var(--shape-min-font),13px);font-weight:500;color:var(--textSecondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .segments {grid-column:2;grid-row:1;margin:0}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .window-top>b {grid-column:3;grid-row:1;font-size:max(var(--shape-min-font),15px);font-weight:600;font-variant-numeric:tabular-nums;text-align:right;color:var(--accent)}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .window-bottom>.reset {grid-column:4;grid-row:1;margin:0;font-size:max(var(--shape-min-font),11px);font-variant-numeric:tabular-nums;text-align:right;color:var(--textSecondary);white-space:nowrap}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=square]):not([data-dense-shape=true]) .widget .window-bottom>:not(.reset) {grid-column:1/-1;grid-row:2;font-size:max(var(--shape-min-font),11px);color:var(--textMuted)}
+
+/* Landscape provider cards share the width; let the meter span below the text. */
+:root[data-theme=crisp][data-shape=landscape]:not([data-dense-shape=true]) {--crisp-quota-columns:minmax(0,1fr) max-content fit-content(45%)}
+:root[data-theme=crisp][data-shape=landscape]:not([data-dense-shape=true]) #widget.widget .provider-card .window-top>span {white-space:normal;overflow-wrap:anywhere}
+:root[data-theme=crisp][data-shape=landscape]:not([data-dense-shape=true]) #widget.widget .window-top>b {grid-column:2}
+:root[data-theme=crisp][data-shape=landscape]:not([data-dense-shape=true]) #widget.widget .provider-card .window-bottom>.reset {grid-column:3;white-space:normal;overflow-wrap:anywhere}
+:root[data-theme=crisp][data-shape=landscape]:not([data-dense-shape=true]) #widget.widget .segments {grid-column:1/-1;grid-row:2}
+:root[data-theme=crisp][data-shape=landscape]:not([data-dense-shape=true]) #widget.widget .window-bottom>:not(.reset) {grid-row:3}
 
 /* Compact and dense fallbacks preserve padding and hairline borders. */
 :root[data-theme=crisp][data-dense-shape=true]:not([data-shape=pill]):not([data-shape=square]) .widget .quota-window {padding:4px 8px}

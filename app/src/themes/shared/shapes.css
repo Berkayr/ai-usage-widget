@@ -183,7 +183,7 @@
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] .window-bottom{margin-top:0;line-height:1.4}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] :is(.segments,.dot-bar){margin-top:1px}
 :root[data-theme=circular-rings] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true]{column-gap:4px;row-gap:1px}
-:root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .quota-window{grid-template-columns:max-content minmax(0,1fr) max-content max-content!important;column-gap:2px!important;min-height:0!important}
+:root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .quota-window{grid-template-columns:var(--crisp-quota-columns,max-content minmax(0,1fr) max-content max-content)!important;column-gap:2px!important;min-height:0!important}
 :root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .window-bottom>.reset{max-width:100%;min-width:0;white-space:nowrap;line-height:1.4}
 :root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .quota-window{padding:0!important;row-gap:0!important}
 :root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .window-bottom>:not(.reset){display:none!important}
