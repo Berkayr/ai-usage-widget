@@ -1,2 +1,13 @@
 @import '../shared/layout.css';
 :root{--systemFont:system-ui,"Segoe UI",sans-serif}.widget{font-family:var(--systemFont);border-radius:8px;--severityNormal:var(--systemAccent)}.provider-card{border-radius:8px}.meter{border-radius:3px}
+/* Native accents can be darker than the palette's dark-scheme track. */
+:root[data-theme=system][data-mode=dark]:not([data-color-mode=mono]) .meter[data-severity=normal] {
+  --severityNormal:color-mix(in srgb,var(--systemAccent),white 54%);
+}
+:root[data-theme=system][data-mode=dark]:not([data-color-mode=mono]) .meter[data-severity=danger]>i {opacity:1}
+:root[data-theme=system][data-mode=light][data-color-mode=vivid] .meter[data-severity=normal] {
+  --severityNormal:color-mix(in srgb,var(--systemAccent),black 6%);
+}
+:root[data-theme=system][data-mode=dark][data-color-mode=vivid] .meter[data-severity=danger]>i {
+  background:color-mix(in srgb,var(--severityDanger),white 6%);
+}

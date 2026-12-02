@@ -1,8 +1,8 @@
 @import '../shared/layout.css';
 .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Keep shared renderer labels and unknown states while drawing a continuous track. */
-:root[data-theme=pastel] .widget .segments {display:block;width:100%;height:var(--size-meter);margin:.375rem 0 0;background:var(--bgTrackOff);border-radius:999px;overflow:hidden}
-:root[data-theme=pastel] .widget .segments::before {content:'';display:block;width:var(--used);height:100%;background:var(--level);border-radius:inherit}
+:root[data-theme=pastel] .widget .segments {display:block;width:100%;height:var(--size-meter);margin:.375rem 0 0;background:var(--pastel-track,var(--bgTrackOff));border-radius:999px;overflow:hidden}
+:root[data-theme=pastel][data-mode=dark]:not([data-color-mode=mono]) .widget .segments {--pastel-track:color-mix(in srgb,var(--bgTrackOff),var(--bgCard) 62%)}
 :root[data-theme=pastel] .widget .segments.unknown {background:repeating-linear-gradient(135deg,var(--bgTrackOff) 0 3px,transparent 3px 6px);border:1px dashed var(--textMuted)}
 :root[data-theme=pastel] .widget .segments.unknown::before {display:none}
 
@@ -14,7 +14,22 @@
 :root[data-theme=pastel] .widget .provider-card {--pastel-start:#ff2e93;--pastel-mid:#ff5cad;--pastel-end:#ff85c2}
 :root[data-theme=pastel] .widget .provider-card[data-identity="1"] {--pastel-start:#ff477e;--pastel-mid:#ff6b8b;--pastel-end:#ffa69e}
 :root[data-theme=pastel] .widget .provider-card[data-identity="2"] {--pastel-start:#d926a9;--pastel-mid:#f042c6;--pastel-end:#ff7ae0}
-:root[data-theme=pastel] .widget .segments::before {background:linear-gradient(90deg,var(--pastel-start),var(--pastel-mid),var(--pastel-end))}
+/* Keep each provider's gradient and use the quota palette for warning and critical fills. */
+:root[data-theme=pastel] .widget .segments::before {
+  --pastel-ink:white;--pastel-normal-tint:25%;--pastel-state-tint:10%;
+  background:linear-gradient(90deg,
+    color-mix(in srgb,var(--pastel-start),var(--pastel-ink) var(--pastel-normal-tint)),
+    color-mix(in srgb,var(--pastel-mid),var(--pastel-ink) var(--pastel-normal-tint)),
+    color-mix(in srgb,var(--pastel-end),var(--pastel-ink) var(--pastel-normal-tint)));
+  content:'';display:block;width:var(--used);height:100%;border-radius:inherit
+}
+:root[data-theme=pastel][data-mode=dark][data-color-mode=vivid] .widget .segments::before {--pastel-normal-tint:30%}
+:root[data-theme=pastel][data-mode=light] .widget .segments::before {--pastel-ink:black;--pastel-normal-tint:55%;--pastel-state-tint:20%}
+:root[data-theme=pastel]:not([data-color-mode=mono]) .widget .quota-window:has(b:is([data-severity=warning],[data-severity=danger])) .segments::before {
+  --pastel-state:color-mix(in srgb,var(--level),var(--pastel-ink) var(--pastel-state-tint));
+  background:linear-gradient(90deg,color-mix(in srgb,var(--pastel-state) 92%,var(--pastel-start)),var(--pastel-state))
+}
+:root[data-theme=pastel][data-mode=light][data-color-mode=calm] .widget .quota-window:has(b[data-severity=danger]) .segments::before {--level:#9e1034}
 :root[data-theme=pastel] .widget .window-top b {color:var(--accent);font-weight:500}
 :root[data-theme=pastel] .widget .beacon {display:none}
 :root[data-theme=pastel] #widget.widget > footer.footer {display:none}
