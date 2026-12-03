@@ -61,7 +61,7 @@ The Rust command `set_autostart(enabled: bool)` writes/removes only `ai-usage.de
 
 ## Release drafts
 
-`aur/PKGBUILD` uses a local source release archive; `aur/PKGBUILD-bin` uses a local x86_64 AppImage. They are reviewable drafts, not published AUR packages. Public release URLs, archive layout, checksum, source license and version policy need release-owner input. No root LICENSE was found, so the drafts use `custom` and do not invent a license or download endpoint. The binary package installs the widget; install quotacore separately for panels. Flatpak is deferred; see `flatpak/README.md` for the host-service design required to preserve sandboxing.
+`aur/PKGBUILD` uses a local source release archive and `aur/PKGBUILD-bin` uses a local x86_64 AppImage. Both are drafts with placeholder checksums and legacy `custom` license fields. The project is [MIT licensed](../LICENSE). The [separate binary recipe](aur/ai-usage-widget-bin/PKGBUILD) targets a specific GitHub release. The binary package installs the widget. Install quotacore separately for panels. Flatpak is deferred. See the [Flatpak notes](flatpak/README.md) for the host-service design.
 
 Screenshot slots are documented in each integration README. Populate them only with fictional quota data after Claude's review.
 
