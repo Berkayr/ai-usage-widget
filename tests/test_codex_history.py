@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,9 +22,16 @@ class CodexHistoryTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.custom = self.home / "custom"
-        env = patch.dict(os.environ, {"CODEX_HOME": str(self.custom), "QUOTACORE_HOME": temp.name})
+        # The rollout fixtures expect UTC timestamps to fall on the same local calendar day.
+        env = patch.dict(os.environ, {
+            "CODEX_HOME": str(self.custom), "QUOTACORE_HOME": temp.name, "TZ": "UTC",
+        })
+        if hasattr(time, "tzset"):
+            self.addCleanup(time.tzset)
         env.start()
         self.addCleanup(env.stop)
+        if hasattr(time, "tzset"):
+            time.tzset()
         home = patch.object(Path, "home", return_value=self.home)
         home.start()
         self.addCleanup(home.stop)
@@ -194,7 +202,7 @@ class CodexHistoryTests(unittest.TestCase):
 
     def test_oversized_account_counter_does_not_hide_valid_quota_and_day(self):
         quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
-        today = NOW.astimezone().date().isoformat()
+        today = NOW.date().isoformat()
         usage = {
             "summary": {"lifetimeTokens": 10**400, "peakDailyTokens": 30},
             "dailyUsageBuckets": [{"startDate": today, "tokens": 30},

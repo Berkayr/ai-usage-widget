@@ -56,22 +56,25 @@ class CodexProviderTests(unittest.TestCase):
             "current_streak_days": None, "longest_streak_days": None,
         })
 
-    def test_account_history_uses_utc_day_after_midnight_in_live_and_cached_data(self):
+    def test_account_history_uses_utc_day_in_live_and_cached_data(self):
         class LocalTime(datetime):
-            def astimezone(self, tz=timezone(-timedelta(hours=8))):
-                return super().astimezone(tz)
+            def astimezone(self, tz=None):
+                return super().astimezone(local_zone if tz is None else tz)
 
-        self.clock.now.return_value = LocalTime(2026, 10, 20, 1, tzinfo=timezone.utc)
+        self.clock.now.return_value = LocalTime(2026, 10, 20, 10, 30, tzinfo=timezone.utc)
         today = {"date": "2026-10-20", "tokens": 9}
         future = {"date": "2026-10-21", "tokens": 100}
-        self.exchange.return_value = QUOTA, {"dailyUsageBuckets": [
-            {"startDate": row["date"], "tokens": row["tokens"]} for row in (today, future)
-        ]}
-        live = codex.read()
-        self.assertEqual(live["history"]["daily"], [today])
-        live["history"]["daily"].append(future)
-        self.exchange.return_value = QUOTA, None
-        self.assertEqual(codex.read(live)["history"]["daily"], [today])
+        for offset in (-12, 0, 14):
+            with self.subTest(utc_offset_hours=offset):
+                local_zone = timezone(timedelta(hours=offset))
+                self.exchange.return_value = QUOTA, {"dailyUsageBuckets": [
+                    {"startDate": row["date"], "tokens": row["tokens"]} for row in (today, future)
+                ]}
+                live = codex.read()
+                self.assertEqual(live["history"]["daily"], [today])
+                live["history"]["daily"].append(future)
+                self.exchange.return_value = QUOTA, None
+                self.assertEqual(codex.read(live)["history"]["daily"], [today])
 
     def test_corrupt_local_history_cache_is_recomputed(self):
         self.settings["local_history"] = True
@@ -90,7 +93,7 @@ class CodexProviderTests(unittest.TestCase):
 
     def test_stale_quota_survives_malformed_account_history_rows(self):
         self.exchange.side_effect = OSError
-        day = {"date": NOW.astimezone().date().isoformat(), "tokens": 9}
+        day = {"date": NOW.date().isoformat(), "tokens": 9}
         prev = {"windows": [{"id": "primary", "used_percent": 6}], "captured_at": NOW.isoformat(),
                 "history": {"scope": "account", "daily": [day, None, {"date": 10}, dict(day, tokens=10**400)],
                             "summary": {"lifetime_tokens": 10**400, "peak_daily_tokens": 9}}}
