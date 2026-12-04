@@ -2,6 +2,13 @@
 
 Notable changes are recorded here.
 
+## [0.4.1](https://github.com/Berkayr/ai-usage-widget/compare/v0.4.0...v0.4.1) (2026-12-04)
+
+
+### Documentation
+
+* correct README and repository docs ([76e4a3a](https://github.com/Berkayr/ai-usage-widget/commit/76e4a3ae66ed536d6b2989236df1bdfec2d810e0))
+
 ## [0.4.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.3.0...v0.4.0) (2026-12-01)
 
 
