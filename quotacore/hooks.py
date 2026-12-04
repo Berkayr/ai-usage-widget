@@ -11,29 +11,10 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from .claude_observation import MAX_HOOK_INPUT, parse_claude_limits as _claude
+from .numbers import number
 from .paths import atomic_json, data_path, file_lock, read_json_store
-from .providers.common import number, timestamp
 from .providers.gemini import snapshot_path, windows_from_usage, write_snapshot
-
-
-def _claude(payload: Any) -> dict[str, Any] | None:
-    if not isinstance(payload, dict):
-        return None
-    limits = payload.get("rate_limits")
-    if not isinstance(limits, dict):
-        return None
-    output: dict[str, Any] = {"epoch": datetime.now(timezone.utc).timestamp()}
-    for source, target in (("five_hour", "five"), ("seven_day", "seven")):
-        value = limits.get(source)
-        if not isinstance(value, dict):
-            continue
-        pct = value.get("used_percentage")
-        if isinstance(pct, (int, float)) and not isinstance(pct, bool) and 0 <= pct <= 100:
-            output[target] = float(pct)
-            reset = value.get("resets_at")
-            if isinstance(reset, (int, float)) and timestamp(reset) is not None:
-                output[target + "_reset"] = float(reset)
-    return output if "five" in output or "seven" in output else None
 
 
 def _agy(payload: Any) -> dict[str, Any] | None:
@@ -63,7 +44,6 @@ def _write_claude_observation(result: dict[str, Any]) -> None:
         atomic_json(path, result)
 
 
-MAX_HOOK_INPUT = 1024 * 1024
 MAX_CHAIN_OUTPUT = 64 * 1024
 CHAIN_TIMEOUT = 5
 

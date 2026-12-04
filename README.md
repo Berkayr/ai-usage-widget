@@ -10,7 +10,9 @@
 
 ## Install
 
-**v0.4.0** · [Release downloads](https://github.com/Berkayr/ai-usage-widget/releases/latest) · [CI workflow](.github/workflows/ci.yml) · [MIT](LICENSE)
+[Download the latest release](https://github.com/Berkayr/ai-usage-widget/releases/latest) · [MIT](LICENSE)
+
+[![CI status on main](https://github.com/Berkayr/ai-usage-widget/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Berkayr/ai-usage-widget/actions/workflows/ci.yml)
 
 | Platform (x64) | Install |
 | --- | --- |
@@ -50,6 +52,20 @@ Open Vite's displayed URL with `?sample` to see fictional data. For a native sou
 - **Clear failure states.** Cached and unavailable data remain distinguishable; see the [state gallery](docs/screenshots/states.png). Missing quota never becomes a reassuring zero.
 - **A shared local core.** Desktop and panel readers use the same snapshot, with [Windows and Linux panel layouts](docs/screenshots/taskbar-light.png).
 - **Optional quota pacing.** The CLI labels usage as SAVE, NORMAL, SPARE, LAST_CALL or UNKNOWN; [pacing documentation](docs/pace.md) explains ceilings and stale-data handling.
+- **Works as a Claude Code statusline.** Show quotas in the editor or a terminal bar with [`quotacore statusline`](docs/statusline.md).
+
+### Claude Code statusline
+
+With `quotacore` on your PATH, add this entry to `~/.claude/settings.json`.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "quotacore statusline --provider claude,codex --no-color"
+  }
+}
+```
 
 ## Make it yours
 
@@ -93,6 +109,8 @@ Choose a quiet Calm look, colorful Vivid palettes or pure black and white Mono. 
 In **Settings → General → Widget content**, turn on **Show all limits** to inspect additional provider quotas, balances and credits. Open **All limits** or the **more limits** disclosure on the widget. The setting defaults to off and carries forward your previous **Show extra windows** choice. Pool choices under **Settings → Providers → Limits and pools** still apply.
 
 The Codex section shows your available reset credits and the earliest upcoming expiry reported by Codex, with a count badge on wide Portrait cards when space allows.
+
+In **Settings → General → Widget content**, turn on **Show local reset time** to see when quotas reset in your time zone, for example `resets 14:30` or `resets tomorrow 02:10`.
 
 ### Know when data needs attention
 

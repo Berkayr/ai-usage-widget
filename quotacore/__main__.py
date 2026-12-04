@@ -14,7 +14,6 @@ from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path,
                     edit_config, file_lock, load_config, read_json_store)
 from .providers import METADATA, PROVIDERS
 from .schema import provider_record, snapshot
-from .pace import calculate_pace, reset_events
 from .consent import DISCLOSURES
 
 
@@ -135,6 +134,8 @@ def daemon(interval: int) -> int:
 
 
 def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
+    from .pace import calculate_pace, reset_events
+
     config_path = data_path("pace.json")
     state_path = data_path("pace-state.json")
     try:
@@ -193,6 +194,12 @@ def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    # Keep the frequently invoked statusline independent of queue startup.
+    if argv and argv[0] == "statusline":
+        from .statusline import cli
+        return cli(argv[1:])
+
     parser = argparse.ArgumentParser(prog="quotacore")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -200,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     bar_parser.add_argument("--format", choices=("plain", "waybar", "polybar", "i3blocks", "json"), default="plain")
     bar_parser.add_argument("--providers", help="comma-separated IDs; defaults to all OK/STALE providers")
     bar_parser.add_argument("--window", choices=("session", "weekly", "both"), default="session")
+    sub.add_parser("statusline", help="show offline quota usage on one line")
     quote_parser = sub.add_parser("quote", help="explicitly request daily Wikiquote cards")
     quote_parser.add_argument("--mode", choices=("qotd", "born", "died", "on-this-day", "mixed"), default="qotd")
     quote_parser.add_argument("--json", action="store_true")

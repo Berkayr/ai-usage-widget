@@ -10,6 +10,13 @@ test('gallery audit detects internal holes and trailing canvas',()=>{
  assert.equal(largestEmptyRectangle({width:100,height:100,rects:[{x:0,y:0,width:100,height:100}]}).ratio,0);
 });
 
+test('README follows the latest release and main CI status', async () => {
+ const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+ assert.match(readme, /\]\(https:\/\/github\.com\/Berkayr\/ai-usage-widget\/releases\/latest\)/);
+ assert.doesNotMatch(readme, /ai-usage-widget\/releases\/(?:download|tag)\/v\d|\*\*v\d+\.\d+\.\d+\*\*/);
+ assert.ok(readme.includes('/actions/workflows/ci.yml/badge.svg?branch=main'));
+});
+
 async function markdown(dir) {
  const entries=await readdir(dir,{withFileTypes:true});
  return (await Promise.all(entries.filter(e=>!['node_modules','.git','gorevler','target','dist','checks'].includes(e.name)).map(e=>e.isDirectory()?markdown(resolve(dir,e.name)):e.name.endsWith('.md')?[resolve(dir,e.name)]:[]))).flat();

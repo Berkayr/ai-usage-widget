@@ -9,5 +9,8 @@ description = "Cross-platform AI subscription quota snapshot core"
 requires-python = ">=3.10"
 dependencies = []
 
+[project.scripts]
+quotacore = "quotacore.__main__:main"
+
 [tool.setuptools.packages.find]
 include = ["quotacore*"]
