@@ -79,6 +79,7 @@ const descriptions = {
   'history-machines':'Shown only when 2+ computers are found',
   'start-at-login':'Open the widget when you sign in.',
   'show-extra-windows':'Include additional quotas and credits reported by your providers.',
+  'local-reset-time':'Show when quotas reset in your local time.',
   'separate-pools':'Give each visible additional pool its own provider card.',
   'quote-enabled':'Fetch a daily quote when enabled; see the privacy note below.',
   'quote-position':'Place the quote above or below usage.',

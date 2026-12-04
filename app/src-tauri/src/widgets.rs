@@ -162,7 +162,7 @@ fn overridable(key: &str) -> bool {
         | "backgroundOpacity" | "colorMode" | "dotCount" | "accentEdge"
         | "historyEnabled" | "historyMode" | "historyCost" | "historyModels"
         | "historyHeatmap" | "historyMachines" | "historyPanelLayout" | "historyPanelOpen" | "showExtraWindows"
-        | "limitVisibility" | "separatePools"
+        | "limitVisibility" | "separatePools" | "localResetTime"
         | "widgetProviders" | "featuredProvider" | "featuredPosition"
         | "quoteEnabled" | "quoteMode" | "quotePosition" | "quoteNavigation")
 }

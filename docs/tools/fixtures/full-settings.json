@@ -61,6 +61,7 @@
   "fineTune": 82.0,
   "position": "Free",
   "showExtraWindows": true,
+  "localResetTime": true,
   "limitVisibility": {
     "gemini/claude-and-gpt-models": true
   },

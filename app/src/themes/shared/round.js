@@ -1,6 +1,6 @@
 import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
-import { escapeHtml as esc, pctOf, countdown, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
+import { escapeHtml as esc, pctOf, resetLabel, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
 import { createRenderer } from './render.js';
 const renderers = new Map();
 // Width, cap and segmentation form a stable signature for each dial theme.
@@ -50,10 +50,10 @@ function secondaryRowsText(hero) {
   // The center fits one line; the rings carry the remaining windows.
   return others.slice(0, 1).map(w => `${esc(shortWindowLabel(w, separateCard))} ${formatPct(w)}`).join('');
 }
-function center(hero, count, providers) {
+function center(hero, count, localResetTime) {
   if (!hero) return `<div class="dial-safe"><strong class="dial-number">—</strong><div class="dial-name">${count?'ALL PROVIDERS':'NO ACTIVE PROVIDERS'}</div><small class="dial-reset">${count?'Select a featured provider':'Choose providers in Settings'}</small></div>`;
   const value = usage(hero.w);
-  return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset">${esc(countdown(hero.w?.resets_at))}</small></div>`;
+  return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset">${esc(resetLabel(hero.w?.resets_at, localResetTime))}</small></div>`;
 }
 function quotaTracks(providers, items) {
   if (providers.length !== 1) return items;
@@ -66,7 +66,7 @@ function quotaTracks(providers, items) {
 }
 function renderPill(root, snapshot, settings) {
   if (!renderers.has(settings.theme)) renderers.set(settings.theme, createRenderer(settings.theme));
-  renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows });
+  renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows, localResetTime: settings.localResetTime === true });
 }
 export function renderRound(root, snapshot, settings) {
   const providers = snapshot?.providers || [];
@@ -81,7 +81,7 @@ export function renderRound(root, snapshot, settings) {
   const core = settings.theme === 'reactor' ? '<div class="reactor-core" aria-hidden="true"></div>' : '';
   const description = tracks.map(({p,w}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%`).join(', ');
   const width = style.width * (settings.colorMode === 'vivid' ? 1.12 : 1);
-  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,providers)}</div>`;
+  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color)}${center(hero,providers.length,settings.localResetTime === true)}</div>`;
 }
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {

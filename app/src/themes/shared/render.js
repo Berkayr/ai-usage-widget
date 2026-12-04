@@ -1,7 +1,7 @@
 import { providerLogo } from '../../icons/provider-logos.js';
 import { providerEmptyState, hasMeterData } from './provider-state.js';
 import { safeState } from './safety.js';
-import { escapeHtml as esc, severity, countdown, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
+import { escapeHtml as esc, severity, resetLabel, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
 
 function pace(window) {
   // Match quotacore's documented session/weekly lengths; unknown intervals
@@ -22,12 +22,12 @@ function meter(window, type) {
   const count = dotCount(), active = pct === null ? 0 : Math.round(pct * count / 100);
   return `<div class="segments ${type} ${pct === null ? 'unknown' : ''}" style="${style}" role="img" aria-label="${label}">${Array.from({length: count}, (_,i) => `<i class="${i < active ? `on ${pct >= 50 && i >= Math.floor(count / 2) - 1 ? 'threshold' : ''}` : ''}"></i>`).join('')}${type === 'minimal-pace' && elapsed !== null ? `<em style="left:${elapsed}%" title="${Math.round(elapsed)}% of interval elapsed"></em>` : ''}</div>`;
 }
-function row(window, type, separateCard = false) {
+function row(window, type, separateCard, localResetTime) {
   const pct = pctOf(window), elapsed = pace(window);
   const text = document.documentElement.dataset?.shape === 'pill'
     ? (!separateCard && window?.pool?.id && window.pool.id !== 'main' ? shortWindowLabel(window, false) : ({session:'5h',weekly:'W'}[window.kind] || shortWindowLabel(window, separateCard)))
     : shortWindowLabel(window, separateCard);
-  return `<div class="quota-window" data-kind="${esc(window.kind || 'quota')}"><div class="window-top"><span>${esc(text)}</span><b data-severity="${pct === null ? 'unknown' : severity(pct)}">${pct === null ? '—' : `${window.estimated ? '~' : ''}${Math.round(pct)}%`}</b></div>${meter(window,type)}<div class="window-bottom"><span class="pace" title="Usage compared with elapsed interval">${type === 'minimal-pace' ? (elapsed !== null && pct !== null ? `${pct - elapsed >= 0 ? '+' : ''}${Math.round(pct - elapsed)} pp<span class="pace-context"> vs elapsed</span>` : 'Pace unavailable') : ''}</span><span class="reset">${esc(countdown(window.resets_at))}</span></div></div>`;
+  return `<div class="quota-window" data-kind="${esc(window.kind || 'quota')}"><div class="window-top"><span>${esc(text)}</span><b data-severity="${pct === null ? 'unknown' : severity(pct)}">${pct === null ? '—' : `${window.estimated ? '~' : ''}${Math.round(pct)}%`}</b></div>${meter(window,type)}<div class="window-bottom"><span class="pace" title="Usage compared with elapsed interval">${type === 'minimal-pace' ? (elapsed !== null && pct !== null ? `${pct - elapsed >= 0 ? '+' : ''}${Math.round(pct - elapsed)} pp<span class="pace-context"> vs elapsed</span>` : 'Pace unavailable') : ''}</span><span class="reset">${esc(resetLabel(window.resets_at, localResetTime))}</span></div></div>`;
 }
 function rings(windows, separateCard = false) {
   const rank = w => w.kind === 'session' ? 0 : w.kind === 'weekly' ? 1 : 2;
@@ -45,7 +45,7 @@ function rings(windows, separateCard = false) {
   }).join('')}</svg><div class="ring-center"><strong data-severity="${pct === null ? 'unknown' : severity(pct)}">${pct === null ? '—' : Math.round(pct)+'%'}</strong></div></div><small class="ring-secondary" title="${esc(summary)}">${esc(summary)}</small>`;
 }
 export function createRenderer(type) {
-  return (root, snapshot, { noData = false, showExtraWindows = false, resetCredits } = {}) => {
+  return (root, snapshot, { noData = false, showExtraWindows = false, resetCredits, localResetTime = false } = {}) => {
     const providers = (Array.isArray(snapshot?.providers) ? snapshot.providers : []).filter(p => !hiddenStates.has(String(p.state).toUpperCase()));
     root.innerHTML = providers.map(p => {
       const state = safeState(p.state);
@@ -59,7 +59,7 @@ export function createRenderer(type) {
       const name = providerNames[String(p.id).toLowerCase()] || p.label || p.id || 'Provider';
       const meters = (Array.isArray(p.meters) ? p.meters : []).filter(hasMeterData).map(m => `<div class="balance-row"><span>${esc(m.label || 'Balance')}</span><b>${Number.isFinite(m.remaining) ? (m.unit === 'USD' ? '$'+m.remaining.toFixed(2) : `${esc(m.remaining)} ${esc(m.unit)}`) : Number.isFinite(m.used) ? (m.unit === 'USD' ? '$'+m.used.toFixed(2)+' used' : `${esc(m.used)} ${esc(m.unit)} used`) : Number.isFinite(m.limit) ? (m.unit === 'USD' ? '$'+m.limit.toFixed(2)+' limit' : `${esc(m.limit)} ${esc(m.unit)} limit`) : '—'}</b></div>`).join('');
       const empty = providerEmptyState(p, windows.length > 0 || Boolean(meters));
-      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${badge}<small class="heading-reset">${esc(countdown(windows.find(w=>w.kind==='session')?.resets_at))}</small></div>${type === 'circular-rings' ? rings(windows, separateCard) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, separateCard)).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}</article>`;
+      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${badge}<small class="heading-reset">${esc(resetLabel(windows.find(w=>w.kind==='session')?.resets_at, localResetTime))}</small></div>${type === 'circular-rings' ? rings(windows, separateCard) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, separateCard, localResetTime)).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}</article>`;
     }).join('') || `<div class="no-data"><strong>${noData ? 'NO DATA YET' : 'NO ACTIVE PROVIDERS'}</strong><small>${noData ? 'Waiting for the first reading' : 'Open Settings, then Providers'}</small></div>`;
   };
 }

@@ -853,6 +853,13 @@ try {
       results.testedCount++;
     }
 
+    const localResetTime = $s('input#local-reset-time');
+    localResetTime.click();
+    await settle();
+    expect(bus.previews.at(-1)?.localResetTime === true, 'local-reset-time', 'Local reset time previewed');
+    expect($w('.reset')?.textContent.startsWith('resets '), 'local-reset-time', 'Widget displays local reset time');
+    results.testedCount++;
+
     // 11. Widget Controls and Shortcuts
     // Gear button
     const gearBtn = $w('button#gear');
@@ -952,8 +959,10 @@ try {
   })()`);
 
   await b.evaluate(`(async()=>{const d=document.querySelector('#settings-frame').contentDocument;d.querySelector('[data-category=shape-size]').click();d.querySelector('[data-shape=landscape]').click();d.querySelector('[data-category=providers]').click();d.querySelector('#featured-provider').scrollIntoView({block:'center'});document.querySelector('#widget-frame').contentDocument.querySelector('#context-menu').hidden=true;await new Promise(r=>setTimeout(r,100));})()`);
-  const capture=await b.cdp('Page.captureScreenshot',{format:'png'});
-  await writeFile('/tmp/ai-usage-control-effects.png',Buffer.from(capture.data,'base64'));
+  if (!process.env.SKIP_AUDIT_SCREENSHOTS) {
+    const capture=await b.cdp('Page.captureScreenshot',{format:'png'});
+    await writeFile('/tmp/ai-usage-control-effects.png',Buffer.from(capture.data,'base64'));
+  }
   console.log('Control Effects Audit Completed:');
   console.log(`- Total Inventory Entries: ${suiteResult.totalInInventory}`);
   console.log(`- Scenario operations (not unique control coverage): ${suiteResult.testedCount}`);

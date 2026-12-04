@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {countdown, dots, pctOf, severity, shortWindowLabel} from '../app/src/themes/dot-matrix/render.js';
+import {execFileSync} from 'node:child_process';
 import {colorContrast, defaultProviderColors, providerColors, providerIndex} from '../app/src/themes/shared/identity.js';
 
 test('quota percentages preserve unknown data and clamp finite observations', () => {
@@ -35,6 +36,23 @@ test('reset countdown distinguishes pending refresh from day, hour and minute la
   assert.equal(countdown(after(1439)), '23h 59m');
   assert.equal(countdown(after(1440)), '1d 0h');
   assert.equal(countdown(after(1561)), '1d 2h');
+});
+
+test('local reset time follows the time zone, calendar day and locale', () => {
+  const module = new URL('../app/src/themes/dot-matrix/render.js', import.meta.url);
+  const labels = (zone, locale, now, dates) => JSON.parse(execFileSync(process.execPath,
+    ['--input-type=module', '-e', `
+      import {resetLabel} from ${JSON.stringify(module.href)};
+      const now = Date.parse(${JSON.stringify(now)});
+      console.log(JSON.stringify(${JSON.stringify(dates)}.map(value => resetLabel(value, true, now))));
+    `], {env: {...process.env, TZ: zone, LANG: locale, LC_ALL: locale}, encoding: 'utf8'}));
+  const now = '2026-12-01T22:30:00Z';
+  const dates = ['2026-12-01T23:10:00Z', '2026-12-03T08:00:00Z', now, null, 'invalid'];
+  assert.deepEqual(labels('Europe/Warsaw', 'en_GB.UTF-8', now, dates),
+    ['resets tomorrow 00:10', 'resets Thu 09:00', 'Awaiting refresh', 'RESET UNKNOWN', 'RESET UNKNOWN']);
+  assert.deepEqual(labels('America/New_York', 'en_US.UTF-8', now, dates.slice(0, 1)), ['resets 06:10 PM']);
+  assert.deepEqual(labels('Europe/Warsaw', 'en_GB.UTF-8', '2026-03-28T22:45:00Z', ['2026-03-29T01:10:00Z']),
+    ['resets tomorrow 03:10']);
 });
 
 test('quota labels include a secondary pool only where it needs identification', () => {

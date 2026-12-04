@@ -329,6 +329,7 @@ test('the All limits preview preserves Codex reset times in projected meters', (
   const html = limitsMarkup(groups, now);
   assert.ok(html.includes('<strong>5-hour</strong>'));
   assert.match(html, /<time datetime="[^"]+" title="[^"]+">3h 28m<\/time>/);
+  assert.match(limitsMarkup(groups, now, true), /<time datetime="[^"]+" title="[^"]+">resets [^<]+<\/time>/);
   assert.doesNotMatch(html, /Reset time unavailable/);
 });
 

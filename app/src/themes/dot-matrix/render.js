@@ -1,4 +1,5 @@
 import { escapeHtml } from '../shared/safety.js';
+import { resetClock } from '../../limits.js';
 const hiddenStates = new Set(['DISABLED', 'NOT_INSTALLED']);
 const providerNames = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 'Copilot', openrouter: 'OpenRouter', deepseek: 'DeepSeek', jetbrains: 'JetBrains', zai: 'Z.ai', moonshot: 'Kimi', siliconflow: 'SiliconFlow', openai_admin: 'OpenAI API', anthropic_admin: 'Anthropic API' };
 
@@ -15,6 +16,9 @@ function countdown(value, now = Date.now()) {
   const minutes = Math.floor(delta / 60000);
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
+}
+export function resetLabel(value, localResetTime, now = Date.now()) {
+  return (localResetTime && resetClock(value, now)) || countdown(value, now);
 }
 function dots(pct, quotaWindow = {}, count = dotCount()) {
   if (!Number.isFinite(pct)) return `<div class="dot-bar unknown" aria-label="Usage unknown">${'<i></i>'.repeat(count)}</div>`;

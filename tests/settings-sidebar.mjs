@@ -93,6 +93,14 @@ test('Settings sidebar browser behavior', async t => {
     check(native.saves.at(-1).showExtraWindows === true, 'All limits retains the legacy setting key');
     await native.emit('settings-reopened');
     check(allLimits.checked, 'Previously saved true reopens enabled');
+    const localReset = $('#local-reset-time');
+    check(!localReset.checked, 'Local reset time defaults off for existing settings');
+    localReset.click(); await wait();
+    check(native.previews.at(-1).localResetTime === true, 'Local reset time previews before Save');
+    $('#save').click(); await wait();
+    check(native.saves.at(-1).localResetTime === true, 'Local reset time is saved');
+    await native.emit('settings-reopened');
+    check(localReset.checked, 'Local reset time reopens enabled');
     allLimits.click(); $('#revert').click(); await wait();
     check(allLimits.checked && native.previews.at(-1).showExtraWindows === true, 'Discard restores saved All limits');
     allLimits.click(); $('#save').click(); await wait();

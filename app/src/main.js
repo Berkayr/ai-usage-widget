@@ -250,7 +250,7 @@ function draw(snapshot, noData = false) {
     const resetCredits = settings.shape === 'portrait' && limitsTrigger
       ? limitGroups.find(g => g.provider.id === 'codex')?.pools.find(p => p.id === 'main')
         ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale)?.remaining : undefined;
-    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData, resetCredits });
+    (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData, resetCredits, localResetTime: settings.localResetTime === true });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);
       card.style.setProperty('--provider-identity',`var(--provider-${index})`);
@@ -399,7 +399,7 @@ function updateAllLimits(providers) {
   limitGroups = visibleLimitMeters(providers, settings);
   if (limitsPanel) {
     const list = limitsPanel.querySelector('.all-limits-list');
-    const markup = limitsMarkup(limitGroups);
+    const markup = limitsMarkup(limitGroups, Date.now(), settings.localResetTime === true);
     if (list.innerHTML !== markup) {
       const scroll = list.scrollTop;
       list.innerHTML = markup;
@@ -424,7 +424,7 @@ function openAllLimits(allowInline = false) {
   limitsPanel.id = 'all-limits-panel';
   limitsPanel.setAttribute('aria-labelledby', 'all-limits-title');
   limitsPanel.innerHTML = `<header><h2 id="all-limits-title">All limits</h2><button type="button">Close</button></header>
-    <div class="all-limits-list" tabindex="0">${limitsMarkup(limitGroups)}</div>`;
+    <div class="all-limits-list" tabindex="0">${limitsMarkup(limitGroups, Date.now(), settings.localResetTime === true)}</div>`;
   limitsPanel.querySelector('button').onclick = closeAllLimits;
   limitsPanel.addEventListener('cancel', event => { event.preventDefault(); closeAllLimits(); });
   $('#widget').append(limitsPanel);

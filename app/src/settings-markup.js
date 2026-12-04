@@ -82,6 +82,8 @@ export const settingsMarkup = `
     </label>
     <label class="toggle-setting">Show all limits<input id="show-extra-windows" type="checkbox">
     </label>
+    <label class="toggle-setting">Show local reset time<input id="local-reset-time" type="checkbox">
+    </label>
     <label class="toggle-setting">Start at login<input id="start-at-login" type="checkbox" disabled>
     </label>
     <p id="autostart-status" class="setting-note" role="status" hidden>

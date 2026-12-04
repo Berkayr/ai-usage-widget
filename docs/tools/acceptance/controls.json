@@ -1155,6 +1155,15 @@
     "selector": "input#show-extra-windows"
   },
   {
+    "id": "local-reset-time",
+    "where": "general",
+    "setting": "localResetTime",
+    "effect": "Displays upcoming quota resets in local clock time",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#local-reset-time"
+  },
+  {
     "id": "size-mode",
     "where": "layout",
     "setting": "sizeMode",

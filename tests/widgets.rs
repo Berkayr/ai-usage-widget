@@ -21,8 +21,10 @@ fn legacy_fixture_adds_layout_default_and_preserves_other_bytes_and_omits_empty_
     assert_eq!(settings.history.history_panel_layout, "stacked");
     assert!(settings.limit_visibility.is_empty());
     assert!(!settings.separate_pools);
+    assert!(!settings.local_reset_time);
     let expected = std::str::from_utf8(bytes).unwrap()
         .replace("\"historyPanelOpen\": false,", "\"historyPanelOpen\": false,\n  \"historyPanelLayout\": \"stacked\",")
+        .replace("\"sizeMode\":", "\"localResetTime\": false,\n  \"sizeMode\":")
         .replace("\"showExtraWindows\": true,", "\"showExtraWindows\": true,\n  \"limitVisibility\": {},\n  \"separatePools\": false,");
     assert_eq!(serde_json::to_vec_pretty(&settings).unwrap(), expected.as_bytes());
     let mut with_empty: Value = serde_json::from_slice(bytes).unwrap();
@@ -47,6 +49,7 @@ fn effective_and_split_round_trip_without_mutating_root() {
     changed.history.history_cost = false;
     changed.history.history_panel_layout = "single".into();
     changed.separate_pools = true;
+    changed.local_reset_time = true;
     changed.limit_visibility.insert("gemini/claude-and-gpt-models".into(), true);
     let saved = split(&root,"side-2",&changed).unwrap();
     let mut actual = value(&effective(&saved,"side-2").unwrap());

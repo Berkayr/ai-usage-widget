@@ -2,6 +2,19 @@ const MAX_VISIBILITY_KEYS = 256;
 const MAX_KEY_LENGTH = 128;
 export const RESET_CREDIT_METER_ID = 'meter/main/reset-credits';
 
+export function resetClock(value, now) {
+  if (!value) return null;
+  const reset = new Date(value);
+  if (!(reset.getTime() > now)) return null;
+  const today = new Date(now);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = reset.toDateString();
+  const prefix = day === today.toDateString() ? '' : day === tomorrow.toDateString() ? 'tomorrow '
+    : `${reset.toLocaleDateString(undefined, {weekday: 'short'})} `;
+  return `resets ${prefix}${reset.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}`;
+}
+
 export function poolOf(window, provider) {
   const rawId = window?.pool?.id;
   if (typeof rawId === 'string' && rawId.trim()) {

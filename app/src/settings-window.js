@@ -94,6 +94,7 @@ export const defaults = {
   placementEditing : false,
   lockPosition : true,
   showExtraWindows : false,
+  localResetTime : false,
   limitVisibility : {},
   separatePools : false,
   taskbar : {
@@ -259,7 +260,7 @@ sections.theme.append($('.theme-section'), $('.look-section'));
 for (const id of ['appearance', 'palette', 'accent', 'background',
                   'widget-opacity', 'background-opacity'])
   move(id, 'colors');
-for (const id of ['scale', 'position', 'fit-height', 'show-extra-windows'])
+for (const id of ['scale', 'position', 'fit-height', 'show-extra-windows', 'local-reset-time'])
   move(id, 'layout');
 sections.layout.append($('.scale-presets'));
 sections.layout.insertAdjacentHTML(
@@ -568,7 +569,7 @@ $('.look-section').remove();
 $('.theme-section legend').classList.remove('sr-only');
 $('.theme-section legend').textContent = 'Theme';
 sectionBlock(sections.general, 'Startup', [control('start-at-login'), $('#autostart-status')]);
-sectionBlock(sections.general, 'Widget content', [control('show-extra-windows')]);
+sectionBlock(sections.general, 'Widget content', [control('show-extra-windows'), control('local-reset-time')]);
 sections.quote.append(...sections['quote-content'].children);
 sections.layout.querySelector('h1').remove();
 sections['shape-size'].append(...sections.layout.children);
@@ -869,6 +870,7 @@ export const bindings = {
   position : 'position',
   'fit-height' : 'fitHeight',
   'show-extra-windows' : 'showExtraWindows',
+  'local-reset-time' : 'localResetTime',
   'separate-pools' : 'separatePools',
   'taskbar-enabled' : 'taskbar.enabled',
   'taskbar-style' : 'taskbar.style',

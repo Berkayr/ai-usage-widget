@@ -41,7 +41,7 @@ Overrides accept only `theme`, `shape`, `scale`, `sizePreset`, `fineTune`,
 `appearance`, `palette`, `accent`, `background`, `widgetOpacity`,
 `backgroundOpacity`, `colorMode`, `dotCount`, `accentEdge`, `historyEnabled`,
 `historyMode`, `historyCost`, `historyModels`, `historyHeatmap`, `historyMachines`,
-`historyPanelLayout`, `historyPanelOpen`, `showExtraWindows`, `limitVisibility`,
+`historyPanelLayout`, `historyPanelOpen`, `showExtraWindows`, `localResetTime`, `limitVisibility`,
 `separatePools`, `widgetProviders`, `featuredProvider`, `featuredPosition`,
 `quoteEnabled`, `quoteMode`, `quotePosition`, `quoteNavigation`,
 `position`, `lockPosition`, `placementEditing`, `reservedTop`, `reservedBottom`,
@@ -88,6 +88,7 @@ Older application versions discard `widgets` when saving the settings file.
 | `fitHeight` | `true` | Resize to content height. Width still controls the responsive layout. |
 | `position` | `Top right` | Top/Bottom + left/right corners, or `Free` where supported. |
 | `showExtraWindows` | `false` | Enable the widget details view and include eligible extra provider quotas and credits in panel tooltips. |
+| `localResetTime` | `false` | **Settings → General → Widget content → Show local reset time** replaces countdowns in quota cards and All limits with the local clock time. The display follows the system locale and time zone and labels resets after midnight with `tomorrow` or the weekday. |
 | `limitVisibility` | `{}` | Per-pool overrides keyed as `<provider>/<pool>` (`true` to show, `false` to hide, absent for automatic); non-boolean values are ignored. |
 | `separatePools` | `false` | Show each visible non-main pool as its own card next to its base provider. |
 | `linux` | See below | Linux layer-shell controls; hidden when unsupported. |
