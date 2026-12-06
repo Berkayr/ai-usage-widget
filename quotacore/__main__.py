@@ -309,7 +309,7 @@ def daemon(interval: int) -> int:
             time.sleep(min(1800, max(30, interval)))
 
 
-def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
+def _pace(snapshot_value: dict, *, no_log: bool, mode: str, persist: bool = True) -> int:
     config_path = data_path("pace.json")
     state_path = data_path("pace-state.json")
     try:
@@ -334,13 +334,13 @@ def _pace(snapshot_value: dict, *, no_log: bool, mode: str) -> int:
         samples = read_samples(now)
     report = calculate_pace(snapshot_value, now=now, ceilings=ceilings, previous_profiles=previous_profiles,
                             max_age_minutes=max_age_minutes, forecast_samples=samples)
-    if not no_log:
+    if persist and not no_log:
         log_path = data_path("pace-log.jsonl")
         events = reset_events(report, previous_record)
         from .history import append_history
         append_history(log_path, [{"event": "run", **report}, *events])
         atomic_json(state_path, {"profiles": {p["id"]: p["profile"] for p in report["providers"]}, "last": report})
-    else:
+    elif persist:
         atomic_json(state_path, {"profiles": {p["id"]: p["profile"] for p in report["providers"]}, "last": previous_record})
     report = printable_snapshot(report)
     if mode == "json":
@@ -501,9 +501,10 @@ def _run(argv: list[str] | None) -> int:
     pace_mode = pace_parser.add_mutually_exclusive_group()
     pace_mode.add_argument("--json", action="store_true")
     pace_mode.add_argument("--line", action="store_true")
-    pace_parser.add_argument("--from-file")
-    pace_parser.add_argument("--no-log", action="store_true", help="skip history appends; still update pace state")
-    pace_parser.add_argument("--purge", action="store_true", help="delete pace history, state and stored quota history without collecting")
+    pace_source = pace_parser.add_mutually_exclusive_group()
+    pace_source.add_argument("--from-file", help="evaluate a saved snapshot without writing pace history or state")
+    pace_parser.add_argument("--no-log", action="store_true", help="for live collection, skip history appends; still update pace state")
+    pace_source.add_argument("--purge", action="store_true", help="delete pace history, state and stored quota history without collecting")
     from . import queue
     queue_parser = queue.register(sub)
     args = parser.parse_args(argv)
@@ -629,7 +630,8 @@ def _run(argv: list[str] | None) -> int:
         if args.purge:
             _purge_pace()
             return 0
-        if args.from_file:
+        replay = args.from_file is not None
+        if replay:
             try:
                 with open(args.from_file, encoding="utf-8") as handle:
                     value = json.load(handle)
@@ -638,7 +640,8 @@ def _run(argv: list[str] | None) -> int:
                 return 2
         else:
             value = collect()
-        return _pace(value, no_log=args.no_log, mode="json" if args.json else "line" if args.line else "table")
+        return _pace(value, no_log=args.no_log, mode="json" if args.json else "line" if args.line else "table",
+                     persist=not replay)
     return 0
 
 

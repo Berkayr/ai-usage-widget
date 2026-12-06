@@ -287,7 +287,54 @@ class StatuslineTests(unittest.TestCase):
             for mode in ([], ["--json"]):
                 output = self.run_cli("pace", "--from-file", str(self.root / "snapshot.json"), *mode)
                 self.assertNotIn("fictionalteam", output.lower())
-            self.assertIn("fictionalteam", (self.root / "pace-log.jsonl").read_text())
+            self.assertFalse((self.root / "pace-log.jsonl").exists())
+        self.assertFalse((self.root / "pace-state.json").exists())
+        value = json.loads((self.root / "snapshot.json").read_bytes())
+        with patch.object(cli, "collect", return_value=value), redirect_stdout(io.StringIO()), \
+             patch.dict(os.environ, AI_USAGE_DESKTOP_SETTINGS=str(settings)):
+            self.assertEqual(cli.main(["pace", "--json"]), 0)
+        self.assertIn("fictionalteam", (self.root / "pace-log.jsonl").read_text())
+
+    def test_pace_replay_preserves_live_history_and_hysteresis(self):
+        def snapshot(used, reset_minutes=5040):
+            quota = window("weekly", "weekly", used, reset_minutes, window_minutes=10080)
+            return {"providers": [{"id": "codex", "state": "OK", "windows": [quota]}]}
+
+        def live(value):
+            stdout = io.StringIO()
+            with patch.object(cli, "collect", return_value=value), redirect_stdout(stdout):
+                self.assertEqual(cli.main(["pace", "--json"]), 0)
+            return json.loads(stdout.getvalue())["providers"][0]["profile"]
+
+        with patch.object(cli, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = NOW
+            for options in (None, [], ["--no-log"]):
+                with self.subTest(options=options), tempfile.TemporaryDirectory(dir=self.root) as directory, \
+                     patch.dict(os.environ, QUOTACORE_HOME=directory):
+                    root = Path(directory)
+                    state, log = root / "pace-state.json", root / "pace-log.jsonl"
+                    self.assertEqual(live(snapshot(20)), "SPARE")
+                    before = state.read_bytes(), log.read_bytes()
+                    if options is not None:
+                        replay = root / "replay.json"
+                        replay.write_text(json.dumps(snapshot(99, 5760)), encoding="utf-8")
+                        report = json.loads(self.run_cli("pace", "--json", "--from-file", str(replay), *options))
+                        self.assertEqual(report["providers"][0]["profile"], "SAVE")
+                    after = state.read_bytes(), log.read_bytes()
+                    self.assertEqual(live(snapshot(35)), "SPARE")
+                    self.assertEqual(after, before)
+                    self.assertEqual(live(snapshot(99, 5760)), "SAVE")
+                    self.assertEqual(json.loads(state.read_bytes())["profiles"]["codex"], "SAVE")
+                    events = [json.loads(line)["event"] for line in log.read_bytes().splitlines()]
+                    self.assertEqual(events.count("reset"), 1)
+
+    def test_pace_rejects_replay_with_purge_without_deleting_state(self):
+        state = self.root / "pace-state.json"
+        state.write_bytes(b"{}")
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit) as caught:
+            cli.main(["pace", "--from-file", str(self.root / "snapshot.json"), "--purge"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(state.read_bytes(), b"{}")
 
     def test_pace_json_uses_samples(self):
         snapshot_path = self.root / "snapshot.json"
