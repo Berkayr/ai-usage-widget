@@ -704,8 +704,29 @@ const resetGrantsChanges = () => Number(resetGrants !== savedResetGrants);
 $('#claude-reset-grants').onchange = () => {resetGrants = $('#claude-reset-grants').checked; mark();};
 const aboutInfo = sectionBlock(sections.about, 'AI Usage', []);
 sections.about.querySelector('h1').after(aboutInfo);
-aboutInfo.insertAdjacentHTML('beforeend', `<p class="setting-note">Version <span id="app-version"></span></p><p class="setting-note" id="data-folder"></p>`);
+aboutInfo.insertAdjacentHTML('beforeend', `
+  <p class="setting-note">Version <span id="app-version"></span></p>
+  <div class="setting-note">
+    <button type="button" data-project-page="home">Star on GitHub</button>
+    <button type="button" data-project-page="issues">Report an issue</button>
+    <span id="project-page-status" role="status"></span>
+  </div>
+  <p class="setting-note" id="data-folder"></p>`);
 $('#app-version').textContent = version;
+for (const button of aboutInfo.querySelectorAll('[data-project-page]')) {
+  button.onclick = async () => {
+    const status = $('#project-page-status');
+    status.textContent = '';
+    const page = button.dataset.projectPage;
+    if (sample) {
+      const path = page === 'issues' ? '/issues/new/choose' : '';
+      window.open('https://github.com/Berkayr/ai-usage-widget' + path, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    try { await invoke('open_project_page', {page}); }
+    catch { status.textContent = 'Could not open GitHub in your browser.'; }
+  };
+}
 const queue = mountQueue(sections.queue, () => sample
     ? {counts: {pending: 0, running: 0, finished: 0}, next_at: null, jobs: []}
     : invoke('get_queue'));

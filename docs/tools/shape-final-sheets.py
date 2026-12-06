@@ -21,5 +21,5 @@ def sheet(items, columns, target):
 for shape in shapes:
     sheet([(theme, root / f'{shape}-{theme}-Medium.png') for theme in themes], 5, root / f'themes-{shape}.png')
     sheet([(size, root / f'{shape}-system-{size}.png') for size in ['Small', 'Medium', 'Large', 'X-Large']], 4, root / f'sizes-{shape}.png')
-sheet([(shape, root / f'{shape}-system-Medium.png') for shape in shapes], 3, Path('docs/screenshots/shapes.png'))
+sheet([(shape, root / f'{shape}-system-Medium.png') for shape in shapes], 3, root / 'shapes.png')
 print('10 review sheets and the shapes gallery assembled at original resolution')

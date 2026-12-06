@@ -6,6 +6,8 @@ import test from 'node:test';
 import {auditSettings} from '../docs/tools/settings-contrast-audit.mjs';
 import {browser} from './helpers/browser.mjs';
 
+const {version} = JSON.parse(await readFile(new URL('../app/package.json', import.meta.url), 'utf8'));
+
 test('Settings sidebar browser behavior', async t => {
   const screenshots = process.env.SETTINGS_SCREENSHOTS;
   const b = await browser();
@@ -48,6 +50,7 @@ test('Settings sidebar browser behavior', async t => {
         if (cmd === 'get_runtime_diagnostics') return {paths:{python_version:'3.x',runtime_source:'synthetic'}};
         if (cmd === 'preview_settings') {await new Promise(r => setTimeout(r,5)); state.previews.push(structuredClone(args.settings)); return;}
         if (cmd === 'save_settings') {disk = structuredClone(args.settings); state.saves.push(disk); return;}
+        if (cmd === 'open_project_page') { (state.projectPages ??= []).push(args.page); return; }
         if (['configure_providers','set_autostart','refresh_now','plugin:window|set_title'].includes(cmd)) return;
         if (cmd === 'finish_settings') {state.hidden++; return;}
         if (cmd === 'plugin:event|listen') {events.set(args.handler,args.event); return args.handler;}
@@ -61,6 +64,19 @@ test('Settings sidebar browser behavior', async t => {
     const $ = id => document.querySelector(id), native = window.__FAKE_NATIVE__;
     const check = (v, s) => {if (!v) throw Error(s);};
     const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+    check(!native.calls.includes('open_project_page'), 'Settings never opens GitHub on load');
+    $('[data-category=about]').click();
+    check($('#app-version').textContent === ${JSON.stringify(version)}, 'About shows the app version');
+    $('[data-project-page=home]').click();
+    $('[data-project-page=issues]').click();
+    await wait();
+    check(native.projectPages.join() === 'home,issues', 'About opens only the requested project page');
+    native.fail = 'open_project_page';
+    $('[data-project-page=issues]').click(); await wait();
+    check($('#project-page-status').textContent.includes('Could not open GitHub'), 'Opening failure is visible');
+    native.fail = null;
+    $('[data-category=providers]').click();
+    check($('.provider-choices').textContent.includes('Install Codex CLI (codex) and sign in.'), 'Missing CLI gets setup guidance');
     const set = (id, value, event = 'change') => {
       $(id).value = value;
       $(id).dispatchEvent(new Event(event));
@@ -405,4 +421,34 @@ test('Settings sidebar browser behavior', async t => {
   const contrast = await auditSettings(b);
   assert.deepEqual(contrast.failures, [], 'Chrome text contrast');
   console.log('PASS: twelve categories, original bindings, platform visibility, History and Queue controls, storage, ' + combinations + ' responsive combinations, light/dark contrast');
+});
+
+test('First-run provider setup explains missing tools and keeps collection opt-in', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `
+    window.__QUOTA_DOCS_FIXTURE__ = {
+      settings: {theme: 'system'},
+      snapshot: {providers: []},
+      providerConfig: {
+        initialized: false,
+        providers: {codex: {enabled: false}, claude: {enabled: false}},
+        disclosures: {codex: 'Fictional CLI source', claude: 'Fictional local source'},
+        detected: {},
+      },
+    };
+  `});
+  await b.navigate('/?sample=a1', 'window.__QUOTA_DOCS_READY__');
+  const state = await b.evaluate(`(() => {
+    const onboarding = document.querySelector('#provider-onboarding');
+    return {visible: !onboarding.hidden, text: onboarding.textContent,
+      checked: onboarding.querySelectorAll('input:checked').length};
+  })()`);
+  assert.equal(state.visible, true);
+  assert.equal(state.checked, 0);
+  assert.match(state.text, /add providers later in Settings → Providers/);
+  assert.match(state.text, /Install Codex CLI \(codex\) and sign in/);
+  assert.match(state.text, /Set up Claude Code \(claude\) and sign in/);
+  await b.evaluate(`document.querySelector('#provider-onboarding button').click()`);
+  assert.deepEqual(await b.evaluate('window.__QUOTA_DOCS_PROVIDER_SELECTION__'), []);
 });

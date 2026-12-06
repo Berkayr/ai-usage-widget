@@ -59,7 +59,7 @@ measured surface height to the native window. Other shapes retain fixed geometry
 providers × quote off/on (2,000 cases). It checks exact width, the Portrait height
 ceiling and fixed-shape heights within 2 CSS pixels, plus title font matching and
 unstretched type. It writes `size-audit.json` and `size-sheet.png` as synthetic
-review artifacts. README screenshots are generated with `screenshots.mjs`.
+review artifacts. README media is generated with `capture-demo.mjs`.
 
 Titles read AI USAGE with one literal word space, nonnegative letter spacing,
 a modest extra word gap and the same family as the body. Title size is a shared

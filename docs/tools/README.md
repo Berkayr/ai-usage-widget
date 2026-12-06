@@ -31,7 +31,7 @@ Requires installed app dependencies (`app/node_modules`), Node 22.13 or newer in
 
 Every run uses a fresh temporary browser profile; locale, timezone and clock are fixed. The process never starts Tauri, quotacore, provider CLIs, or a real desktop session. The only quota input is [fixtures/quotas.json](fixtures/quotas.json), a wholly fictional dataset with `DEMO` plan labels. The fixture hook in `app/src/main.js` is gated on explicit `?sample`; it cannot override native production data without that query flag. Sample mode does not save native settings. Do not pass personal data into fixtures.
 
-Output is `docs/screenshots/*.png` and `docs/screenshots/themes/*.png`. Scenes normally use 2× device scale; README theme sheets and glass use 0.9×, individual themes, history, providers and settings use 1×, and Mono/size sheets use 1× to limit download size. The social card is exactly 1280×640 for GitHub upload. PNG pixel streams are recompressed losslessly at level 9. SVG logos remain vector assets. Change a fixture, palette or frame size in the script and rerun; launch it from any working directory. Generated screenshots are intentional versioned documentation assets, not runtime output.
+The gallery scenes go to `docs/screenshots/checks/gallery/` for local review. The Mono gallery and KDE and Waybar illustrations go straight to `docs/screenshots/`, where their guides link to them. Most scenes use 2× device scale. The full theme sheets and glass use 0.9×, and individual themes, history, providers, settings, Mono and sizes use 1×. PNG captures are recompressed losslessly.
 
 Hero, size, palette, scale, state and settings scenes embed the **built application UI**. Taskbar, KDE Breeze and Waybar scenes are HTML illustrations, not native desktop captures. `NO_SUBSCRIPTION` is an explanatory card for enabled providers; the states image shows stale, authentication and rate-limit states in Terminal and Retro LCD. Settings screenshots show Theme with the nine-category sidebar in the Windows sample preview. The current layout contract is documented in [the design specification](../design-spec.md).
 
@@ -212,7 +212,7 @@ layouts at every scale; externally narrowed viewports (below 18 root-font units)
 scroll access. Display type uses `--size-font-display` in rem, with no glyph scaling.
 
 `node docs/tools/shape-preview.mjs` checks square pagination and transitions and
-produces the ignored `docs/tools/shape-sheet.png` audit sheet from ten themes with fictional data. Published `shapes.png` and `shapes-light.png` come only from `screenshots.mjs`.
+produces the ignored `docs/tools/shape-sheet.png` audit sheet from ten themes with fictional data. The corresponding shape gallery illustrations are under `docs/screenshots/checks/gallery/`.
 Landscape and square have fixed 680 × 340 / 340 × 340 Medium boxes. Their theme
 identity checks include the 9 CSS px text floor and 25% trailing-space budget.
 Contrast checks cover both shapes in addition to the portrait viewport matrix.
@@ -459,9 +459,9 @@ Auto hero distinction. Screenshots use fictional data under ignored `gorevler/`.
 
 `node --test tests/documentation.mjs` checks local Markdown links, HTML image/link paths and heading anchors in README, CONTRIBUTING, docs and integration guides, plus regression cases for the gallery-space algorithm and lossless PNG compression. External URLs are not fetched.
 
-Every published gallery (themes, sizes, scale, palettes, states, system, Mono and both shapes scenes) must have no empty axis-aligned rectangle exceeding 12% of the final canvas. The audit uses rendered iframe bounds and actual heading/caption text ranges, treating each widget as a content box; it does not classify pixels inside widgets or transparent dial corners. Checks run after fonts and intrinsic heights settle. Standard session/weekly labels also have a reading-size assertion, and every Dot Matrix mark is checked for equal width/height within 2%.
+The audit galleries (themes, sizes, scale, palettes, states, system, Mono and both shapes scenes) must have no empty axis-aligned rectangle exceeding 12% of the final canvas. The audit uses rendered iframe bounds and actual heading/caption text ranges, treating each widget as a content box; it does not classify pixels inside widgets or transparent dial corners. Checks run after fonts and intrinsic heights settle. Standard session/weekly labels also have a reading-size assertion, and every Dot Matrix mark is checked for equal width/height within 2%.
 
-`GALLERY_ONLY=1 node docs/tools/screenshots.mjs` regenerates the published images without the supplemental check captures. The default command runs both. Hero dark/light use the actual corresponding Ember appearance; palette examples include a fictional user-created Studio palette. Settings captures navigate to Appearance / Theme and reveal the palette controls.
+`GALLERY_ONLY=1 node docs/tools/screenshots.mjs` generates the gallery scenes without the supplemental check captures. The default command runs both. Hero dark/light use the actual corresponding Ember appearance; palette examples include a fictional user-created Studio palette. Settings captures navigate to Appearance / Theme and reveal the palette controls.
 
 All six shapes, including Portrait and Strip, use `widgetHeight` as their exact outer height. Size audits check width and height equality across themes within ±2 px. `portrait-gap-check.mjs` independently checks content spacing, clipping and overlaps. Strip uses a single horizontal provider row and hides the daily quote; Compact Strip is a theme that can use any shape.
 
@@ -494,40 +494,18 @@ jobs are prepared but have not been dispatched or verified locally.
 
 Reference: [Tauri native WebDriver CI](https://v2.tauri.app/develop/tests/webdriver/ci/).
 
-## README refresh captures
+## README and social preview captures
 
 ```sh
-GALLERY_ONLY=1 SCENE=themes,history,glass,providers,settings-,hero-,social-preview node docs/tools/screenshots.mjs
+CHROME_BIN=/opt/brave-origin-bin/brave node docs/tools/capture-demo.mjs
 python3 docs/tools/check-readme-links.py
 ```
 
-`SCENE` accepts comma-separated filename prefixes. `GALLERY_ONLY=1` omits
-the exhaustive `checks/` scenes and post-capture interaction matrix; readiness,
-provider-count, active-style, overflow and gallery empty-space assertions still run.
-Individual theme captures use 1× to keep downloads small. The seven new themes
-use an 11 CSS px quota-label floor in this capture tool; the original designs
-keep their 13 px floor. Gallery Portrait height is bounded at 900 CSS px to
-accommodate the new designs' intrinsic geometry. This is a documentation check,
-not a change to application typography.
+Install the app dependencies first. The capture uses Node.js, Brave or another Chromium binary selected by `CHROME_BIN`, FFmpeg with `libwebp_anim`, and ImageMagick 7 (`magick`). It builds the frontend if needed and opens an isolated profile on loopback. The widget scenes load `/?sample=a1` and use the explicit demo API with the fictional fixture above. Settings uses the sample settings route. The fixed clock keeps countdowns and chart dates reproducible.
 
-History fixtures are generated deterministically in the script. The expanded
-card is opened through its real click handler; the side-panel showcase expands
-the browser widget height to expose its scrollable heatmap and computer totals; side-panel heatmap presence is
-asserted before capture. Invented model names, machine types, token counts and
-price estimates never come from local logs. The documentation server bootstraps fixtures inline so separate Chrome frame
-processes receive them reliably; fixture strings escape script delimiters.
-Encoded history fixture URLs have an explicit 128 KiB local server header limit.
-`glass.png` places the real Clear Glass frontend over a CSS gradient wallpaper;
-it previews browser transparency, not native Windows Acrylic. `providers.png`
-shows logos and a synthetic Gemini `NO_SUBSCRIPTION` card. Hero/social labels
-are refreshed to 17 themes. PNGs are losslessly compressed; the README refresh
-assets are checked against a 600 KiB budget.
+The command writes the looping WebP and the showcase stills to `docs/screenshots/`. Open the [1280 × 640 social preview](../screenshots/social-preview.png) before uploading it in GitHub repository settings. The older layout and gallery audits remain available through `screenshots.mjs`. For a subset, pass comma-separated scene prefixes with `SCENE`; `GALLERY_ONLY=1` skips the supplemental checks and post-capture interaction matrix.
 
-The existing exhaustive dot-count, Mono and interaction matrices remain scoped
-to the original ten designs. The seven new designs are covered here by the
-README capture assertions and visual inspection; this task does not claim a
-full 17-theme desktop acceptance audit. Clear Glass uses the internal
-`liquid-glass` id; captures assert the requested theme to reject silent fallback.
+The legacy theme captures use a 13 CSS px quota-label floor on the original designs and 11 px on the newer designs. The gallery caps portrait height at 900 CSS px. Its history fixture exercises expanded cards, the scrollable heatmap and computer totals with invented data. The local fixture server accepts up to 128 KiB of headers for encoded history scenes. Clear Glass captures assert the internal theme ID `liquid-glass` and show browser transparency over a CSS gradient. Native blur and Acrylic require a desktop check.
 
 `node docs/tools/theme-size-strip-check.mjs` checks all 17 themes in Portrait and Strip with fixed/screen sizing, Fit height on/off, quote on/off and extra windows on/off. It checks exact outer dimensions, equal card heights, row/column direction and hidden Strip quotes.
 
