@@ -175,7 +175,7 @@ try {
     if (hasTrigger !== showExtraWindows) closed.issues.push('All limits button does not match the setting');
     if (captureBadge) {
       const visible = await b.evaluate(`(() => {
-        const badge = document.querySelector('.reset-credit-badge');
+        const badge = [...document.querySelectorAll('.reset-credit-badge')].find(item => item.textContent === 'Reset credits: 3');
         return document.querySelector('#widget').getBoundingClientRect().width >= 384 &&
           badge?.textContent === 'Reset credits: 3' &&
           badge.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
@@ -211,7 +211,7 @@ try {
     if (scrollToEnd) {
       const creditVisible = await b.evaluate(`(() => {
         const list = document.querySelector('.all-limits-list');
-        const row = list.querySelector('.all-limits-expiry')?.closest('li');
+        const row = [...list.querySelectorAll('.all-limits-expiry')].at(-1)?.closest('li');
         if (!row?.checkVisibility() || row.querySelector('strong')?.textContent !== 'Reset credits: 3') return false;
         const bounds = list.getBoundingClientRect();
         const credit = row.getBoundingClientRect();

@@ -19,6 +19,43 @@ from quotacore.schema import provider_record, snapshot
 from quotacore.limit_meters import project_limit_meters
 from quotacore.providers.common import estimate_expired_windows
 
+CLAUDE_RESET_GRANTS_FIXTURE = {
+    "five_hour": {"utilization": 25.0, "resets_at": "2026-12-06T12:00:00+00:00"},
+    "seven_day": {"utilization": 40.0, "resets_at": "2026-12-12T00:00:00+00:00"},
+    "cedar_ember": {
+        "eligible": True, "ineligible_reason": None, "at_limit": False, "exhausted": [],
+        "grants": [
+            {
+                "id": "full-reset-2611",
+                "label": "One full limit reset (November 2026)",
+                "resets_total": 1, "resets_left": 0,
+                "starts_at": "2026-11-10T21:30:00+00:00",
+                "ends_at": "2026-12-10T22:00:00+00:00",
+                "clears": ["five_hour", "seven_day", "seven_day_overage_included"],
+                "paused": False, "usable_now": False,
+                "use_requires_limit": False, "type": "full",
+                "unavailable_reason": "unavailable", "gives_back_weekly": False,
+            },
+            {
+                "id": "launch-2610-fable",
+                "label": "New model launch: one Fable reset for Max, Team Premium and Enterprise Premium",
+                "resets_total": 1, "resets_left": 1,
+                "starts_at": "2026-11-09T18:00:00+00:00",
+                "ends_at": "2027-03-09T07:59:00+00:00",
+                "clears": ["five_hour", "seven_day_overage_included"],
+                "paused": False, "usable_now": True,
+                "use_requires_limit": False, "type": "full",
+                "unavailable_reason": None, "gives_back_weekly": True,
+            },
+        ],
+        "next_grant_id": None, "weekly_resets_at": None, "cooldown_until": None,
+    },
+    "juniper_tide": {
+        "eligible": False, "ineligible_reason": "surface", "available": False,
+        "next_available_at": None, "resets_per_week": 1,
+    },
+}
+
 
 class CoreTests(unittest.TestCase):
     def setUp(self):
@@ -108,6 +145,130 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result[1], "RATE_LIMITED")
         self.assertEqual(claude.RETRY_AFTER, 37.0)
         self.assertNotIn("fixture-secret", result[2])
+
+    def test_claude_reset_grants_off_preserves_request_and_omits_meter(self):
+        captured_requests = []
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        def fake_open(req, timeout=15):
+            captured_requests.append(req)
+            return FakeResponse(json.dumps(CLAUDE_RESET_GRANTS_FIXTURE).encode("utf-8"))
+
+        opener = mock.Mock()
+        opener.open.side_effect = fake_open
+        with mock.patch.object(claude, "detect", return_value=True), \
+             mock.patch.object(claude, "_oauth", return_value={"accessToken": "fixture-token"}), \
+             mock.patch("urllib.request.build_opener", return_value=opener):
+            record = claude.read()
+        self.assertEqual(len(captured_requests), 1)
+        self.assertEqual(captured_requests[0].full_url, claude.USAGE_URL)
+        self.assertEqual(captured_requests[0].get_header("User-agent"), "quotacore/0.1")
+        self.assertNotIn("limit_meters", record)
+        self.assertEqual({w["id"] for w in record["windows"]}, {"five_hour", "seven_day"})
+
+    def test_claude_reset_grants_on_parses_fixture_and_keeps_stale_on_429(self):
+        captured_at = "2026-12-06T10:00:00+00:00"
+        captured_requests = []
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        def fake_open(req, timeout=15):
+            captured_requests.append(req)
+            return FakeResponse(json.dumps(CLAUDE_RESET_GRANTS_FIXTURE).encode("utf-8"))
+
+        opener = mock.Mock()
+        opener.open.side_effect = fake_open
+        self.assertEqual(__main__.main(["reset-grants", "on"]), 0)
+        with mock.patch.object(claude, "detect", return_value=True), \
+             mock.patch.object(claude, "_oauth", return_value={"accessToken": "fixture-token"}), \
+             mock.patch.object(claude, "_claude_cli_version", return_value="2.1.337"), \
+             mock.patch.object(claude, "iso_now", return_value=captured_at), \
+             mock.patch("urllib.request.build_opener", return_value=opener):
+            record = claude.read()
+        self.assertEqual(len(captured_requests), 1)
+        self.assertEqual(captured_requests[0].full_url, claude.USAGE_GRANTS_URL)
+        self.assertEqual(captured_requests[0].get_header("User-agent"), "claude-cli/2.1.337 (external, cli)")
+        self.assertEqual(captured_requests[0].get_header("Anthropic-beta"), "oauth-2025-04-20")
+        self.assertEqual({w["id"] for w in record["windows"]}, {"five_hour", "seven_day"})
+        projected = project_limit_meters(record, now=captured_at)
+        credit = next(row for row in projected if row["id"] == "meter/main/reset-credits")
+        self.assertEqual(credit["remaining"], 1)
+        self.assertEqual(credit["credit_expiries"], ["2027-03-09T07:59:00+00:00"])
+        self.assertEqual(credit["expires_at"], "2027-03-09T07:59:00+00:00")
+        self.assertEqual(len(credit["grants"]), 2)
+        self.assertEqual(credit["grants"][1]["left"], 1)
+        self.assertEqual(credit["grants"][1]["total"], 1)
+        self.assertTrue(credit["grants"][1]["usable_now"])
+
+        # On HTTP 429, keep the previous reset-grant meter marked stale.
+        record["limit_meters"] = projected
+        failure = urllib.error.HTTPError(claude.USAGE_GRANTS_URL, 429, "limited",
+                                         {"Retry-After": "12"}, io.BytesIO())
+        opener.open.side_effect = failure
+        with mock.patch.object(claude, "detect", return_value=True), \
+             mock.patch.object(claude, "_oauth", return_value={"accessToken": "fixture-token"}), \
+             mock.patch.object(claude, "_claude_cli_version", return_value="2.1.337"), \
+             mock.patch.object(claude, "_read_observation", return_value=(None, None)), \
+             mock.patch.object(claude, "_read_cache", return_value=(None, None)), \
+             mock.patch("urllib.request.build_opener", return_value=opener):
+            limited = claude.read(record)
+        self.assertEqual(limited["state"], "RATE_LIMITED")
+        stale_credit = next(row for row in project_limit_meters(limited, now=captured_at)
+                            if row["id"] == "meter/main/reset-credits")
+        self.assertTrue(stale_credit["stale"])
+        self.assertEqual(stale_credit["remaining"], 1)
+        self.assertEqual(len(stale_credit["grants"]), 2)
+
+    def test_claude_reset_grant_meter_skips_malformed_grants_and_blocks(self):
+        captured_at = "2026-12-06T10:00:00+00:00"
+        self.assertIsNone(claude.reset_grant_meter({"cedar_ember": "bad"}, captured_at))
+        self.assertIsNone(claude.reset_grant_meter({"cedar_ember": {"eligible": False, "grants": []}}, captured_at))
+        self.assertIsNone(claude.reset_grant_meter({"cedar_ember": {"eligible": True, "grants": "bad"}}, captured_at))
+        payload = {"cedar_ember": {"eligible": True, "grants": [
+            None,
+            {"label": "", "resets_left": 1, "resets_total": 1, "ends_at": "2027-01-01T00:00:00+00:00"},
+            {"label": "Negative", "resets_left": -1, "resets_total": 1, "ends_at": "2027-01-01T00:00:00+00:00"},
+            {"label": "Bool left", "resets_left": True, "resets_total": 1, "ends_at": "2027-01-01T00:00:00+00:00"},
+            {"label": "Bad date", "resets_left": 1, "resets_total": 1, "ends_at": "not-a-date"},
+            {"label": "Bad paused", "resets_left": 1, "resets_total": 1, "ends_at": "2027-01-01T00:00:00+00:00", "paused": "no"},
+            {"label": "Paused valid", "resets_left": 2, "resets_total": 2, "ends_at": "2027-02-01T00:00:00+00:00", "paused": True, "usable_now": False},
+            {"label": "Expired valid", "resets_left": 3, "resets_total": 3, "ends_at": "2026-11-01T00:00:00+00:00", "paused": False, "usable_now": False},
+            {"label": "x" * 150, "resets_left": 2, "resets_total": 4, "ends_at": "2027-01-15T00:00:00+00:00", "paused": False, "usable_now": True},
+        ]}}
+        meter = claude.reset_grant_meter(payload, captured_at)
+        self.assertIsNotNone(meter)
+        self.assertEqual(meter["remaining"], 2)
+        self.assertEqual(meter["credit_expiries"], ["2027-01-15T00:00:00+00:00"])
+        self.assertEqual(len(meter["grants"]), 3)
+        self.assertEqual(len(meter["grants"][-1]["label"]), 120)
+
+    def test_cli_reset_grants_on_off_and_provider_config(self):
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(__main__.main(["provider-config"]), 0)
+        self.assertFalse(json.loads(out.getvalue())["providers"]["claude"]["reset_grants"])
+
+        self.assertEqual(__main__.main(["reset-grants", "on"]), 0)
+        self.assertTrue(load_config()["providers"]["claude"].get("reset_grants"))
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(__main__.main(["provider-config"]), 0)
+        self.assertTrue(json.loads(out.getvalue())["providers"]["claude"]["reset_grants"])
+
+        self.assertEqual(__main__.main(["reset-grants", "off"]), 0)
+        self.assertIsNot(load_config()["providers"]["claude"].get("reset_grants"), True)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(__main__.main(["provider-config"]), 0)
+        self.assertFalse(json.loads(out.getvalue())["providers"]["claude"]["reset_grants"])
 
     def test_old_claude_observation_is_ignored(self):
         path = Path(self.temp.name) / "old.json"

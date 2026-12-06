@@ -1,6 +1,6 @@
 import { escapeHtml as esc, safeState } from './safety.js';
 import { countdown, pctOf, severity } from '../dot-matrix/render.js';
-import { RESET_CREDIT_METER_ID } from '../../limits.js';
+import { expiryCountdown, expiryLevel, RESET_CREDIT_METER_ID, soonestResetCreditExpiry } from '../../limits.js';
 
 const line = value => String(value ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
 const amount = (value, unit) => `${new Intl.NumberFormat(undefined, {maximumFractionDigits: 2}).format(value)} ${unit}`;
@@ -46,13 +46,27 @@ function rowMarkup(row, label, now) {
     const stamp = typeof date === 'string' ? Date.parse(date) : NaN;
     if (stamp > now && stamp < expiry) expiry = stamp;
   }
+  const soonest = isResetCredit && row.remaining > 0 ? soonestResetCreditExpiry(row, now) : null;
+  const meterExpiryLevel = soonest ? expiryLevel(soonest, now) : null;
+  const expiryTimeLevel = Number.isFinite(expiry) && row.remaining > 0 ? expiryLevel(expiry, now) : null;
+  const expiryWords = Number.isFinite(expiry) && row.remaining > 0 ? expiryCountdown(expiry, now) : '';
   const expiryMarkup = Number.isFinite(expiry)
-    ? `<time class="all-limits-expiry" datetime="${new Date(expiry).toISOString()}">Next reported expiry ${esc(new Date(expiry).toLocaleString())}</time>` : '';
+    ? `<time class="all-limits-expiry"${expiryTimeLevel ? ` data-expiry="${expiryTimeLevel}"` : ''} datetime="${new Date(expiry).toISOString()}">Next reported expiry ${esc(new Date(expiry).toLocaleString())}${expiryWords ? ` (${esc(expiryWords)})` : ''}</time>` : '';
+  const grantsMarkup = isResetCredit && Array.isArray(row.grants) ? row.grants.flatMap(grant => {
+    if (!grant || typeof grant !== 'object') return [];
+    const grantLabel = line(grant.label);
+    if (!grantLabel || !Number.isSafeInteger(grant.left) || grant.left < 0 || !Number.isSafeInteger(grant.total) || grant.total < 0) return [];
+    const ends = typeof grant.ends_at === 'string' ? Date.parse(grant.ends_at) : NaN;
+    const grantLevel = grant.left > 0 ? expiryLevel(grant.ends_at, now) : null;
+    const grantWords = grant.left > 0 ? expiryCountdown(grant.ends_at, now) : '';
+    const until = Number.isFinite(ends) ? ` · until ${new Date(ends).toLocaleString()}${grantWords ? ` (${grantWords})` : ''}` : '';
+    return [`<span class="all-limits-grant"${grantLevel ? ` data-expiry="${grantLevel}"` : ''}>${esc(`${grantLabel} · ${grant.left}/${grant.total}${until}`)}</span>`];
+  }).join('') : '';
   if (row.stale) {
     const captured = Date.parse(row.captured_at);
     details.push(Number.isFinite(captured) ? `Stale · captured ${new Date(captured).toLocaleString()}` : 'Stale');
   }
-  return `<li><div class="all-limits-row-top"><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${expiryMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
+  return `<li><div class="all-limits-row-top"${meterExpiryLevel ? ` data-expiry="${meterExpiryLevel}"` : ''}><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${expiryMarkup}${grantsMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
 }
 
 export function limitsMarkup(groups, now = Date.now()) {

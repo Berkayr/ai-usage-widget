@@ -1,6 +1,7 @@
 import { displayProviders } from '../../display-privacy.js';
 import { serviceBadge } from '../../service-status.js';
 import { providerLogo } from '../../icons/provider-logos.js';
+import { expiryCountdown, expiryLevel, normalizeLimitVisibility, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry } from '../../limits.js';
 import { providerEmptyState, hasMeterData } from './provider-state.js';
 import { safeState } from './safety.js';
 import { escapeHtml as esc, severity, countdown, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
@@ -47,6 +48,7 @@ function rings(windows, separateCard, paceAt) {
 export function createRenderer(type) {
   return (root, snapshot, { noData = false, showExtraWindows = false, resetCredits, settings = {}, now = Date.now() } = {}) => {
     const shape = settings.shape ?? globalThis.document?.documentElement?.dataset?.shape;
+    const visibility = normalizeLimitVisibility(settings.limitVisibility);
     const providers = displayProviders(Array.isArray(snapshot?.providers) ? snapshot.providers : [], settings).filter(p => !hiddenStates.has(String(p.state).toUpperCase()));
     root.innerHTML = providers.map(p => {
       const state = safeState(p.state);
@@ -55,13 +57,37 @@ export function createRenderer(type) {
         // The fixed-height pill fits two rows at every size.
         .slice(0, shape === 'pill' ? 2 : undefined);
       const badge = state !== 'OK' || p.stale ? `<span class="status-badge ${p.stale || state === 'STALE' ? 'stale' : state.toLowerCase()}">${esc(p.stale && state === 'OK' ? 'STALE' : state.replaceAll('_',' '))}</span>` : '';
-      const creditBadge = p.id === 'codex' && !badge && Number.isSafeInteger(resetCredits) && resetCredits >= 0
-        ? `<span class="plan reset-credit-badge">Reset credits: ${esc(resetCredits.toLocaleString())}</span>` : '';
+      const creditVis = visibility[resetCreditKey(p.id)];
+      const creditMeter = !separateCard && !p.stale ? resetCreditMeter(p) : null;
+      // Accept a per-provider map ({codex, claude} of counts or {remaining, expiresAt}) or a legacy bare count for Codex.
+      const rawCredit = resetCredits && typeof resetCredits === 'object'
+        ? ((p.id === 'codex' || p.id === 'claude') ? resetCredits[p.id] : undefined)
+        : (p.id === 'codex' ? resetCredits : undefined);
+      const creditCount = rawCredit && typeof rawCredit === 'object' ? (rawCredit.remaining ?? rawCredit.count) : rawCredit;
+      const creditExpiresAt = rawCredit && typeof rawCredit === 'object'
+        ? (rawCredit.expiresAt ?? soonestResetCreditExpiry(rawCredit, now))
+        : (creditMeter ? soonestResetCreditExpiry(creditMeter, now) : null);
+      const badgeExpiry = creditCount > 0 ? expiryLevel(creditExpiresAt, now) : null;
+      const creditBadge = creditVis !== false && !badge && Number.isSafeInteger(creditCount) && creditCount >= 0
+        ? `<span class="plan reset-credit-badge"${badgeExpiry ? ` data-expiry="${badgeExpiry}"` : ''}>Reset credits: ${esc(creditCount.toLocaleString())}</span>` : '';
+      let creditLine = '';
+      if (creditVis === true && !separateCard && shape !== 'circle' && shape !== 'pill' && !p.stale) {
+        const lineCount = creditMeter && !creditMeter.stale ? creditMeter.remaining
+          : (Number.isSafeInteger(creditCount) && creditCount >= 0 ? creditCount : null);
+        const lineExpiresAt = creditMeter && !creditMeter.stale
+          ? soonestResetCreditExpiry(creditMeter, now) : creditExpiresAt;
+        if (Number.isSafeInteger(lineCount) && lineCount >= 0) {
+          const lineExpiry = lineCount > 0 ? expiryLevel(lineExpiresAt, now) : null;
+          const words = lineCount > 0 ? expiryCountdown(lineExpiresAt, now) : '';
+          const text = `Reset credits ${lineCount.toLocaleString()}${words ? ` · ${words}` : ''}`;
+          creditLine = `<div class="reset-credit-line"${lineExpiry ? ` data-expiry="${lineExpiry}"` : ''}>${esc(text)}</div>`;
+        }
+      }
       const name = providerNames[String(p.id).toLowerCase()] || p.label || p.id || 'Provider';
       const meters = (Array.isArray(p.meters) ? p.meters : []).filter(hasMeterData).map(m => `<div class="balance-row"><span>${esc(m.label || 'Balance')}</span><b>${Number.isFinite(m.remaining) ? (m.unit === 'USD' ? '$'+m.remaining.toFixed(2) : `${esc(m.remaining)} ${esc(m.unit)}`) : Number.isFinite(m.used) ? (m.unit === 'USD' ? '$'+m.used.toFixed(2)+' used' : `${esc(m.used)} ${esc(m.unit)} used`) : Number.isFinite(m.limit) ? (m.unit === 'USD' ? '$'+m.limit.toFixed(2)+' limit' : `${esc(m.limit)} ${esc(m.unit)} limit`) : '—'}</b></div>`).join('');
       const empty = providerEmptyState(p, windows.length > 0 || Boolean(meters));
       const forecastAt = w => windowForecast(p, w, now);
-      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${serviceBadge(p, settings, now, name)}${badge}<small class="heading-reset">${esc(countdown(windows.find(w=>w.kind==='session')?.resets_at, now))}</small></div>${type === 'circular-rings' ? rings(windows, separateCard, w => pacePosition(forecastAt(w), settings)) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, { separateCard, shape, forecast: forecastAt(w), now, settings })).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}</article>`;
+      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${serviceBadge(p, settings, now, name)}${badge}<small class="heading-reset">${esc(countdown(windows.find(w=>w.kind==='session')?.resets_at, now))}</small></div>${type === 'circular-rings' ? rings(windows, separateCard, w => pacePosition(forecastAt(w), settings)) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, { separateCard, shape, forecast: forecastAt(w), now, settings })).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}${creditLine}</article>`;
     }).join('') || `<div class="no-data"><strong>${noData ? 'NO DATA YET' : 'NO ACTIVE PROVIDERS'}</strong><small>${noData ? 'Waiting for the first reading' : 'Open Settings, then Providers'}</small></div>`;
   };
 }

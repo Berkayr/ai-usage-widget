@@ -1,6 +1,72 @@
 const MAX_VISIBILITY_KEYS = 256;
 const MAX_KEY_LENGTH = 128;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EXPIRY_WARN_MS = 14 * DAY_MS;
+const EXPIRY_DANGER_MS = 7 * DAY_MS;
 export const RESET_CREDIT_METER_ID = 'meter/main/reset-credits';
+
+export function resetCreditKey(providerId) {
+  return `${providerId}/reset-credits`;
+}
+
+export function resetCreditMeter(provider) {
+  if (!Array.isArray(provider?.limit_meters)) return null;
+  return provider.limit_meters.find(
+    row => row && row.id === RESET_CREDIT_METER_ID && Number.isSafeInteger(row.remaining) && row.remaining >= 0,
+  ) || null;
+}
+
+export function expiryLevel(isoDate, now = Date.now()) {
+  const stamp = typeof isoDate === 'number' ? isoDate : typeof isoDate === 'string' ? Date.parse(isoDate) : NaN;
+  if (!Number.isFinite(stamp) || !Number.isFinite(now)) return null;
+  const delta = stamp - now;
+  if (delta <= 0) return null;
+  if (delta < EXPIRY_DANGER_MS) return 'danger';
+  if (delta < EXPIRY_WARN_MS) return 'warn';
+  return null;
+}
+
+export function expiryCountdown(isoDate, now = Date.now()) {
+  const stamp = typeof isoDate === 'number' ? isoDate : typeof isoDate === 'string' ? Date.parse(isoDate) : NaN;
+  if (!Number.isFinite(stamp) || !Number.isFinite(now)) return '';
+  const delta = stamp - now;
+  if (delta <= 0) return '';
+  const totalMinutes = Math.floor(delta / 60000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days >= 7) return `expires in ${days}d`;
+  if (days >= 1) return hours > 0 ? `expires in ${days}d ${hours}h` : `expires in ${days}d`;
+  if (hours >= 1) return minutes > 0 ? `expires in ${hours}h ${minutes}m` : `expires in ${hours}h`;
+  return `expires in ${Math.max(1, minutes)}m`;
+}
+
+export function soonestResetCreditExpiry(meter, now = Date.now()) {
+  if (!meter || typeof meter !== 'object') return null;
+  let soonestStamp = Infinity;
+  let soonestIso = null;
+  const consider = value => {
+    if (typeof value !== 'string') return;
+    const stamp = Date.parse(value);
+    if (Number.isFinite(stamp) && stamp > now && stamp < soonestStamp) {
+      soonestStamp = stamp;
+      soonestIso = value;
+    }
+  };
+  if (Array.isArray(meter.grants) && meter.grants.length) {
+    for (const grant of meter.grants) {
+      if (!grant || typeof grant !== 'object') continue;
+      if (!Number.isSafeInteger(grant.left) || grant.left <= 0) continue;
+      consider(grant.ends_at);
+    }
+    return soonestIso;
+  }
+  consider(meter.expires_at);
+  if (Array.isArray(meter.credit_expiries)) {
+    for (const date of meter.credit_expiries) consider(date);
+  }
+  return soonestIso;
+}
 
 export function poolOf(window, provider) {
   const rawId = window?.pool?.id;
@@ -210,7 +276,8 @@ export function visibleLimitMeters(providers, settings) {
       const derivedId = `${provider.id}~${pool.id}`;
       if (hidden.includes(provider.id) || hidden.includes(derivedId)) continue;
       if (Array.isArray(selection) && !selection.includes(provider.id) && !selection.includes(derivedId)) continue;
-      const flag = visibility[limitKey(provider.id, row)];
+      const creditFlag = row.id === RESET_CREDIT_METER_ID ? visibility[resetCreditKey(provider.id)] : undefined;
+      const flag = creditFlag !== undefined ? creditFlag : visibility[limitKey(provider.id, row)];
       if (flag === false || (flag !== true && !row.primary && settings.showExtraWindows !== true)) continue;
       if (!pools.has(pool.id)) pools.set(pool.id, {...pool, meters: []});
       pools.get(pool.id).meters.push({...row, stale: row.stale ?? provider.stale,

@@ -5,7 +5,7 @@ import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
 import { applyAppearance } from './appearance.js';
-import { applyLimits, normalizeLimitVisibility, RESET_CREDIT_METER_ID, visibleLimitMeters } from './limits.js';
+import { applyLimits, normalizeLimitVisibility, RESET_CREDIT_METER_ID, soonestResetCreditExpiry, visibleLimitMeters } from './limits.js';
 import { orderedProviders, arrangeCards, providersInSnapshot } from './provider-layout.js';
 import { loadQuote, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
@@ -110,11 +110,16 @@ function inlineHistoryExtra() {
   if (!settings.historyEnabled || !document.querySelector('.usage-history')) return 0;
   return settings.historyMode==='under' ? 160 : 200;
 }
+function resetCreditExtra() {
+  if (settings.shape !== 'portrait') return 0;
+  return $('#providers').querySelectorAll('.reset-credit-line').length * 24;
+}
 function updateLayoutScale(count) {
   if (!$('#provider-onboarding').hidden) count=3;
   const monitor=layoutMonitor();
   const unit=desktopInfo?.platform==='windows' ? monitor.scale || 1 : 1;
-  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0);
+  const creditExtra=resetCreditExtra();
+  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0) + creditExtra;
   const geometry = placementMonitors.length ? fittedGeometry(renderSettings(),count,{...monitor,height:Math.max(1,monitor.height-extra*unit)},desktopInfo?.platform || 'linux') : null;
   layoutScale=geometry ? geometry.scale : settings.scale;
   const effective=layoutScale/(settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
@@ -122,7 +127,7 @@ function updateLayoutScale(count) {
   const baseHeight = widgetHeight(renderSettings(),count)*effective/100;
   const fitted=historyHeight(baseHeight,extra,availableLayout().height);
   const heightLimit=document.querySelector('.history-panel') ? historyHeight(baseHeight,Math.max(0,560-baseHeight),availableLayout().height).height : fitted.height;
-  $('#widget').style.setProperty('--history-extra-height', `${Math.max(0, fitted.history - (inlineLimitsOpen ? 180 : 0))}px`);
+  $('#widget').style.setProperty('--history-extra-height', `${Math.max(0, fitted.history - (inlineLimitsOpen ? 180 : 0) - creditExtra)}px`);
   $('#widget').classList.toggle('has-inline-history',extra>0);
   const cards=[...$('#providers').querySelectorAll('.provider-card')];
   $('#widget').style.setProperty('--history-rows',cards.map(card=>`minmax(0,${card.querySelector('.usage-history') ? (settings.historyMode==='under'?1.35:2) : 1}fr)`).join(' '));
@@ -252,10 +257,14 @@ function draw(snapshot, noData = false) {
     const paged = round ? {...snapshot,providers:selectedProviders} : pages > 1 ? {...snapshot, providers:allProviders.slice(shapePage*4, shapePage*4+4)} : {...snapshot,providers:allProviders};
     const pageNav = $('.shape-pages'); pageNav.hidden = pages <= 1; pageNav.replaceChildren();
     for (let page=0;page<pages && pages>1;page++) { const button=document.createElement('button'); button.textContent=`${page+1}`; button.setAttribute('aria-label', `Provider page ${page+1} of ${pages}`); button.setAttribute('aria-current', String(page===shapePage)); button.onclick=()=>{shapePage=page;draw(currentSnapshot,currentNoData);}; pageNav.append(button); }
-    const resetCredits = settings.shape === 'portrait' && limitsTrigger
-      ? limitGroups.find(g => g.provider.id === 'codex')?.pools.find(p => p.id === 'main')
-        ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale)?.remaining : undefined;
     const now = Date.now();
+    const resetCredits = settings.shape === 'portrait' && limitsTrigger
+      ? Object.fromEntries(limitGroups.flatMap(g => {
+          const meter = g.pools.find(p => p.id === 'main')
+            ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale);
+          if (!meter || !Number.isSafeInteger(meter.remaining) || meter.remaining < 0) return [];
+          return [[g.provider.id, { remaining: meter.remaining, expiresAt: soonestResetCreditExpiry(meter, now) }]];
+        })) : undefined;
     if (round) renderRound($('#providers'), paged, { ...settings, showExtraWindows: false }, now);
     else (settings.shape === 'square' ? createRenderer(settings.theme) : renderSnapshot)($('#providers'), paged, { noData, resetCredits, settings, now });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
@@ -314,7 +323,7 @@ async function requestFit() {
   if (disposed) return;
   const count = $('#providers').querySelectorAll('.provider-card').length;
   const contentHeight = widgetHeight(renderSettings(),$('#provider-onboarding').hidden ? count : 3) * layoutScale / 100 / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
-  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0);
+  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0) + resetCreditExtra();
   const height = historyHeight(contentHeight,document.querySelector('.history-panel') ? Math.max(0,560-contentHeight) : extra,availableLayout().height).height;
   document.documentElement.style.setProperty('--widget-height', `${height}px`);
   document.documentElement.style.setProperty('--portrait-height-limit', `${height}px`);

@@ -8,7 +8,7 @@ import {listen} from '@tauri-apps/api/event';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 
 import sampleSnapshot from './sample-snapshot.json';
-import {applyLimits, normalizeLimitVisibility, providerPools} from './limits.js';
+import {applyLimits, expiryCountdown, normalizeLimitVisibility, providerPools, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry} from './limits.js';
 import {orderedProviders, providersInSnapshot} from './provider-layout.js';
 import {quotePrivacy} from './quote.js';
 import {differingKeys, equalSettings} from './settings-compare.js';
@@ -186,13 +186,15 @@ function changed() {
   return !!saved && (!equalSettings(rootDraft, saved) ||
                      !equalSettings(providers, savedProviders) ||
                      autostart !== savedAutostart || historyChanges() > 0 ||
-                     !!$('#webhook-url').value?.trim() || $('#webhook-remove').checked);
+                     !!$('#webhook-url').value?.trim() || $('#webhook-remove').checked ||
+                     resetGrantsChanges() > 0);
 }
 function mark() {
   const count = saved ? widgetChangeCount(rootDraft, saved) +
       Number(!equalSettings(providers, savedProviders)) +
       Number(autostart !== savedAutostart) + historyChanges() +
-      Number(!!$('#webhook-url').value.trim() || $('#webhook-remove').checked) : 0;
+      Number(!!$('#webhook-url').value.trim() || $('#webhook-remove').checked) +
+      resetGrantsChanges() : 0;
   const dirty = count > 0;
   if (dirty)
     saveMessage = '';
@@ -270,6 +272,9 @@ const move = (id, category) => {
     sections[category].append(el.closest('label') || el);
 };
 sections.providers.append($('#provider-settings').closest('fieldset'));
+$('#provider-settings').closest('fieldset').insertAdjacentHTML('beforeend', `
+<label class="toggle-setting">Show limit reset grants<input id="claude-reset-grants" type="checkbox" aria-describedby="claude-reset-grants-note"></label>
+<p id="claude-reset-grants-note" class="setting-note">Asks Claude's usage endpoint as Claude Code. Undocumented; may stop working.</p>`);
 sections.about.append($('#runtime-diagnostics').closest('fieldset'));
 sections.theme.append($('.theme-section'), $('.look-section'));
 for (const id of ['appearance', 'palette', 'accent', 'background',
@@ -694,6 +699,9 @@ const localHistoryUnknown = new Set();
 const historyChanges = () => Object.keys(historyProviders).filter(id => localHistory[id] !== savedLocalHistory[id]).length;
 for (const [id, element] of Object.entries(historyProviders))
   $(`#${element}`).onchange = () => {localHistory[id]=$(`#${element}`).checked; mark();};
+let resetGrants = false, savedResetGrants = false, resetGrantsUnknown = false;
+const resetGrantsChanges = () => Number(resetGrants !== savedResetGrants);
+$('#claude-reset-grants').onchange = () => {resetGrants = $('#claude-reset-grants').checked; mark();};
 const aboutInfo = sectionBlock(sections.about, 'AI Usage', []);
 sections.about.querySelector('h1').after(aboutInfo);
 aboutInfo.insertAdjacentHTML('beforeend', `<p class="setting-note">Version <span id="app-version"></span></p><p class="setting-note" id="data-folder"></p>`);
@@ -759,6 +767,41 @@ function renderLimitPools() {
       row.append(copy, select);
       list.append(row);
     }
+    const creditMeter = resetCreditMeter(provider);
+    if (creditMeter) {
+      count++;
+      const creditKey = resetCreditKey(provider.id);
+      const row = document.createElement('label');
+      row.className = 'setting-row';
+      const copy = document.createElement('span');
+      copy.className = 'setting-copy';
+      const title = document.createElement('strong');
+      const creditTitle = `${provName} · Reset credits`;
+      title.textContent = creditTitle;
+      const summary = document.createElement('small');
+      const soonest = creditMeter.remaining > 0 ? soonestResetCreditExpiry(creditMeter) : null;
+      const words = soonest ? expiryCountdown(soonest) : '';
+      summary.textContent = `${creditMeter.remaining.toLocaleString()} left${words ? ` · ${words}` : ''}`;
+      copy.append(title, summary);
+      const select = document.createElement('select');
+      select.dataset.limitPool = creditKey;
+      select.setAttribute('aria-label', `${creditTitle} visibility`);
+      for (const [val, text] of [['auto', 'Automatic'], ['show', 'Show'], ['hide', 'Hide']]) {
+        select.add(new Option(text, val));
+      }
+      const current = visibility[creditKey];
+      select.value = current === true ? 'show' : current === false ? 'hide' : 'auto';
+      select.onchange = () => {
+        const next = {...normalizeLimitVisibility(draft.limitVisibility)};
+        if (select.value === 'show') next[creditKey] = true;
+        else if (select.value === 'hide') next[creditKey] = false;
+        else delete next[creditKey];
+        draft.limitVisibility = next;
+        update();
+      };
+      row.append(copy, select);
+      list.append(row);
+    }
   }
   if (!count) {
     const empty = document.createElement('p');
@@ -776,6 +819,9 @@ function renderControls() {
     input.checked = localHistory[id];
     input.disabled = !providerConfig;
   }
+  const resetGrantsInput = $('#claude-reset-grants');
+  resetGrantsInput.checked = resetGrants;
+  resetGrantsInput.disabled = !providerConfig;
   $('#history-machines').disabled = !snapshotProviders.some(p => splitMachines(p.history,true));
   $('#history-machines-note').hidden = !$('#history-machines').disabled;
   renderLayout();
@@ -1293,12 +1339,14 @@ async function save() {
   saveFailure = '';
   mark();
   const value = structuredClone(rootDraft), chosen = structuredClone(providers),
-        login = autostart, readLogs = {...localHistory};
+        login = autostart, readLogs = {...localHistory},
+        claudeResetGrants = resetGrants;
   const webhookUrl = $('#webhook-url').value?.trim();
   const removeWebhook = $('#webhook-remove').checked;
   let appliedWebhook = false;
   // Providers whose permission command already ran, so a later failure can re-read the real state.
   const appliedHistory = [];
+  let appliedResetGrants = false;
   try {
     await preview();
     if (!sample) {
@@ -1322,6 +1370,17 @@ async function save() {
           localHistoryUnknown.delete(id);
           if (actual !== readLogs[id]) throw new Error('Local history permission was not saved');
         }
+        settingsInvoke('refresh_now').catch(error);
+      }
+      if (claudeResetGrants !== savedResetGrants || resetGrantsUnknown) {
+        await settingsInvoke('set_reset_grants', {enabled: claudeResetGrants});
+        appliedResetGrants = true;
+        const config = await settingsInvoke('get_provider_config');
+        const actual = config.providers?.claude?.reset_grants;
+        if (typeof actual !== 'boolean') throw new Error('Reset grants setting status was not returned');
+        savedResetGrants = actual;
+        resetGrantsUnknown = false;
+        if (actual !== claudeResetGrants) throw new Error('Reset grants setting was not saved');
         settingsInvoke('refresh_now').catch(error);
       }
       if (login !== savedAutostart) {
@@ -1352,6 +1411,7 @@ async function save() {
     savedProviders = chosen;
     savedAutostart = login;
     savedLocalHistory = {...readLogs};
+    savedResetGrants = claudeResetGrants;
     $('#close-prompt').hidden = true;
     saveFailure = '';
     saveMessage =
@@ -1360,7 +1420,7 @@ async function save() {
     return true;
   } catch (e) {
     let message = appliedWebhook ? `Webhook URL change saved; other settings failed: ${e}` : `Unable to save: ${e}`;
-    if (appliedHistory.length) {
+    if (appliedHistory.length || appliedResetGrants) {
       try {
         const config = await settingsInvoke('get_provider_config');
         for (const id of appliedHistory) {
@@ -1369,13 +1429,25 @@ async function save() {
           savedLocalHistory[id] = actual;
           localHistoryUnknown.delete(id);
         }
-        message = `${appliedWebhook ? 'Webhook URL change and history permission' : 'History permission'} saved; other settings failed: ${e}`;
+        if (appliedResetGrants) {
+          const actual = config.providers?.claude?.reset_grants;
+          if (typeof actual !== 'boolean') throw new Error('Reset grants setting status was not returned');
+          savedResetGrants = actual;
+          resetGrantsUnknown = false;
+        }
+        message = appliedWebhook
+          ? `Webhook URL change and provider permission saved; other settings failed: ${e}`
+          : `Provider permission saved; other settings failed: ${e}`;
       } catch (readError) {
         for (const id of appliedHistory) {
           localHistoryUnknown.add(id);
           $(`#${historyProviders[id]}`).indeterminate = true;
         }
-        message = `History permission status could not be verified; other settings failed: ${e}; ${readError}`;
+        if (appliedResetGrants) {
+          resetGrantsUnknown = true;
+          $('#claude-reset-grants').indeterminate = true;
+        }
+        message = `Provider permission status could not be verified; other settings failed: ${e}; ${readError}`;
       }
     }
     error(message);
@@ -1393,10 +1465,10 @@ $('#save').onclick = save;
 $('#revert').onclick = async () => {
   if (panel.inert) return;
   saveFailure = '';
-  if (localHistoryUnknown.size) {
+  if (localHistoryUnknown.size || resetGrantsUnknown) {
     panel.inert = true;
     mark();
-    $('#status').textContent = 'Checking history permissions…';
+    $('#status').textContent = 'Checking provider permissions…';
     try {
       const config = await settingsInvoke('get_provider_config');
       for (const id of [...localHistoryUnknown]) {
@@ -1405,8 +1477,14 @@ $('#revert').onclick = async () => {
         savedLocalHistory[id] = actual;
         localHistoryUnknown.delete(id);
       }
+      if (resetGrantsUnknown) {
+        const actual = config.providers?.claude?.reset_grants;
+        if (typeof actual !== 'boolean') throw new Error('Reset grants setting status was not returned');
+        savedResetGrants = actual;
+        resetGrantsUnknown = false;
+      }
     } catch (e) {
-      error(`History permission status could not be verified: ${e}`);
+      error(`Provider permission status could not be verified: ${e}`);
       return;
     } finally {
       panel.inert = false;
@@ -1421,8 +1499,10 @@ $('#revert').onclick = async () => {
   providers = structuredClone(savedProviders);
   autostart = savedAutostart;
   localHistory = {...savedLocalHistory};
+  resetGrants = savedResetGrants;
   for (const element of Object.values(historyProviders))
     $(`#${element}`).indeterminate = !providerConfig;
+  $('#claude-reset-grants').indeterminate = !providerConfig;
   $('#start-at-login').checked = autostart;
   positionBefore = null;
   renderProviders();
@@ -1456,8 +1536,8 @@ $('#close-discard').onclick = async () => {
   if (panel.inert) return;
   try {
     $('#webhook-url').value = '';
-  $('#webhook-remove').checked = false;
-  rootDraft = structuredClone(saved);
+    $('#webhook-remove').checked = false;
+    rootDraft = structuredClone(saved);
     providers = structuredClone(savedProviders);
     await restorePreviews();
     await close();
@@ -1583,7 +1663,7 @@ async function readSession() {
     providerConfig = {
       initialized : true,
       providers : {
-        claude : {enabled : true},
+        claude : {enabled : true, reset_grants : false},
         codex : {enabled : true},
         gemini : {enabled : false}
       },
@@ -1602,10 +1682,14 @@ async function readSession() {
     localHistory[id] = providerConfig?.providers?.[id]?.local_history === true;
     $(`#${element}`).indeterminate = !providerConfig;
   }
+  resetGrantsUnknown = false;
+  resetGrants = providerConfig?.providers?.claude?.reset_grants === true;
+  $('#claude-reset-grants').indeterminate = !providerConfig;
   const historyStatus = $('#history-permissions-status');
   historyStatus.textContent = providerConfigError;
   historyStatus.hidden = !providerConfigError;
   savedLocalHistory = {...localHistory};
+  savedResetGrants = resetGrants;
   if (sample) snapshotProviders = historySample.providers;
   savedProviders = structuredClone(providers);
   savedAutostart = autostart;
