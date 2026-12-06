@@ -147,6 +147,8 @@ def normalize_config(data: dict[str, Any], detect: dict[str, bool] | None = None
                           "order": _config_int(item.get("order"), len(providers))}
         if key in HISTORY_PROVIDERS and item.get("local_history") is True:
             providers[key]["local_history"] = True
+        if key == "claude" and item.get("reset_grants") is True:
+            providers[key]["reset_grants"] = True
     interval = max(30, _config_int(data.get("interval"), 300))
     # Legacy files omitted initialized; explicit values must be boolean true.
     initialized = data["initialized"] is True if "initialized" in data else bool(source)

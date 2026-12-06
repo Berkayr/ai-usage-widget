@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {equalSettings,differingKeys} from '../app/src/settings-compare.js';
 import {normalizeSize} from '../app/src/sizing.js';
+import {expiryCountdown, normalizeLimitVisibility, providerPools, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry} from '../app/src/limits.js';
 test('comparison ignores order, null, absent keys and empty objects, preserving arrays',()=>{
  assert.ok(equalSettings({theme:'system',providerColors:{}},{providerPreview:['claude'],theme:'system',accent:null}));
  assert.ok(equalSettings({placement:{xRatio:.5}},{placement:{x_ratio:.5}}));
@@ -43,13 +44,17 @@ async function settingsHandlers({write = value => value, configure = async () =>
   return elements.get(id);
  };
  const disk = {providers:['claude'], autostart:false, settings:{theme:'system'}};
- const errors = [], calls = [], restored = [];
+ const providerDisk = {claude:{reset_grants:false}};
+ const errors = [], calls = [], invoked = [], restored = [];
  const invoke = async (command, args) => {
   calls.push(command);
+  invoked.push([command, args]);
   if (command === 'configure_providers') {
    await configure();
    disk.providers = args.providers;
   }
+  else if (command === 'set_reset_grants') providerDisk.claude.reset_grants = args.enabled;
+  else if (command === 'get_provider_config') return {providers: structuredClone(providerDisk)};
   else if (command === 'set_autostart') disk.autostart = args.enabled;
   else if (command === 'save_settings') disk.settings = structuredClone(write(args.settings));
   else if (command === 'load_settings') return structuredClone(disk.settings);
@@ -63,10 +68,14 @@ async function settingsHandlers({write = value => value, configure = async () =>
   let providers = ['codex'], savedProviders = ['claude'];
   let autostart = true, savedAutostart = false;
   let localHistory = {}, savedLocalHistory = {}, draft, selectedWidget = 'main';
+  let resetGrants = false, savedResetGrants = false, resetGrantsUnknown = false;
   const sample = false, panel = {}, document = {querySelector:$};
+  const providerConfig = {initialized:true, providers:{claude:{reset_grants:false}}};
   const historyProviders = {}, localHistoryUnknown = new Set();
+  const resetGrantsChanges = () => Number(resetGrants !== savedResetGrants);
   const changed = () => !equalSettings(rootDraft, saved) ||
-     !equalSettings(providers, savedProviders) || autostart !== savedAutostart;
+     !equalSettings(providers, savedProviders) || autostart !== savedAutostart ||
+     resetGrantsChanges() > 0;
   const mark = () => {}, preview = async () => {};
   const restorePreviews = async () => restored.push(structuredClone(rootDraft));
   const effectiveWidget = value => value;
@@ -77,10 +86,12 @@ async function settingsHandlers({write = value => value, configure = async () =>
    save: $('#save').onclick,
    revert: $('#revert').onclick,
    edit: value => { rootDraft = value; },
+   setResetGrants: value => { resetGrants = value; },
+   resetGrants: () => resetGrants,
    state: () => ({providers, autostart, appearance:rootDraft.theme, dirty:changed()}),
   };
  `)(element, invoke, error => errors.push(error), equalSettings, differingKeys, restored);
- return {...exercise, disk, errors, calls, restored, element};
+ return {...exercise, disk, providerDisk, errors, calls, invoked, restored, element};
 }
 
 test('Save verifies the persisted draft and Revert restores it after a later edit', async () => {
@@ -183,4 +194,100 @@ test('notification settings are opt-in and contain no webhook URL', async () => 
  const fixture = JSON.parse(await readFile(new URL('../docs/tools/fixtures/full-settings.json', import.meta.url), 'utf8'));
  assert.deepEqual(defaults.notifications, expected);
  assert.deepEqual(fixture.notifications, expected);
+});
+
+test('toggling reset grants saves via set_reset_grants and Revert restores the saved value', async () => {
+ const session = await settingsHandlers();
+ session.setResetGrants(true);
+ assert.equal(await session.save(), true);
+ assert.deepEqual(
+  session.invoked.filter(([command]) => command === 'set_reset_grants'),
+  [['set_reset_grants', {enabled: true}]],
+ );
+ assert.equal(session.providerDisk.claude.reset_grants, true);
+ assert.equal(session.resetGrants(), true);
+ assert.equal(session.state().dirty, false);
+ session.setResetGrants(false);
+ assert.equal(session.state().dirty, true);
+ await session.revert();
+ assert.equal(session.resetGrants(), true);
+ assert.equal(session.state().dirty, false);
+ assert.equal(session.element('#claude-reset-grants').indeterminate, false);
+ assert.deepEqual(session.errors, []);
+});
+
+test('renderLimitPools adds a Reset credits row only when the meter exists and round-trips Show/Hide/Automatic', async () => {
+ const source = await readFile(new URL('../app/src/settings-window.js', import.meta.url), 'utf8');
+ const fnSource = source.slice(source.indexOf('function renderLimitPools()'), source.indexOf('function renderControls()'));
+ const makeNode = tag => ({
+  tag, className: '', textContent: '', dataset: {}, attrs: {}, options: [], children: [], value: '',
+  append(...nodes) { this.children.push(...nodes); },
+  replaceChildren(...nodes) { this.children = [...nodes]; },
+  setAttribute(k, v) { this.attrs[k] = v; },
+  add(opt) { this.options.push(opt); },
+ });
+ const list = makeNode('div');
+ const draft = {limitVisibility: {}};
+ const providers = ['claude', 'codex', 'gemini'];
+ const snapshotProviders = [
+  {
+   id: 'claude', label: 'Claude Code', state: 'OK',
+   windows: [{id: 'five_hour', label: '5h', kind: 'session', used_percent: 20}],
+   limit_meters: [{id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits', remaining: 1, primary: false}],
+  },
+  {
+   id: 'codex', label: 'OpenAI Codex', state: 'OK',
+   windows: [{id: 'primary', label: '5h', kind: 'session', used_percent: 10}],
+   limit_meters: [{id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits', remaining: 2, primary: false}],
+  },
+  {
+   id: 'gemini', label: 'Google Gemini', state: 'OK',
+   windows: [{id: 'g1', label: '5h', kind: 'session', used_percent: 5}],
+  },
+ ];
+ let updates = 0;
+ const renderLimitPools = Function(
+  '$', 'document', 'Option', 'draft', 'providers', 'snapshotProviders', 'update',
+  'displayProviders', 'providerPools', 'normalizeLimitVisibility', 'providerNames',
+  'pctOf', 'shortWindowLabel', 'resetCreditMeter', 'resetCreditKey',
+  'soonestResetCreditExpiry', 'expiryCountdown',
+  `${fnSource}; return renderLimitPools;`,
+ )(
+  () => list,
+  {createElement: makeNode},
+  function Option(text, value) { return {text, value}; },
+  draft, providers, snapshotProviders, () => { updates++; },
+  list => list, providerPools, normalizeLimitVisibility,
+  {claude: 'Claude', codex: 'Codex', gemini: 'Gemini'},
+  w => w.used_percent ?? null, w => w.label,
+  resetCreditMeter, resetCreditKey, soonestResetCreditExpiry, expiryCountdown,
+ );
+
+ renderLimitPools();
+ const selects = list.children.map(row => row.children[1]);
+ const keys = selects.map(s => s.dataset.limitPool);
+ assert.deepEqual(keys, ['claude/main', 'claude/reset-credits', 'codex/main', 'codex/reset-credits', 'gemini/main']);
+ const claudeRow = list.children[1];
+ assert.equal(claudeRow.children[0].children[0].textContent, 'Claude · Reset credits');
+ const claudeSelect = claudeRow.children[1];
+ assert.equal(claudeSelect.value, 'auto');
+
+ claudeSelect.value = 'show';
+ claudeSelect.onchange();
+ assert.equal(draft.limitVisibility[resetCreditKey('claude')], true);
+ renderLimitPools();
+ assert.equal(list.children[1].children[1].value, 'show');
+
+ list.children[1].children[1].value = 'hide';
+ list.children[1].children[1].onchange();
+ assert.equal(draft.limitVisibility[resetCreditKey('claude')], false);
+ renderLimitPools();
+ assert.equal(list.children[1].children[1].value, 'hide');
+
+ list.children[1].children[1].value = 'auto';
+ list.children[1].children[1].onchange();
+ assert.equal(Object.hasOwn(draft.limitVisibility, resetCreditKey('claude')), false);
+ renderLimitPools();
+ assert.equal(list.children[1].children[1].value, 'auto');
+ assert.equal(updates, 3);
 });

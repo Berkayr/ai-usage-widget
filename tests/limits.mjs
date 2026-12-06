@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limitKey, applyLimits, normalizeLimitVisibility, providerPools, visibleLimitMeters } from '../app/src/limits.js';
+import { expiryCountdown, expiryLevel, limitKey, applyLimits, normalizeLimitVisibility, providerPools, resetCreditKey, soonestResetCreditExpiry, visibleLimitMeters } from '../app/src/limits.js';
 import { orderedProviders, featuredProvider } from '../app/src/provider-layout.js';
 import { widgetProviders } from '../app/src/sizing.js';
 import { providerIndex } from '../app/src/themes/shared/identity.js';
@@ -345,6 +345,7 @@ test('Codex reset credits show an exact count and the next reported expiry', () 
   assert.match(markup(reported), /<h3>OpenAI Codex<\/h3>.*<strong>Reset credits: 3<\/strong>/);
   assert.match(markup(reported), new RegExp(`datetime="${first}">Next reported expiry`));
   assert.doesNotMatch(markup(reported), /3 credits remaining/);
+  assert.doesNotMatch(markup(reported), /all-limits-grant/);
   assert.ok(markup(reported, Date.parse(first)).includes(`datetime="${second}"`));
   assert.doesNotMatch(markup(reported, Date.parse(second)), /Next reported expiry/);
   assert.ok(markup({...codex, limit_meters: [{...credit, credit_expiries: undefined}]}).includes(`datetime="${first}"`));
@@ -354,8 +355,32 @@ test('Codex reset credits show an exact count and the next reported expiry', () 
   assert.doesNotMatch(markup(reported, now, {limitVisibility: {'codex/main': false}}), /Reset credits/);
 });
 
-test('the Codex card badge preserves zero and yields to a provider status', () => {
+test('Claude reset grants render grant sub-lines with escaped labels and leave Codex unchanged', () => {
+  const now = Date.parse('2026-12-06T10:00:00Z');
+  const ends1 = '2026-12-10T22:00:00+00:00', ends2 = '2027-03-09T07:59:00+00:00';
+  const claude = {
+    id: 'claude', label: 'Claude Code', state: 'OK',
+    windows: [{id: 'five_hour', label: '5 hour', used_percent: 25}],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 1, primary: false,
+      expires_at: ends2, credit_expiries: [ends2],
+      grants: [
+        {label: 'One full limit reset (November 2026)', left: 0, total: 1, ends_at: ends1, usable_now: false},
+        {label: 'New <launch> reset', left: 1, total: 1, ends_at: ends2, usable_now: true},
+      ],
+    }],
+  };
+  const html = limitsMarkup(visibleLimitMeters([claude], {showExtraWindows: true}), now);
+  assert.match(html, /<h3>Claude Code<\/h3>.*<strong>Reset credits: 1<\/strong>/);
+  assert.match(html, /<span class="all-limits-grant">One full limit reset \(November 2026\) · 0\/1 · until /);
+  assert.match(html, /<span class="all-limits-grant">New &lt;launch&gt; reset · 1\/1 · until /);
+  assert.doesNotMatch(html, /<launch>/);
+});
+
+test('the Codex and Claude card badges preserve zero and yield to a provider status', () => {
   const codex = {id: 'codex', state: 'OK', windows: []};
+  const claude = {id: 'claude', state: 'OK', windows: []};
   const markup = (record, resetCredits) => {
     const root = {innerHTML: ''};
     createRenderer('system')(root, {providers: [record]}, {resetCredits});
@@ -365,4 +390,157 @@ test('the Codex card badge preserves zero and yields to a provider status', () =
   assert.doesNotMatch(markup(codex), /reset-credit-badge/);
   assert.doesNotMatch(markup({...codex, state: 'STALE'}, 3), /reset-credit-badge/);
   assert.doesNotMatch(markup({...codex, id: 'claude'}, 3), /reset-credit-badge/);
+  assert.match(markup(claude, {claude: 1, codex: 3}), /class="plan reset-credit-badge">Reset credits: 1<\/span>/);
+  assert.match(markup(codex, {claude: 1, codex: 3}), /class="plan reset-credit-badge">Reset credits: 3<\/span>/);
+  assert.match(markup(claude, {claude: 0}), /class="plan reset-credit-badge">Reset credits: 0<\/span>/);
+  assert.doesNotMatch(markup({...claude, state: 'STALE'}, {claude: 1}), /reset-credit-badge/);
+  assert.doesNotMatch(markup({...codex, id: 'gemini'}, {gemini: 2}), /reset-credit-badge/);
+});
+
+test('expiryLevel classifies boundaries for danger (<7d), warn (<14d), normal (>=14d), and past', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const hour = 3600 * 1000;
+  const day = 24 * hour;
+  const iso = ms => new Date(now + ms).toISOString();
+  assert.equal(expiryLevel(iso(6 * day + 23 * hour), now), 'danger');
+  assert.equal(expiryLevel(iso(7 * day), now), 'warn');
+  assert.equal(expiryLevel(iso(13 * day + 23 * hour), now), 'warn');
+  assert.equal(expiryLevel(iso(14 * day), now), null);
+  assert.equal(expiryLevel(iso(-1000), now), null);
+  assert.equal(expiryLevel(iso(0), now), null);
+  assert.equal(expiryLevel(null, now), null);
+  assert.equal(expiryLevel('invalid', now), null);
+  assert.equal(expiryCountdown(iso(9 * day + 2 * hour), now), 'expires in 9d');
+  assert.equal(expiryCountdown(iso(3 * day + 4 * hour), now), 'expires in 3d 4h');
+});
+
+test('render.js badge carries data-expiry for 5-day (danger) and 10-day (warn) grants', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const day = 24 * 3600 * 1000;
+  const fiveDays = new Date(now + 5 * day).toISOString();
+  const tenDays = new Date(now + 10 * day).toISOString();
+  const twentyDays = new Date(now + 20 * day).toISOString();
+  const makeClaude = grants => ({
+    id: 'claude', state: 'OK', windows: [],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 1, primary: false, grants,
+    }],
+  });
+  const render = (record, resetCredits) => {
+    const root = {innerHTML: ''};
+    createRenderer('system')(root, {providers: [record]}, {resetCredits, now});
+    return root.innerHTML;
+  };
+  const claude5 = makeClaude([
+    {label: 'Used grant', left: 0, total: 1, ends_at: new Date(now + day).toISOString(), usable_now: false},
+    {label: 'Active 5d', left: 1, total: 1, ends_at: fiveDays, usable_now: true},
+  ]);
+  const claude10 = makeClaude([
+    {label: 'Active 10d', left: 1, total: 1, ends_at: tenDays, usable_now: true},
+  ]);
+  const claude20 = makeClaude([
+    {label: 'Active 20d', left: 1, total: 1, ends_at: twentyDays, usable_now: true},
+  ]);
+  assert.match(
+    render(claude5, {claude: {remaining: 1, expiresAt: soonestResetCreditExpiry(claude5.limit_meters[0], now)}}),
+    /class="plan reset-credit-badge" data-expiry="danger">Reset credits: 1<\/span>/,
+  );
+  assert.match(
+    render(claude10, {claude: {remaining: 1, expiresAt: soonestResetCreditExpiry(claude10.limit_meters[0], now)}}),
+    /class="plan reset-credit-badge" data-expiry="warn">Reset credits: 1<\/span>/,
+  );
+  assert.match(
+    render(claude20, {claude: {remaining: 1, expiresAt: soonestResetCreditExpiry(claude20.limit_meters[0], now)}}),
+    /class="plan reset-credit-badge">Reset credits: 1<\/span>/,
+  );
+  const codex5 = {
+    id: 'codex', state: 'OK', windows: [],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 2, primary: false, expires_at: fiveDays, credit_expiries: [fiveDays, tenDays],
+    }],
+  };
+  assert.match(
+    render(codex5, {codex: {remaining: 2, expiresAt: soonestResetCreditExpiry(codex5.limit_meters[0], now)}}),
+    /class="plan reset-credit-badge" data-expiry="danger">Reset credits: 2<\/span>/,
+  );
+});
+
+test('all-limits colours meter row and each grant line by its own ends_at', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const day = 24 * 3600 * 1000;
+  const in5d = new Date(now + 5 * day).toISOString();
+  const in10d = new Date(now + 10 * day).toISOString();
+  const in30d = new Date(now + 30 * day).toISOString();
+  const claude = {
+    id: 'claude', label: 'Claude Code', state: 'OK',
+    windows: [{id: 'five_hour', label: '5 hour', used_percent: 25}],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 3, primary: false, expires_at: in5d, credit_expiries: [in5d, in10d, in30d],
+      grants: [
+        {label: 'Danger grant', left: 1, total: 1, ends_at: in5d, usable_now: true},
+        {label: 'Warn grant', left: 1, total: 1, ends_at: in10d, usable_now: true},
+        {label: 'Normal grant', left: 1, total: 1, ends_at: in30d, usable_now: true},
+      ],
+    }],
+  };
+  const html = limitsMarkup(visibleLimitMeters([claude], {showExtraWindows: true}), now);
+  assert.match(html, /class="all-limits-row-top" data-expiry="danger"><strong>Reset credits: 3<\/strong>/);
+  assert.match(html, /class="all-limits-grant" data-expiry="danger">Danger grant · 1\/1 · until .* \(expires in 5d\)<\/span>/);
+  assert.match(html, /class="all-limits-grant" data-expiry="warn">Warn grant · 1\/1 · until .* \(expires in 10d\)<\/span>/);
+  assert.match(html, /class="all-limits-grant">Normal grant · 1\/1 · until .* \(expires in 30d\)<\/span>/);
+});
+
+test('reset-credit card line renders only for Show across card shapes, Hide suppresses badge and line', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const day = 24 * 3600 * 1000;
+  const in9d = new Date(now + 9 * day + 2 * 3600 * 1000).toISOString();
+  const in3d4h = new Date(now + 3 * day + 4 * 3600 * 1000).toISOString();
+  const claude = {
+    id: 'claude', label: 'Claude Code', state: 'OK', windows: [],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 1, primary: false, expires_at: in9d,
+      grants: [{label: 'Promo', left: 1, total: 1, ends_at: in9d, usable_now: true}],
+    }],
+  };
+  const codex = {
+    id: 'codex', label: 'OpenAI Codex', state: 'OK', windows: [],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 2, primary: false, expires_at: in3d4h, credit_expiries: [in3d4h],
+    }],
+  };
+  const render = (provider, settings, resetCredits) => {
+    const root = {innerHTML: ''};
+    createRenderer('system')(root, {providers: [provider]}, {settings, resetCredits, now});
+    return root.innerHTML;
+  };
+  // Automatic: badge only, no bottom line.
+  const autoHtml = render(claude, {shape: 'portrait', limitVisibility: {}}, {claude: {remaining: 1, expiresAt: in9d}});
+  assert.match(autoHtml, /reset-credit-badge" data-expiry="warn"/);
+  assert.doesNotMatch(autoHtml, /reset-credit-line/);
+
+  // Show: compact bottom line rendered in portrait, landscape, square; skipped in circle/pill.
+  for (const shape of ['portrait', 'landscape', 'square']) {
+    const claudeShow = render(claude, {shape, limitVisibility: {[resetCreditKey('claude')]: true}});
+    assert.match(claudeShow, /<div class="reset-credit-line" data-expiry="warn">Reset credits 1 · expires in 9d<\/div>/, shape);
+    const codexShow = render(codex, {shape, limitVisibility: {[resetCreditKey('codex')]: true}});
+    assert.match(codexShow, /<div class="reset-credit-line" data-expiry="danger">Reset credits 2 · expires in 3d 4h<\/div>/, shape);
+  }
+  for (const shape of ['circle', 'pill']) {
+    const roundShow = render(claude, {shape, limitVisibility: {[resetCreditKey('claude')]: true}});
+    assert.doesNotMatch(roundShow, /reset-credit-line/, shape);
+  }
+
+  // Hide: neither badge nor line rendered.
+  const hideHtml = render(
+    claude,
+    {shape: 'portrait', limitVisibility: {[resetCreditKey('claude')]: false}},
+    {claude: {remaining: 1, expiresAt: in9d}},
+  );
+  assert.doesNotMatch(hideHtml, /reset-credit-badge/);
+  assert.doesNotMatch(hideHtml, /reset-credit-line/);
 });

@@ -37,6 +37,17 @@ export function allLimitsSnapshot(now = Date.now()) {
       record.limit_meters.push({ id: RESET_CREDIT_METER_ID, label: 'Reset credits', unit: 'credits',
         remaining: 3, primary: false, credit_expiries: [new Date(now + 86400000).toISOString()] });
     }
+    if (record.id === 'claude') {
+      const [group] = visibleLimitMeters([record], { showExtraWindows: true });
+      record.limit_meters = group.pools.flatMap(pool => pool.meters);
+      const later = new Date(now + 90 * 86400000).toISOString();
+      record.limit_meters.push({ id: RESET_CREDIT_METER_ID, label: 'Reset credits', unit: 'credits',
+        remaining: 1, primary: false, credit_expiries: [later], expires_at: later,
+        grants: [
+          { label: 'New model launch: one reset', left: 1, total: 1, ends_at: later, usable_now: true },
+          { label: 'One full limit reset', left: 0, total: 1, ends_at: new Date(now + 4 * 86400000).toISOString(), usable_now: false }
+        ] });
+    }
     return record;
   });
   return { generated_at: stamp, providers };

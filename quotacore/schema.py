@@ -25,6 +25,12 @@ window_avg), ``rate_per_hour``, ``minutes_to_limit``, ``exhausts_at``,
 ``will_last``, ``projected_at_reset``, ``pace_expected``, ``pace_delta``, and
 ``computed_at``. When usage is projected to last until reset, exhaustion time
 and minutes are null. Rates and pace deltas are in percentage points.
+
+Reset-credit rows in ``limit_meters`` (``id: "meter/main/reset-credits"``) may
+carry optional ``credit_expiries`` (sorted future UTC ISO 8601 dates),
+``expires_at`` (earliest upcoming expiry), and an additive ``grants`` list of
+``{"label": str, "left": int, "total": int, "ends_at": str, "usable_now": bool}``
+entries when reported by opt-in provider endpoints such as Claude reset grants.
 """
 from __future__ import annotations
 
