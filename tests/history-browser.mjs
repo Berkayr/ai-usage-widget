@@ -140,7 +140,7 @@ test('Usage history browser behavior', async t => {
     if(document.querySelector('#widget').classList.contains('history-left'))throw Error('Panel direction');
     const select=document.querySelector('.history-controls select');select.value='codex';select.dispatchEvent(new Event('change'));await wait();
     if(document.querySelector('.history-heat,.history-price'))throw Error('Account-only extras');
-    [...document.querySelectorAll('.history-controls button')].find(b=>b.textContent==='7 days').click();await wait();
+    [...document.querySelectorAll('.history-controls button')].find(b=>b.title==='7 days').click();await wait();
     if(document.querySelectorAll('.history-panel .history-bar').length!==7)throw Error('Range');
     document.querySelector('.history-toggle').click();await wait();
     if(document.querySelector('.history-panel') || __AI_USAGE_DEMO__.getSettings().historyPanelOpen)throw Error('Close');
@@ -191,7 +191,7 @@ test('Usage history browser behavior', async t => {
         const select=document.querySelector('.history-controls select');if(select.value!=='all'){select.value='all';select.dispatchEvent(new Event('change'));await wait();}
         document.querySelector('.history-controls button')?.click();await wait();
         if(document.querySelector('.history-controls select').value!=='all')throw Error('All tools selection');
-        if(!document.querySelector('.history-controls [aria-pressed=true]').textContent.includes('Today'))throw Error('Today range');
+        if(document.querySelector('.history-controls [aria-pressed=true]').title!=='Today')throw Error('Today range');
         if(document.querySelectorAll('.history-panel .history-bar').length!==new Date().getHours()+1)throw Error('Today hourly bars in fit scenario');
       }
       const widget=document.querySelector('#widget'),r=widget.getBoundingClientRect(),doc=document.scrollingElement;
@@ -229,7 +229,7 @@ test('Usage history browser behavior', async t => {
   console.log(await b.evaluate(`(async()=>{
     const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     await __AI_USAGE_DEMO__.setSettings({theme:'system',historyPanelLayout:'stacked',historyMode:'panel',historyPanelOpen:true});
-    [...document.querySelectorAll('.history-controls button')].find(b=>b.textContent==='7 days').click();await wait();
+    [...document.querySelectorAll('.history-controls button')].find(b=>b.title==='7 days').click();await wait();
     for(const section of document.querySelectorAll('.history-section'))if(section.querySelectorAll('.history-bar').length!==7)throw Error('Shared stacked range');
     const claude=document.querySelector('[data-history-provider=claude]');
     if(!claude.querySelector('.history-heat'))throw Error('Stacked Claude heatmap');
@@ -271,9 +271,9 @@ test('Usage history browser behavior', async t => {
     await __AI_USAGE_DEMO__.setSnapshot(snapshot);
     await __AI_USAGE_DEMO__.setSettings({theme:'crisp',appearance:'light',position:'Top left',historyMode:'panel',
       historyPanelLayout:'single',historyPanelOpen:true,quoteEnabled:false});
-    [...document.querySelectorAll('.history-controls button')].find(b=>b.textContent===${JSON.stringify(label)}).click();await wait();
+    [...document.querySelectorAll('.history-controls button')].find(b=>b.title===${JSON.stringify(label)}).click();await wait();
     const panel=document.querySelector('.history-panel'),bars=[...panel.querySelectorAll('.history-bar')];
-    if(!panel.querySelector('.history-kpis').textContent.includes('42K · local only'))throw Error('Codex local Today');
+    if(!panel.querySelector('.history-kpis').textContent.includes('42K local only'))throw Error('Codex local Today');
     if(bars.length!==${days})throw Error('Codex selected range: '+bars.length);
     if(${days}>24) {
       const gap=bars.find(b=>b.title===dateKey(9)+' · No data');
@@ -320,7 +320,7 @@ test('Usage history browser behavior', async t => {
     await __AI_USAGE_DEMO__.setWorkArea([{name:'fixture',primary:true,x:0,y:0,width:516,height:900,scale:1}]);
     const controls=document.querySelector('.history-controls');
     if (controls.querySelector('select').selectedOptions[0].text!=='All tools') throw Error('All tools must be selected');
-    [...controls.querySelectorAll('button')].find(button=>button.textContent==='6 months').click();
+    [...controls.querySelectorAll('button')].find(button=>button.title==='6 months').click();
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     return [dates[0],dates[1],dates.at(-1)];
   })()`);
@@ -436,6 +436,96 @@ test('Usage history browser behavior', async t => {
     assert.deepEqual(result.days, [`${previousDay}: 67%`, `${sampleDay}: No data`]);
   }
   console.log(`PASS: quota-only history panel across ${themes.length * 2} theme/appearance combinations`);
+
+  await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
+  await b.evaluate(`(async () => {
+    const snapshot = ${JSON.stringify(sample)};
+    snapshot.providers = snapshot.providers.slice(0, 3);
+    const claude = snapshot.providers[0];
+    const day = ${JSON.stringify(sampleDay)};
+    claude.quota_history = {
+      as_of: day, average: 66, peak: {date: day, used_percent: 83},
+      today: 83, this_week: 66, last_week: 59, current_streak: 5, best_streak: 5,
+      daily_peaks: claude.history.daily.slice(-14).reverse().map(({date}, i) =>
+        ({date, used_percent: i < 5 ? [83, 66, 63, 63, 54][i] : null}))
+    };
+    const days = claude.history.daily.slice(-30);
+    for (const provider of snapshot.providers) {
+      provider.history = {
+        scope: provider.id === 'codex' ? 'account' : 'local', missing_days_unknown: true,
+        daily: days.flatMap(({date}, i) => {
+          const tokens = {8: 3_550_000_000, 28: 6_787_300_000, 29: 212_700_000}[i];
+          return tokens ? [{date, tokens: tokens / 3, partial: true}] : [];
+        })
+      };
+    }
+    await __AI_USAGE_DEMO__.setSnapshot(snapshot);
+    await __AI_USAGE_DEMO__.setSettings({historyMode:'panel',historyPanelLayout:'stacked',
+      historyPanelOpen:true,historyEnabled:true,position:'Top right',sizeMode:'fixed',quoteEnabled:false});
+    await __AI_USAGE_DEMO__.setWorkArea([{name:'fixture',primary:true,x:0,y:0,width:516,height:900,scale:1}]);
+  })()`);
+  for (const scale of [69.7, 70, 100, 130]) {
+    await b.evaluate(`__AI_USAGE_DEMO__.setSettings({theme:'liquid-glass',appearance:'light',shape:'portrait',scale:${scale},historyMode:'panel',historyPanelLayout:'stacked',historyPanelOpen:true,historyEnabled:true})`);
+    const sizing = await b.evaluate(`(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const panel = document.querySelector('.history-panel');
+      const px = el => parseFloat(getComputedStyle(el).fontSize);
+      const label = px(document.querySelector('.provider-card .window-top>span'));
+      const heading = px(document.querySelector('.provider-card h2'));
+      const controls = [...panel.querySelectorAll('.history-controls button')];
+      const groups = [...panel.querySelectorAll('.history-kpis')];
+      const quotaCards = [...panel.querySelectorAll('.history-quota-cards > div')];
+      const text = [...panel.querySelectorAll('*')].filter(el =>
+        el.getClientRects().length && [...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()));
+      const overflows = el => el.scrollWidth > el.clientWidth;
+      const lines = el => {
+        const range = document.createRange();
+        range.selectNode(el.firstChild);
+        return range.getClientRects().length;
+      };
+      const overlaps = groups.flatMap(group => {
+        const stats = [...group.children].map(el => el.getBoundingClientRect());
+        return stats.filter((a, i) => stats.slice(i + 1).some(b =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top));
+      });
+      return {
+        label, heading, max: Math.max(...[panel, ...panel.querySelectorAll('*')].map(px)),
+        offSize: text.filter(el => Math.abs(px(el) - label) > 1).map(el => el.textContent.trim()),
+        buttons: controls.map(el => ({label:el.textContent, size:px(el)})),
+        buttonRows: new Set(controls.map(el => el.offsetTop)).size,
+        quotaRows: new Set(quotaCards.map(el => el.offsetTop)).size,
+        quotaCards: quotaCards.length,
+        quotaLines: [...panel.querySelectorAll('.history-quota-cards :is(dt,dd)')].map(lines),
+        totals: [...groups[0].querySelectorAll('b')].map(el => el.firstChild.textContent.trim()),
+        notes: [...groups[0].querySelectorAll('.history-stat-note')].map(el => el.textContent),
+        overflows: [panel.querySelector('.history-body'), panel.querySelector('.history-controls'),
+          ...controls, ...quotaCards, ...panel.querySelectorAll('.history-quota-cards :is(dt,dd,time), .history-kpis>span, .history-kpis b, .history-stat-note')]
+          .filter(overflows).map(el => el.textContent.trim()),
+        overlaps: overlaps.length
+      };
+    })()`);
+    const scene = `scale ${scale}:`;
+    assert.ok(sizing.max <= sizing.heading, `${scene} panel max ${sizing.max}px exceeds heading ${sizing.heading}px`);
+    assert.deepEqual(sizing.offSize, [], `${scene} text must match widget label within 1px`);
+    assert.equal(sizing.buttons.length, 5, `${scene} range count`);
+    assert.ok(sizing.buttons.every(button => button.size >= sizing.label), `${scene} range font size`);
+    assert.equal(sizing.buttonRows, 1, `${scene} range buttons share one row`);
+    assert.deepEqual(sizing.totals, ['212.7M', '7.00B', '10.55B'], `${scene} three large token stats`);
+    assert.deepEqual(sizing.notes, ['partial', 'partial', 'partial'], `${scene} partial token stats`);
+    assert.equal(sizing.quotaCards, 5, `${scene} all quota cards are present`);
+    assert.ok(sizing.quotaRows <= 2, `${scene} quota rows ${sizing.quotaRows}`);
+    assert.ok(sizing.quotaLines.every(count => count === 1), `${scene} quota labels and values stay on one line`);
+    assert.deepEqual(sizing.overflows, [], `${scene} horizontal overflow`);
+    assert.equal(sizing.overlaps, 0, `${scene} token stat boxes intersect`);
+  }
+  for (const scale of [70,100]) for (const appearance of ['light','dark']) {
+    await b.evaluate(`(async () => {
+      await __AI_USAGE_DEMO__.setSettings({appearance:${JSON.stringify(appearance)},scale:${scale}});
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    await capture(`boyut-${scale}-${appearance}`);
+  }
+  console.log('PASS: history panel type scale and compact layout at 69.7, 70, 100 and 130; screenshots at 70 and 100');
 
   await b.navigate('/?settings&sample' ,'window.__SETTINGS_READY__');
   console.log(await b.evaluate(`(()=>{

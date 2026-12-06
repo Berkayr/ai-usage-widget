@@ -257,11 +257,11 @@ test('quota cards and daily peaks preserve absent days and real zero', () => {
   };
   const markup = quotaSummary(summary, now);
   assert.match(markup, /aria-label="Quota usage summary"/);
-  assert.match(markup, /14-day average<\/dt><dd>63%/);
-  assert.match(markup, /14-day peak<\/dt><dd>66% <time datetime="2026-12-01">2026-12-01/);
+  assert.match(markup, /14d avg<\/dt><dd>63%/);
+  assert.match(markup, /14d peak<\/dt><dd>66% <time datetime="2026-12-01">2026-12-01/);
   assert.match(markup, /Today<\/dt><dd>No data/);
-  assert.match(markup, /Current streak<\/dt><dd>1 day/);
-  assert.match(markup, /Best streak<\/dt><dd>4 days/);
+  assert.match(markup, /Streak<\/dt><dd>1 day/);
+  assert.match(markup, /Best<\/dt><dd>4 days/);
   assert.match(markup, /This week 63%/);
   assert.doesNotMatch(markup, /[↑↓]/);
   assert.match(quotaSummary({...summary, last_week: 59}, now), /↑4% vs last week/);
