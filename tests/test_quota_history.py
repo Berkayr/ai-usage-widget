@@ -151,6 +151,46 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(list(path.parent.iterdir()), [path])
         self.assertEqual(self.run_cli("--export", "csv", "--days", "0", check=False).returncode, 2)
 
+    def test_export_rejects_malformed_source_without_publishing(self):
+        source = self.root / SAMPLE_FILE
+        self.save_legacy_samples([(self.now, "claude", "five", 42)])
+        valid = source.read_bytes()
+        for bad in (b'{"fictional-broken"\n', b"\xff\n", b"[]\n"):
+            for prefix in (b"", valid):
+                original = prefix + bad
+                source.write_bytes(original)
+                for fmt in ("csv", "json"):
+                    with self.subTest(bad=bad, partial=bool(prefix), fmt=fmt):
+                        existing = self.root / f"existing.{fmt}"
+                        existing.write_bytes(b"previous export")
+                        new = self.root / f"new.{fmt}"
+                        new.unlink(missing_ok=True)
+                        for target in ((), ("--out", str(existing)), ("--out", str(new))):
+                            result = self.run_cli("--export", fmt, *target, check=False)
+                            self.assertEqual((result.returncode, result.stdout), (2, b""))
+                            self.assertIn(b"Malformed quota history at line ", result.stderr)
+                            self.assertNotIn(b"fictional-broken", result.stderr)
+                        self.assertEqual(existing.read_bytes(), b"previous export")
+                        self.assertFalse(new.exists())
+                        self.assertEqual(source.read_bytes(), original)
+
+    def test_summary_still_uses_valid_neighbor_after_malformed_line(self):
+        day = self.now - timedelta(days=1)
+        self.save_legacy_samples([(self.now, "claude", "five", 42), (day, "claude", "five", 20)])
+        source = self.root / SAMPLE_FILE
+        expected = self.run_cli("--summary").stdout
+        self.assertEqual(json.loads(expected)["claude"]["today"], 42)
+        source.write_bytes(b"{bad\n" + source.read_bytes())
+        self.assertEqual(self.run_cli("--summary").stdout, expected)
+
+    def test_export_accepts_empty_source_and_blank_lines_between_rows(self):
+        source = self.root / SAMPLE_FILE
+        source.write_bytes(b"")
+        self.assertEqual(self.run_cli("--export", "json").stdout, b"[]\n")
+        self.save_legacy_samples([(self.now, "claude", "five", 42)])
+        source.write_bytes(b" \r\n" + source.read_bytes() + b"\n")
+        self.assertEqual(json.loads(self.run_cli("--export", "json").stdout), [row(self.today, 42)])
+
     def test_csv_quotes_and_neutralizes_each_formula_prefix(self):
         windows = ['=SUM(A1,A2)', '+1', '-1', '@"formula"']
         payload = export_history([row(self.today, 20, window=window) for window in windows], "csv")

@@ -48,16 +48,18 @@ def _usable(provider, window):
     return provider.get("state") == "OK" and not provider.get("stale") and not window.get("hidden_by_default")
 
 
-def _sample_lines(path, cutoff, today=None, *, include_future_days=False):
+def _sample_lines(path, cutoff, today=None, *, include_future_days=False, strict=False):
     start = today - timedelta(days=HISTORY_DAYS - 1) if today is not None else None
     try:
         with path.open("rb") as handle:
-            for raw in handle:
+            for line_number, raw in enumerate(handle, 1):
                 try:
                     row = json.loads(raw.decode("utf-8"))
                 except (ValueError, RecursionError):
-                    continue
+                    row = None
                 if not isinstance(row, dict):
+                    if strict and raw.strip(b" \t\r\n"):
+                        raise OSError(f"Malformed quota history at line {line_number}")
                     continue
                 if "date" in row:
                     if today is not None and (daily := daily_row(row, start, date.max if include_future_days else today)):
@@ -143,11 +145,11 @@ def _observations(providers, now):
             yield row
 
 
-def read_daily_quota(now):
-    """Read daily data from the same atomic file as the forecast samples."""
+def read_daily_quota(now, *, strict=False):
+    """Read daily data; strict exports reject malformed source lines."""
     stamp = now.timestamp()
     today = local_day(stamp)
-    lines = _sample_lines(data_path(SAMPLE_FILE), stamp - MAX_AGE, today)
+    lines = _sample_lines(data_path(SAMPLE_FILE), stamp - MAX_AGE, today, strict=strict)
     daily, samples = [], []
     for row, _ in lines:
         if "date" in row:

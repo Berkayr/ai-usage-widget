@@ -376,8 +376,12 @@ The same options work with `python3 -m quotacore`. Export defaults to all
 retained providers and dates. `--days` accepts 1–180, including today. Each row
 has `date`, `provider`, `window`, `peak_used_percent`,
 `samples_count`, and `source` (`quota-samples`). Empty history gives a CSV
-header or an empty JSON array. CSV uses RFC 4180 line endings and quoting, and
-prefixes formula-like cells with an apostrophe. With **Hide account details**
+header or an empty JSON array. If a nonblank source line is not a readable JSON
+object, export reports the line number and produces no output file or partial
+output. Any existing destination is left unchanged. This check comes before
+the date and provider filters and does not change `--summary`. CSV uses RFC 4180
+line endings and quoting, and prefixes formula-like cells with an apostrophe.
+With **Hide account details**
 off, `window` contains the provider's window or pool/window identifier, which
 can be derived from an organization name. An identifier can also include a
 suffix to distinguish separate quota series. With the setting on, every window

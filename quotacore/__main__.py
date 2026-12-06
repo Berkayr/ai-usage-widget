@@ -242,7 +242,8 @@ def _quota_history(args):
     now = datetime.now(timezone.utc)
     today = local_day(now.timestamp())
     try:
-        rows = [row for row in read_daily_quota(now) if args.provider in (None, row["provider"])]
+        rows = [row for row in read_daily_quota(now, strict=args.export is not None)
+                if args.provider in (None, row["provider"])]
         if args.summary:
             print(json.dumps(summaries(rows, today), indent=2))
         else:
