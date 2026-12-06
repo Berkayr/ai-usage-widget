@@ -7,3 +7,7 @@
 .window-top b {display:block;margin-top:.375rem;font-size:var(--size-font-display);font-family:JetBrainsMono,monospace;letter-spacing:0}
 .segments i {border:1px solid var(--border);height:.625rem;max-height:100%}
 :root[data-narrow-viewport=true] .windows {grid-template-columns:minmax(0,1fr)}
+/* Keep the light LCD panel distinct from the chassis in wide layouts. */
+:root[data-theme=retro-lcd][data-mode=light]:is([data-shape=landscape],[data-shape=square]) .widget .quota-window {
+  background:var(--bgCard);
+}

@@ -2,7 +2,15 @@
 .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Keep shared renderer labels and unknown states while drawing a continuous track. */
 :root[data-theme=pastel] .widget .segments {display:block;width:100%;height:var(--size-meter);margin:.375rem 0 0;background:var(--bgTrackOff);border-radius:999px;overflow:hidden}
-:root[data-theme=pastel] .widget .segments::before {content:'';display:block;width:var(--used);height:100%;background:var(--level);border-radius:inherit}
+:root[data-theme=pastel]:not([data-color-mode=mono]) .widget .segments:not(.unknown) {
+  background:#fffffffa;box-shadow:inset 0 0 0 1px #bc779c
+}
+:root[data-theme=pastel][data-color-mode=calm] .widget .segments:not(.unknown) {filter:saturate(.8)}
+:root[data-theme=pastel][data-mode=dark]:not([data-color-mode=mono]) .widget .segments:not(.unknown) {
+  --pastel-highlight:32%;
+  --pastel-warning-start:#dfad5e;--pastel-warning-end:#f5cc81;
+  background:#281524;box-shadow:inset 0 0 0 1px #955f82
+}
 :root[data-theme=pastel] .widget .segments.unknown {background:repeating-linear-gradient(135deg,var(--bgTrackOff) 0 3px,transparent 3px 6px);border:1px dashed var(--textMuted)}
 :root[data-theme=pastel] .widget .segments.unknown::before {display:none}
 
@@ -11,10 +19,25 @@
 :root[data-theme=pastel] .widget .provider-card {border:0;border-radius:16px;box-shadow:inset 0 0 22px color-mix(in srgb,var(--accent) 12%,transparent);padding:var(--size-card-pad)}
 :root[data-theme=pastel] .widget .provider-heading h2 {color:var(--accent);font-size:max(var(--shape-min-font),.8125rem);font-weight:650;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,var(--bgCard));padding:.25rem .625rem}
 :root[data-theme=pastel] .widget .segments {height:6px}
-:root[data-theme=pastel] .widget .provider-card {--pastel-start:#ff2e93;--pastel-mid:#ff5cad;--pastel-end:#ff85c2}
-:root[data-theme=pastel] .widget .provider-card[data-identity="1"] {--pastel-start:#ff477e;--pastel-mid:#ff6b8b;--pastel-end:#ffa69e}
-:root[data-theme=pastel] .widget .provider-card[data-identity="2"] {--pastel-start:#d926a9;--pastel-mid:#f042c6;--pastel-end:#ff7ae0}
-:root[data-theme=pastel] .widget .segments::before {background:linear-gradient(90deg,var(--pastel-start),var(--pastel-mid),var(--pastel-end))}
+:root[data-theme=pastel] .widget .provider-card {--pastel-start:#c34387;--pastel-mid:#ca4b90;--pastel-end:#ce5695}
+:root[data-theme=pastel] .widget .provider-card[data-identity="1"] {--pastel-start:#c94373;--pastel-mid:#ce4e76;--pastel-end:#d25978}
+:root[data-theme=pastel] .widget .provider-card[data-identity="2"] {--pastel-start:#a93994;--pastel-mid:#ba419e;--pastel-end:#c84ca9}
+/* Keep the provider's rose gradient for normal use and reserve gold and red for thresholds. */
+:root[data-theme=pastel] .widget .segments::before {
+  background:linear-gradient(90deg,
+    color-mix(in srgb,var(--pastel-start),white var(--pastel-highlight,0%)),
+    color-mix(in srgb,var(--pastel-mid),white var(--pastel-highlight,0%)),
+    color-mix(in srgb,var(--pastel-end),white var(--pastel-highlight,0%)));
+  content:'';display:block;width:var(--used);height:100%;border-radius:inherit
+}
+:root[data-theme=pastel]:not([data-color-mode=mono]) .widget .quota-window:has(b[data-severity=warning]) .segments::before {
+  background:linear-gradient(90deg,var(--pastel-warning-start,#a67000),var(--pastel-warning-end,#b67a08))
+}
+:root[data-theme=pastel]:not([data-color-mode=mono]) .widget .quota-window:has(b[data-severity=danger]) .segments::before {
+  background:linear-gradient(90deg,
+    color-mix(in srgb,#c84247,white var(--pastel-highlight,0%)),
+    color-mix(in srgb,#d55458,white var(--pastel-highlight,0%)))
+}
 :root[data-theme=pastel] .widget .window-top b {color:var(--accent);font-weight:500}
 :root[data-theme=pastel] .widget .beacon {display:none}
 :root[data-theme=pastel] #widget.widget > footer.footer {display:none}

@@ -3,7 +3,8 @@
 :root[data-theme=liquid-glass][data-mode] {color-scheme:only light;--glass-accent:var(--accent)}
 :root[data-theme=liquid-glass] #widget.widget {
  --glass-fill:rgb(24 28 36 / calc(.72 * var(--background-opacity) * var(--widget-opacity)));--glass-solid:#181c24;--glass-ink:#f7f9ff;--glass-secondary:#e0e6f0;
- --glass-track:#ffffff26;--glass-line:#ffffff30;--glass-rim-start:#ffffff9e;--glass-rim-end:#ffffff20;
+ /* Keep the track's luminance bounded even over a white desktop. */
+ --glass-track:rgb(24 28 36 / .77);--glass-line:#ffffff30;--glass-rim-start:#ffffff9e;--glass-rim-end:#ffffff20;
  --glass-sweep:#ffffff0a;--glass-shadow:0 8px 28px #00000038;
  --textPrimary:var(--glass-ink);--textSecondary:var(--glass-secondary);--textMuted:var(--glass-secondary);
  --chromeText:var(--glass-ink);--chromeSecondary:var(--glass-secondary);
@@ -16,7 +17,7 @@
 }
 :root[data-theme=liquid-glass][data-mode=light] #widget.widget {
  --glass-fill:rgb(255 255 255 / calc(.78 * var(--background-opacity) * var(--widget-opacity)));--glass-solid:#f7f9fc;--glass-ink:#141822;--glass-secondary:#344052;
- --glass-track:#14203226;--glass-line:#18284024;--glass-rim-start:#fffffffa;--glass-rim-end:#18284030;
+ --glass-track:rgb(247 249 252 / .9);--glass-line:#18284024;--glass-rim-start:#fffffffa;--glass-rim-end:#18284030;
  --glass-sweep:#ffffff18;--glass-shadow:0 8px 28px #1e284626;
  text-shadow:none;
 }

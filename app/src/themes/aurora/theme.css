@@ -3,9 +3,10 @@
 /* Continuous aurora ribbon track with soft luminescence and preserved severity states. */
 :root[data-theme=aurora] .widget .segments {display:block;width:100%;height:7px;margin:7px 0 0;background:color-mix(in srgb,var(--bgTrackOff) 72%,transparent);border-radius:999px;box-shadow:inset 0 1px 2px rgba(4,8,22,0.35);overflow:visible;flex-shrink:0}
 :root[data-theme=aurora] .widget .segments::before {content:'';display:block;width:var(--used);max-width:100%;height:100%;background:linear-gradient(90deg,#2dd4bf 0%,#4ade80 48%,#c084fc 100%);border-radius:999px;box-shadow:0 0 10px color-mix(in srgb,var(--accent) 45%,transparent),0 0 4px rgba(74,222,128,0.35)}
-:root[data-theme=aurora][data-mode=light] .widget .segments::before {background:linear-gradient(90deg,#0d9488 0%,#16a34a 50%,#7c3aed 100%);box-shadow:0 0 6px color-mix(in srgb,var(--accent) 30%,transparent)}
+:root[data-theme=aurora][data-mode=light] .widget .segments::before {background:linear-gradient(90deg,#0c786f 0%,#107a37 50%,#7c3aed 100%);box-shadow:0 0 6px color-mix(in srgb,var(--accent) 30%,transparent)}
 :root[data-theme=aurora] .widget .quota-window:has(b[data-severity=warning]) .segments::before {background:linear-gradient(90deg,color-mix(in srgb,var(--severityWarning) 78%,#2dd4bf),var(--severityWarning));box-shadow:0 0 8px color-mix(in srgb,var(--severityWarning) 42%,transparent)}
-:root[data-theme=aurora] .widget .quota-window:has(b[data-severity=danger]) .segments::before {background:linear-gradient(90deg,color-mix(in srgb,var(--severityDanger) 80%,#c084fc),var(--severityDanger));box-shadow:0 0 8px color-mix(in srgb,var(--severityDanger) 45%,transparent)}
+:root[data-theme=aurora] .widget .quota-window:has(b[data-severity=danger]) .segments::before {--aurora-danger:var(--severityDanger);background:linear-gradient(90deg,color-mix(in srgb,var(--aurora-danger) 80%,#c084fc),var(--aurora-danger));box-shadow:0 0 8px color-mix(in srgb,var(--severityDanger) 45%,transparent)}
+:root[data-theme=aurora][data-mode=light][data-color-mode=vivid] .widget .quota-window:has(b[data-severity=danger]) .segments::before {--aurora-danger:color-mix(in srgb,var(--severityDanger),black 10%)}
 :root[data-theme=aurora] .widget .segments.unknown {background:repeating-linear-gradient(135deg,var(--bgTrackOff) 0 3px,transparent 3px 6px);border:1px dashed var(--textMuted);box-shadow:none}
 :root[data-theme=aurora] .widget .segments.unknown::before {display:none}
 

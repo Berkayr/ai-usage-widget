@@ -13,12 +13,7 @@ const contrastModule = 'data:text/javascript,' + encodeURIComponent(contrastSour
 const hiddenFill = `${barSelector}::before, ${barSelector} > :is(i.on,.meter > i) {
   background: transparent !important; box-shadow: none !important;
 }`;
-// Existing palette issues are tracked in the task report. Geometry still has to pass.
-const knownContrast = {
-  system: {minimum: 1.45, bars: ['claude/session', 'codex/session', 'gemini/weekly', 'gemini/session']},
-  'liquid-glass': {minimum: 2.10, bars: ['claude/weekly', 'codex/weekly']},
-  pastel: {minimum: 2.30, bars: ['gemini/weekly', 'gemini/session']},
-};
+const usageStates = [30, 65, 90];
 
 async function unavailable() {
   if (!globalThis.WebSocket) return 'WebSocket is unavailable';
@@ -50,7 +45,8 @@ function readLayout(barSelector, labelSelector) {
     const fill = getComputedStyle(bar, '::before');
     const regions = fill.content === 'none' || fill.display === 'none'
       ? cells : [{...track, width: track.width * parseFloat(bar.style.getPropertyValue('--used')) / 100}];
-    return {name: `${card.dataset.provider}/${row.dataset.kind}`, ...track, regions};
+    return {name: `${card.dataset.provider}/${row.dataset.kind}`,
+      state: row.querySelector('[data-severity]').dataset.severity, ...track, regions};
   });
   const labels = [...document.querySelectorAll(labelSelector)].filter(visible).flatMap(el => {
     const range = document.createRange();
@@ -84,7 +80,7 @@ async function screenshotPixels(encoded) {
 }
 
 function measureContrast(painted, behind, bars, contrast) {
-  return bars.map(({name, width, height, regions}) => {
+  return bars.map(({name, state, width, height, regions}) => {
     // Sample the painted body of each fill or cell, away from rounded ends and glow.
     const fractions = regions.length > 1 ? [.5] : [.25, .5, .75];
     const ratios = regions.flatMap(region => fractions.flatMap(fraction => {
@@ -95,16 +91,17 @@ function measureContrast(painted, behind, bars, contrast) {
       const offset = (sampleY * painted.width + sampleX) * 4;
       const fill = painted.data.subarray(offset, offset + 3);
       const background = behind.data.subarray(offset, offset + 3);
-      return fill.some((value, i) => value !== background[i]) ? [contrast([...fill], [...background])] : [];
+      return [{ratio: contrast([...fill], [...background]), fill: [...fill], background: [...background]}];
     }));
-    ratios.sort((a, b) => a - b);
-    return {name, width, height, paintedPixels: ratios.length, contrast: ratios[Math.floor(ratios.length / 2)] ?? 1};
+    ratios.sort((a, b) => a.ratio - b.ratio);
+    return {name, state, width, height, paintedPixels: ratios.filter(sample => sample.ratio > 1).length,
+      contrast: ratios[0]?.ratio ?? 1, fill: ratios[0]?.fill, background: ratios[0]?.background};
   });
 }
 
 async function rasterMeasurements(browser, bars) {
   if (!bars.length) return [];
-  const capture = async () => (await browser.cdp('Page.captureScreenshot', {format: 'png'})).data;
+  const capture = async () => (await browser.cdp('Page.captureScreenshot', {format: 'png', optimizeForSpeed: true})).data;
   const painted = await capture();
   await browser.evaluate(`(() => {
     const style = document.createElement('style');
@@ -122,58 +119,81 @@ async function rasterMeasurements(browser, bars) {
   })()`);
 }
 
-test('Landscape quota bars paint with contrast and quota text fits at every preset', {skip: await unavailable()}, async t => {
+async function checkPreset(browser, settings, snapshots, backdrop, {failures, knownClips}) {
+  const {theme, shape, sizePreset} = settings;
+  const scene = `${backdrop}/${shape}/${sizePreset}`;
+  await browser.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify(settings)})`);
+  for (const snapshot of snapshots) {
+    await browser.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(snapshot)})`);
+    await browser.evaluate('document.fonts.ready');
+    const {bars, labels, rings} = await browser.evaluate(`(${readLayout.toString()})(${JSON.stringify(barSelector)}, ${JSON.stringify(labelSelector)})`);
+    assert.ok(bars.length === 6 || (theme === 'circular-rings' && rings === 3),
+      `${scene}: each provider has quota bars or rings, got ${bars.length} bars and ${rings} rings`);
+    for (const {name, state, width, height, paintedPixels, contrast, fill, background} of await rasterMeasurements(browser, bars)) {
+      if (width > 0 && height > 0 && paintedPixels > 0 && contrast >= 3) continue;
+      failures.push(`${scene} ${name} ${state} bar: ${width.toFixed(2)}×${height.toFixed(2)} px, ${paintedPixels} painted samples, ${contrast.toFixed(3)}:1 (RGB ${fill} on ${background})`);
+    }
+    if (shape !== 'landscape' || backdrop !== 'default') continue;
+    for (const {text, provider, width, scroll, clips} of labels) {
+      const detail = `${scene} ${provider} "${text}": ${scroll}/${width} px${clips.length ? ' clipped by ' + clips.join(', ') : ''}`;
+      if (theme === 'circular-rings' && sizePreset === 'Small' && text === 'Awaiting refresh' && scroll - width <= 20)
+        knownClips.add(detail);
+      else failures.push(detail);
+    }
+  }
+}
+
+function backdrops(theme, appearance) {
+  const scenes = [{name: 'default', background: '', widgetOpacity: 100, backgroundOpacity: 100}];
+  if (theme !== 'liquid-glass') return scenes;
+  // Match the Clear Glass preview sliders and bracket the weakest desktop tint.
+  const background = appearance === 'dark' ? '#fff' : '#000';
+  return scenes.concat([
+    {name: 'preview opacity, adverse desktop', background, widgetOpacity: 75, backgroundOpacity: 65},
+    {name: 'zero tint, adverse desktop', background, widgetOpacity: 75, backgroundOpacity: 0},
+  ]);
+}
+
+test('Quota bars meet 3:1 contrast in light and dark at every preset', {skip: await unavailable()}, async t => {
   const b = await browser();
   t.after(() => b.close());
   await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');
-  await b.cdp('Emulation.setDeviceMetricsOverride', {
-    width: 1400, height: 720, screenWidth: 2560, screenHeight: 2160, deviceScaleFactor: 1, mobile: false,
-  });
   await b.evaluate('__AI_USAGE_DEMO__.setWorkArea([{width:2560,height:2160,scale:1,primary:true}])');
 
   const sample = JSON.parse(await readFile(new URL('../app/src/sample-snapshot.json', import.meta.url)));
   const now = Date.now();
-  const providers = sample.providers.slice(0, 3).map(provider => ({
-    ...provider,
-    windows: provider.windows.filter(window => !window.hidden_by_default).map(window => ({
-      ...sampleWindow(window, now),
-      resets_at: window.kind === 'weekly' ? null : new Date(now - 60_000).toISOString(),
+  // Two rotations put all three severity states on each provider's pair of bars.
+  const snapshots = [0, 1].map(rotation => ({
+    generated_at: new Date(now).toISOString(),
+    providers: sample.providers.slice(0, 3).map((provider, i) => ({
+      ...provider,
+      windows: provider.windows.filter(window => !window.hidden_by_default).map((window, j) => ({
+        ...sampleWindow(window, now),
+        used_percent: usageStates[(i + j + 2 * rotation) % usageStates.length],
+        resets_at: window.kind === 'weekly' ? null : new Date(now - 60_000).toISOString(),
+      })),
     })),
   }));
-  await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify({generated_at: new Date(now).toISOString(), providers})})`);
   const themes = await b.evaluate('__AI_USAGE_DEMO__.themes.map(theme => theme.id)');
-  for (const [theme, appearance] of [...themes.map(theme => [theme, 'dark']), ['crisp', 'light']]) {
+  for (const theme of themes) for (const appearance of ['dark', 'light']) {
     await t.test(`${theme}/${appearance}`, async t => {
       const failures = [];
-      const knownRatios = [];
-      const knownClips = [];
-      for (const sizePreset of Object.keys(sizePresets)) {
-        const settings = {theme, shape: 'landscape', sizePreset, appearance, colorMode: 'calm',
-          sizeMode: 'fixed', fineTune: 100, historyEnabled: false, quoteEnabled: false,
-          showPaceMarker: false, showPaceDelta: false, showExtraWindows: false};
-        await b.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify(settings)})`);
-        await b.evaluate('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(resolve)))');
-        const {bars, labels, rings} = await b.evaluate(`(${readLayout.toString()})(${JSON.stringify(barSelector)}, ${JSON.stringify(labelSelector)})`);
-        assert.ok(bars.length === 6 || (theme === 'circular-rings' && rings === 3),
-          `${sizePreset}: each provider has quota bars or rings`);
-        for (const measurement of await rasterMeasurements(b, bars)) {
-          const {name, width, height, paintedPixels, contrast} = measurement;
-          const known = knownContrast[theme];
-          const detail = `${sizePreset} ${name} bar: ${width.toFixed(2)}×${height.toFixed(2)} px, ${paintedPixels} painted samples, ${contrast.toFixed(2)}:1`;
-          if (!(width > 0 && height > 0 && paintedPixels > 0)) failures.push(detail);
-          else if (contrast < 3) {
-            if (known?.bars.includes(name) && contrast >= known.minimum) knownRatios.push(contrast);
-            else failures.push(detail);
+      const knownClips = new Set();
+      for (const {name, background, widgetOpacity, backgroundOpacity} of backdrops(theme, appearance)) {
+        await b.evaluate(`document.body.style.background = ${JSON.stringify(background)}`);
+        for (const [shape, width, height] of [['landscape', 1400, 720], ['portrait', 600, 1500]]) {
+          await b.cdp('Emulation.setDeviceMetricsOverride', {
+            width, height, screenWidth: 2560, screenHeight: 2160, deviceScaleFactor: 1, mobile: false,
+          });
+          for (const sizePreset of Object.keys(sizePresets)) {
+            const settings = {theme, shape, sizePreset, appearance, widgetOpacity, backgroundOpacity,
+              palette: 'default', colorMode: 'calm', sizeMode: 'fixed', fineTune: 100,
+              historyEnabled: false, quoteEnabled: false, showPaceMarker: false,
+              showPaceDelta: false, showExtraWindows: false};
+            await checkPreset(b, settings, snapshots, name, {failures, knownClips});
           }
         }
-        for (const {text, provider, width, scroll, clips} of labels) {
-          const detail = `${sizePreset} ${provider} "${text}": ${scroll}/${width} px${clips.length ? ' clipped by ' + clips.join(', ') : ''}`;
-          if (theme === 'circular-rings' && sizePreset === 'Small' && text === 'Awaiting refresh' && scroll - width <= 20)
-            knownClips.push(detail);
-          else failures.push(detail);
-        }
       }
-      if (knownRatios.length) t.diagnostic(`Existing fill contrast: ${knownRatios.length} bars, ${Math.min(...knownRatios).toFixed(2)}–${Math.max(...knownRatios).toFixed(2)}:1`);
       for (const clip of knownClips) t.diagnostic(`Existing reset clipping: ${clip}`);
       assert.equal(failures.length, 0, failures.join('\n'));
     });
