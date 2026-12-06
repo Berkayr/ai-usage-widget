@@ -353,7 +353,7 @@ test('3 and 6 month panel views include older records and keep missing days blan
       assert.equal((all.match(/class="history-bar"/g)||[]).length,days);
       assert.match(all,/2026-09-01 · 300/);
       assert.equal(all.includes('2026-06-01 · 600'),days === 180);
-      assert.match(section,/Today<b>100 · local only/);
+      assert.match(section,/Today<b>100 <small class="history-stat-note">local only/);
       assert.match(section,/2026-11-23 · No data/);
     }
   });

@@ -1,6 +1,6 @@
 import { displayProviders } from './display-privacy.js';
 import { openServiceLinks } from './service-status.js';
-import {historyDefaults, mountHistory, historyGeometry} from './history.js';
+import {historyDefaults, mountHistory, historyGeometry, fitHistoryPanel} from './history.js';
 import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
@@ -313,7 +313,7 @@ function draw(snapshot, noData = false) {
     }
   });
 }
-const usageFit = observeUsageFit($('#providers'));
+const usageFit = observeUsageFit($('#providers'), fitHistoryPanel);
 let fitObserver;
 let lastFitHeight = 0;
 let fitPending = false;

@@ -3,7 +3,7 @@ import {providerIndex} from './themes/shared/identity.js';
 import {escapeHtml as esc} from './themes/dot-matrix/render.js';
 
 export const historyDefaults = {historyEnabled:true, historyMode:'card', historyCost:true, historyModels:true, historyHeatmap:true, historyMachines:false, historyPanelOpen:false, historyPanelLayout:'stacked'};
-const historyRanges = new Map([[1,'Today'],[7,'7 days'],[30,'30 days'],[90,'3 months'],[180,'6 months']]);
+const historyRanges = new Map([[1,['Today','1d']],[7,['7 days','7d']],[30,['30 days','30d']],[90,['3 months','3m']],[180,['6 months','6m']]]);
 const maxHistoryDays = 180;
 const number = value => Number.isFinite(value) && value > 0 ? value : 0;
 const hasTokenCount = value => Number.isFinite(value) && value >= 0;
@@ -56,6 +56,10 @@ const sum = rows => rows.reduce((total,row)=>total + number(row.tokens),0);
 const partial = rows => rows.some(row=>row.tokens == null || row.partial);
 const totalLabel = (rows, format = formatTokens) => rows.every(row=>row.tokens == null) ? 'No data' :
   `${format(sum(rows))}${partial(rows) ? ' · partial' : ''}`;
+function statValue(label) {
+  const [value, note] = label.split(' · ');
+  return `${value}${note ? ` <small class="history-stat-note">${note}</small>` : ''}`;
+}
 const todayLabel = (history, rows) => {
   if (rows[0]?.source === 'local') return `${formatTokens(sum(rows))} · local only`;
   if (rows[0]?.tokens == null) return history.local ? 'No local records today' :
@@ -199,11 +203,11 @@ export function quotaSummary(summary, now = new Date()) {
   if (summary?.as_of !== dayKey(now) || !Array.isArray(summary.daily_peaks)) return '';
   const peak = summary.peak;
   const cards = [
-    ['14-day average', quotaPercent(summary.average)],
-    ['14-day peak', peak ? `${quotaPercent(peak.used_percent)} <time datetime="${esc(peak.date)}">${esc(peak.date)}</time>` : 'No data'],
+    ['14d avg', quotaPercent(summary.average)],
+    ['14d peak', peak ? `${quotaPercent(peak.used_percent)} <time datetime="${esc(peak.date)}">${esc(peak.date)}</time>` : 'No data'],
     ['Today', quotaPercent(summary.today)],
-    ['Current streak', streakDays(summary.current_streak)],
-    ['Best streak', streakDays(summary.best_streak)]
+    ['Streak', streakDays(summary.current_streak)],
+    ['Best', streakDays(summary.best_streak)]
   ];
   let change = '';
   if (Number.isFinite(summary.this_week) && Number.isFinite(summary.last_week)) {
@@ -217,8 +221,13 @@ export function quotaSummary(summary, now = new Date()) {
     <dl class="history-quota-cards">${cards.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
     <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${change}</p>
     <h3>Daily peaks</h3>
-    <ul class="history-quota-peaks" aria-label="Daily peaks, latest first">${summary.daily_peaks.map(row =>
-      `<li><time datetime="${esc(row.date)}">${esc(row.date)}</time><span>${quotaPercent(row.used_percent)}</span></li>`).join('')}</ul>
+    <ul class="history-quota-peaks" aria-label="Daily peaks, oldest first">${[...summary.daily_peaks].reverse().map(row => {
+      const value = quotaPercent(row.used_percent);
+      const height = Number.isFinite(row.used_percent) ? Math.max(0, Math.min(100, row.used_percent)) : 0;
+      const label = `${row.date}: ${value}`;
+      return `<li title="${esc(label)}"><span class="sr-only">${esc(label)}</span><i aria-hidden="true"${value === 'No data' ? ' class="history-quota-peak-empty"' : ''} style="height:${height}%"></i></li>`;
+    }).join('')}</ul>
+    <div class="history-quota-axis"><span>${esc(summary.daily_peaks.at(-1)?.date || '')}</span><span>${esc(summary.daily_peaks[0]?.date || '')}</span></div>
   </section>`;
 }
 
@@ -233,7 +242,7 @@ function details(history, settings, days, panel, now) {
   const today=rows.slice(-1);
   const dayTotal=todayLabel(history,today);
   const rangeTotals=[['7d',rows.slice(-7)],['30d',rows.slice(-30)]];
-  if (days > 30) rangeTotals.push([historyRanges.get(days),rows]);
+  if (days > 30) rangeTotals.push([historyRanges.get(days)?.[0],rows]);
   const selectable = panel && days > 1 && Boolean(history.tools);
   let chart;
   if (days === 1 && history.tools && todayHourly(history,now)) chart=allHourlyBars(history,now);
@@ -252,7 +261,7 @@ function details(history, settings, days, panel, now) {
   const scope = history.scope === 'all' ? 'All tools · local + account' :
     history.scope === 'local' ? localLabel(history) + ' · LOCAL' :
     history.local ? 'All devices · ACCOUNT with local fallback' : 'All devices · ACCOUNT';
-  let html = `<div class="history-scope">${scope}</div><div class="history-kpis"><span>Today<b>${dayTotal}</b></span>${rangeTotals.map(([label,data])=>`<span>${label}<b>${totalLabel(data)}</b></span>`).join('')}</div>${chart}`;
+  let html = `<div class="history-scope">${scope}</div><div class="history-kpis"><span>Today<b>${statValue(dayTotal)}</b></span>${rangeTotals.map(([label,data])=>`<span>${label}<b>${statValue(totalLabel(data))}</b></span>`).join('')}</div>${chart}`;
   if (history.tools) html += `<div class="history-legend">${history.tools.map((p,i)=>{
     const label=esc(p.label || p.id), providerRows=dailySeries(p.history,days,now);
     let value=days === 1 ? todayLabel(p.history,providerRows) : totalLabel(providerRows);
@@ -289,6 +298,23 @@ export function historyGeometry(baseWidth, availableWidth, scale = 100) {
 }
 export function panelOnLeft(settings) {
   return settings.position === 'Free' ? (settings.placement?.xRatio ?? settings.placement?.x_ratio ?? 1) >= .5 : !settings.position?.endsWith('left');
+}
+export function fitHistoryPanel(root) {
+  const panel = root.closest('.widget').querySelector('.history-panel');
+  if (!panel) return;
+  const heading = root.querySelector('.provider-card h2');
+  const label = root.querySelector('.provider-card .window-top>span');
+  if (heading) {
+    const headingSize = parseFloat(getComputedStyle(heading).fontSize);
+    const labelSize = label ? parseFloat(getComputedStyle(label).fontSize) : headingSize;
+    panel.style.setProperty('--history-label-size', `${Math.min(labelSize, headingSize)}px`);
+  }
+  const controls = panel.querySelector('.history-controls');
+  const buttons = controls.querySelectorAll('button');
+  buttons.forEach(button => { button.textContent = button.title; });
+  if (controls.scrollWidth > controls.clientWidth) {
+    buttons.forEach(button => { button.textContent = button.dataset.compactLabel; });
+  }
 }
 export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers) {
   const settings = {...historyDefaults,...value};
@@ -354,7 +380,14 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   select.value = [...choices].find(([, p]) => p === provider)[0];
   select.onchange = () => { state.provider = choices.get(select.value)?.id; redraw(); };
   if (!stacked) controls.append(select);
-  if (tokenProviders.length) for(const [days,label] of historyRanges) {const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',String((state.days || 30)===days));b.onclick=()=>{state.days=days;redraw();};controls.append(b);}
+  if (tokenProviders.length) for (const [days, [label, compactLabel]] of historyRanges) {
+    const button = document.createElement('button');
+    button.textContent = button.title = label;
+    button.dataset.compactLabel = compactLabel;
+    button.setAttribute('aria-pressed', String((state.days || 30) === days));
+    button.onclick = () => { state.days = days; redraw(); };
+    controls.append(button);
+  }
   panel.append(controls);
   const body=document.createElement('div'); body.className='history-body';
   const days = state.days || 30;

@@ -4,20 +4,24 @@ const truncatedPlan = el => [...el.querySelectorAll('.plan')].some(plan => plan.
 const overflows = el => boxOverflows(el) || (el.classList.contains('provider-card') && (truncatedPlan(el) || [...el.querySelectorAll('.windows,.quota-window')].some(boxOverflows)));
 
 // Observe content and font changes; Portrait also grows within existing type tiers.
-export function observeUsageFit(root) {
+export function observeUsageFit(root, afterFit) {
   let frame = 0;
   let disconnected = false;
+  const refresh = () => {
+    fitUsage(root);
+    afterFit?.(root);
+  };
   const fit = () => {
     if (disconnected) return;
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => fitUsage(root));
+    frame = requestAnimationFrame(refresh);
   };
   const observer = new ResizeObserver(fit);
   observer.observe(root);
   document.fonts.ready.then(fit);
   document.fonts.addEventListener('loadingdone', fit);
   return {
-    refresh: () => fitUsage(root),
+    refresh,
     disconnect() {
       disconnected = true;
       cancelAnimationFrame(frame);
@@ -64,6 +68,7 @@ export function fitUsage(root) {
   }
   // The scale changes geometry, but readable text has a physical 11px floor.
   for (const el of root.closest('.widget').querySelectorAll('*')) {
+    if (el.closest('.history-panel')) continue;
     if (document.documentElement.dataset.readableSize === 'true' && [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()) && parseFloat(getComputedStyle(el).fontSize) > 0 && parseFloat(getComputedStyle(el).fontSize) < 11) {
       if (!el.hasAttribute('data-usage-font')) el.dataset.usageFont = el.style.fontSize;
       el.style.fontSize = '11px';
