@@ -1,3 +1,21 @@
+import {providersInSnapshot} from './provider-layout.js';
+
+export function usableSnapshot(snapshot) {
+  const rows = snapshot?.providers;
+  return Array.isArray(rows) && (rows.length === 0 || providersInSnapshot(snapshot).length > 0) ? snapshot : null;
+}
+
+export function snapshotOld(snapshot, now = Date.now()) {
+  if (!snapshot) return false;
+  const time = typeof snapshot.generated_at === 'string' ? Date.parse(snapshot.generated_at) : NaN;
+  return !Number.isFinite(time) || Math.abs(now - time) > 10 * 60 * 1000;
+}
+
+export function providerClockSkew(provider, now = Date.now()) {
+  const timestamp = provider.captured_at ?? provider.last_success_at;
+  return typeof timestamp === 'string' && Date.parse(timestamp) - now > 10 * 60 * 1000;
+}
+
 export function startupFailure(error, snapshot) {
   return { snapshot, noData: !snapshot, message: `Unable to load quota data: ${error}` };
 }

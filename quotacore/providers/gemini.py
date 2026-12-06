@@ -149,7 +149,7 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
                 if isinstance(duration, str):
                     window["limit_identity"] = json.dumps([window["id"], duration], ensure_ascii=False)
     plan = data.get("plan_tier") or data.get("plan")
-    return windows, plan if isinstance(plan, str) else None
+    return windows, plan if isinstance(plan, str) and can_write_snapshot_value(plan) else None
 
 
 def _banked_reset_meter(payload: Any, captured_at: str) -> dict[str, Any] | None:

@@ -15,7 +15,7 @@ import { renderRound } from './themes/shared/round.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
 import { hiddenStates } from './themes/dot-matrix/render.js';
 import { repairHistorySeries, repairTextContrast } from './text-contrast.js';
-import { createProviderLoader, startupFailure } from './live-startup.js';
+import { createProviderLoader, providerClockSkew, snapshotOld, startupFailure, usableSnapshot } from './live-startup.js';
 import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountProviders } from './themes/shared/providers.js';
@@ -209,17 +209,14 @@ function applySettings() {
 let drawFrame = 0;
 let lastSnapshotKey;
 let lastAgeState;
-function acceptSnapshot(snapshot) {
+function acceptSnapshot(value) {
   $('#runtime-error').hidden = true;
+  const snapshot = usableSnapshot(value);
   const key = JSON.stringify(snapshot);
-  const old = snapshotOld(snapshot);
+  const old = snapshotOld(snapshot) ? 'old' : providersInSnapshot(snapshot).map(p => Number(providerClockSkew(p))).join('');
   if (key === lastSnapshotKey && old === lastAgeState) return;
   lastSnapshotKey = key; lastAgeState = old;
   draw(snapshot, !snapshot);
-}
-function snapshotOld(snapshot) {
-  const time = Date.parse(snapshot?.generated_at);
-  return Number.isFinite(time) && Date.now() - time > 10 * 60 * 1000;
 }
 function draw(snapshot, noData = false) {
   if (disposed) return;
@@ -234,7 +231,11 @@ function draw(snapshot, noData = false) {
     const noData = !onboarding && currentNoData;
     let providers = displayProviders(providersInSnapshot(snapshot), settings);
     if (settings.providerPreview) providers = providers.filter(p => settings.providerPreview.includes(p.id));
-    if (snapshotOld(snapshot)) providers = providers.map(p => ({ ...p, stale: true, state: ['OK', 'STALE'].includes(p.state) ? 'STALE' : p.state }));
+    const now = Date.now();
+    const old = snapshotOld(snapshot, now);
+    providers = providers.map(p => old || providerClockSkew(p, now)
+      ? { ...p, stale: true, state: p.state === 'OK' ? 'STALE' : p.state }
+      : p);
     const activeProviders = providers.filter(p => !hiddenStates.has(p.state.toUpperCase()));
     updateAllLimits(orderedProviders(activeProviders, settings));
     const poolSettings = settings.showExtraWindows === true && !settings.separatePools
@@ -260,7 +261,6 @@ function draw(snapshot, noData = false) {
     const paged = round ? {...snapshot,providers:selectedProviders} : pages > 1 ? {...snapshot, providers:allProviders.slice(shapePage*4, shapePage*4+4)} : {...snapshot,providers:allProviders};
     const pageNav = $('.shape-pages'); pageNav.hidden = pages <= 1; pageNav.replaceChildren();
     for (let page=0;page<pages && pages>1;page++) { const button=document.createElement('button'); button.textContent=`${page+1}`; button.setAttribute('aria-label', `Provider page ${page+1} of ${pages}`); button.setAttribute('aria-current', String(page===shapePage)); button.onclick=()=>{shapePage=page;draw(currentSnapshot,currentNoData);}; pageNav.append(button); }
-    const now = Date.now();
     const resetCredits = settings.shape === 'portrait' && limitsTrigger
       ? Object.fromEntries(limitGroups.flatMap(g => {
           const meter = g.pools.find(p => p.id === 'main')
@@ -268,7 +268,7 @@ function draw(snapshot, noData = false) {
           if (!meter || !Number.isSafeInteger(meter.remaining) || meter.remaining < 0) return [];
           return [[g.provider.id, { remaining: meter.remaining, expiresAt: soonestResetCreditExpiry(meter, now) }]];
         })) : undefined;
-    if (round) renderRound($('#providers'), paged, { ...settings, showExtraWindows: false }, now);
+    if (round) renderRound($('#providers'), paged, { ...settings, showExtraWindows: false }, now, noData);
     else (settings.shape === 'square' ? createRenderer(settings.theme) : renderSnapshot)($('#providers'), paged, { noData, resetCredits, settings, now });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);
@@ -278,7 +278,8 @@ function draw(snapshot, noData = false) {
     const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState, () => draw(currentSnapshot,currentNoData), open => { settings.historyPanelOpen=open; persist(); draw(currentSnapshot,currentNoData); }, undefined, historyProviders);
     document.documentElement.dataset.historyOpen = String(historyOpen);
     arrangeCards($('#providers'), paged.providers || [], settings);
-    $('#updated').textContent = snapshot?.generated_at ? `SYNC ${new Date(snapshot.generated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : 'NO DATA YET';
+    const updated = typeof snapshot?.generated_at === 'string' ? Date.parse(snapshot.generated_at) : NaN;
+    $('#updated').textContent = Number.isFinite(updated) ? `SYNC ${new Date(updated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : 'NO DATA YET';
     const count = round ? selectedProviders.length : $('#providers').querySelectorAll('.provider-card').length;
     $('#widget').style.setProperty('--provider-count', Math.max(1,count));
     document.documentElement.dataset.denseShape = String(settings.shape !== 'portrait' && (settings.shape === 'square' ? count > 1 : count > 3));

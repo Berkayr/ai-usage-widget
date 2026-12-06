@@ -1,7 +1,17 @@
 """Local data access restrictions, without third-party dependencies."""
 from __future__ import annotations
 import os
+import re
 from pathlib import Path
+
+
+def is_private_model_label(label) -> bool:
+    if not isinstance(label, str):
+        return False
+    label = label.strip()
+    _, at, domain = label.rpartition("@")
+    return bool(label.startswith(("/", "\\", "~/", "file://")) or re.match(r"^[A-Za-z]:[\\/]", label)
+                or (at and re.match(r"[\w-]+(?:\.[\w-]+)+", domain)))
 
 
 def restrict_file(path: Path) -> None:

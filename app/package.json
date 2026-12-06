@@ -8,7 +8,7 @@
     "dev": "vite",
     "prebuild": "node scripts/copy-fonts.mjs",
     "build": "vite build",
-    "test:browser": "cd .. && node --test --test-concurrency=1 tests/settings-sidebar.mjs tests/history-browser.mjs tests/pace-marker-browser.mjs tests/landscape-bars-browser.mjs",
+    "test:browser": "cd .. && node --test --test-concurrency=1 tests/settings-sidebar.mjs tests/history-browser.mjs tests/pace-marker-browser.mjs tests/landscape-bars-browser.mjs tests/live-startup-browser.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

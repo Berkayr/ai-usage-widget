@@ -2,7 +2,7 @@
 import shutil
 import subprocess
 from ..schema import iso_now, meter_record, provider_record
-from .common import failed_record, get_json, number, make_window, timestamp
+from .common import failed_record, get_json, number, make_window, rate_limit_detail, timestamp
 
 META = {"id": "copilot", "label": "GitHub Copilot", "category": "credits", "auth": "cli-login", "experimental": True, "docs_url": "https://github.com/settings/copilot"}
 MAIN_POOL = {"id": "main", "label": "Copilot"}
@@ -42,8 +42,8 @@ def read(prev=None):
     if not token:
         return failed_record(META, prev, "AUTH_REQUIRED", "GitHub CLI login to github.com required")
     data, state, error, retry = get_json(URL, token)
-    if state == "RATE_LIMITED" and retry:
-        error = error + "; Retry-After: " + str(retry)[:40]
+    if state == "RATE_LIMITED":
+        error = rate_limit_detail(error, retry)
     if state:
         return failed_record(META, prev, state, error)
     if not isinstance(data, dict):

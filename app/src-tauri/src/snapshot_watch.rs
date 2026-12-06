@@ -4,15 +4,15 @@ use std::{hash::{Hash, Hasher}, path::Path};
 
 pub fn relevant(event: &Event, path: &Path) -> bool {
     if matches!(event.kind, EventKind::Modify(ModifyKind::Name(RenameMode::Both))) {
-        // Notify lists the source first and the destination second.
-        return event.paths.get(1).is_some_and(|destination| destination == path);
+        // A complete rename exposes both removal and creation.
+        return event.paths.len() == 2 && event.paths.iter().any(|p| p == path);
     }
 
     // ReadDirectoryChangesW reports content writes as Modify(Any); explicit
     // metadata/access events stay excluded, and the fingerprint rejects no-op writes.
-    let changed = matches!(event.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Data(_))
+    let changed = matches!(event.kind, EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Data(_))
         | EventKind::Modify(ModifyKind::Any)
-        | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)));
+        | EventKind::Modify(ModifyKind::Name(RenameMode::From | RenameMode::To | RenameMode::Any)));
     changed && event.paths.iter().any(|p| p == path)
 }
 
@@ -30,14 +30,14 @@ impl Fingerprint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notify::event::{AccessKind, AccessMode, DataChange, MetadataKind, CreateKind};
+    use notify::event::{AccessKind, AccessMode, DataChange, MetadataKind, CreateKind, RemoveKind};
     #[test]
-    fn only_snapshot_content_events_wake_reader() {
+    fn only_snapshot_changes_and_removals_wake_reader() {
         let path=Path::new("/fixture/snapshot.json");
-        for kind in [EventKind::Access(AccessKind::Open(AccessMode::Read)), EventKind::Access(AccessKind::Close(AccessMode::Read)), EventKind::Access(AccessKind::Read), EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)), EventKind::Modify(ModifyKind::Name(RenameMode::From))] {
+        for kind in [EventKind::Access(AccessKind::Open(AccessMode::Read)), EventKind::Access(AccessKind::Close(AccessMode::Read)), EventKind::Access(AccessKind::Read), EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any))] {
             assert!(!relevant(&Event::new(kind).add_path(path.into()),path));
         }
-        for kind in [EventKind::Modify(ModifyKind::Any), EventKind::Create(CreateKind::File), EventKind::Modify(ModifyKind::Data(DataChange::Any)), EventKind::Modify(ModifyKind::Name(RenameMode::To))] {
+        for kind in [EventKind::Modify(ModifyKind::Any), EventKind::Create(CreateKind::File), EventKind::Modify(ModifyKind::Data(DataChange::Any)), EventKind::Modify(ModifyKind::Name(RenameMode::To)), EventKind::Modify(ModifyKind::Name(RenameMode::From)), EventKind::Remove(RemoveKind::File)] {
             assert!(relevant(&Event::new(kind).add_path(path.into()),path));
             assert!(!relevant(&Event::new(kind).add_path("/fixture/snapshot.json.tmp".into()),path));
         }
@@ -79,12 +79,12 @@ mod tests {
     }
 
     #[test]
-    fn rename_away_from_snapshot_path_does_not_wake_reader() {
+    fn rename_away_from_snapshot_path_wakes_reader() {
         let path = Path::new("/fixture/snapshot.json");
         let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
             .add_path(path.into())
             .add_path(path.with_extension("bak"));
-        assert!(!relevant(&event, path));
+        assert!(relevant(&event, path));
     }
 
     #[test]

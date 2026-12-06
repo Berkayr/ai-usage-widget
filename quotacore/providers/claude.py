@@ -18,7 +18,7 @@ from ..limit_meters import single_line
 from ..paths import data_path
 from ..schema import iso_now, meter_record, provider_record
 from .common import (NoRedirect, can_write_snapshot_value, close_error, history_is_fresh, kind_for,
-                     make_window, number, read_response, safe_error, slugify, timestamp, valid_token)
+                     make_window, number, read_response, retry_after_seconds, safe_error, slugify, timestamp, valid_token)
 
 LABEL = "Claude Code"
 MAIN_POOL = {"id": "main", "label": "Claude"}
@@ -99,8 +99,7 @@ def _live(auth: dict[str, Any], *, reset_grants: bool = False) -> tuple[dict[str
             if exc.code in (401, 403):
                 return None, "AUTH_REQUIRED", "Usage endpoint rejected credentials"
             if exc.code == 429:
-                delay = number(exc.headers.get("Retry-After")) if exc.headers else None
-                RETRY_AFTER = max(0.0, delay) if delay is not None else None
+                RETRY_AFTER = retry_after_seconds(exc.headers.get("Retry-After"), time.time()) if exc.headers else None
                 detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
                 return None, "RATE_LIMITED", detail
             return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
@@ -227,11 +226,11 @@ def _parse_limits(raw_limits: Any) -> tuple[dict[str, Any] | None, dict[str, Any
         pct = entry.get("percent", entry.get("utilization", entry.get("used_percentage")))
         resets_at = entry.get("resets_at")
         if entry_kind == "session":
-            if fallback_session is None:
+            if fallback_session is None or fallback_session["used_percent"] is None:
                 fallback_session = make_window("five_hour", "5 hour", pct, resets_at, 300, "session", pool=MAIN_POOL)
             continue
         if entry_kind == "weekly_all":
-            if fallback_weekly is None:
+            if fallback_weekly is None or fallback_weekly["used_percent"] is None:
                 fallback_weekly = make_window("seven_day", "7 day", pct, resets_at, 10080, "weekly", pool=MAIN_POOL)
             continue
         if not entry_kind and number(pct) is None:
@@ -272,7 +271,7 @@ def _parse_limits(raw_limits: Any) -> tuple[dict[str, Any] | None, dict[str, Any
         source_keys.setdefault(window["id"], set()).add(source_key)
         window["limit_source"] = source_key
         scoped_windows.append(window)
-        if group in ("weekly", "session"):
+        if group in ("weekly", "session") and window["used_percent"] is not None:
             covered_scoped.add((group, scope_slug))
     for window in scoped_windows:
         source_key = window.pop("limit_source")
@@ -289,6 +288,7 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
     known = {"five_hour": "5 hour", "fiveHour": "5 hour", "seven_day": "7 day", "sevenDay": "7 day"}
     has_five = False
     has_seven = False
+    legacy_scopes = set()
     for key, entry in data.items():
         if not isinstance(entry, dict) or key in ("cedar_ember", "juniper_tide"):
             continue
@@ -300,8 +300,12 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
         if key in known:
             minutes = 300 if key in ("five_hour", "fiveHour") else 10080
             label = known[key]
-            windows.append(make_window(key, label, pct, entry.get("resets_at"), minutes,
-                                       kind_for(label, minutes), pool=MAIN_POOL))
+            window = make_window(key, label, pct, entry.get("resets_at"), minutes,
+                                 kind_for(label, minutes), pool=MAIN_POOL)
+            fallback = fallback_session if minutes == 300 else fallback_weekly
+            if window["used_percent"] is None and fallback and fallback["used_percent"] is not None:
+                window = dict(fallback, id=key)
+            windows.append(window)
             if minutes == 300:
                 has_five = True
             else:
@@ -317,6 +321,8 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
                                  "weekly", pool={"id": slug, "label": name})
             window["hidden_by_default"] = True
             windows.append(window)
+            if window["used_percent"] is not None:
+                legacy_scopes.add(("weekly", slug))
             continue
         if key.startswith("five_hour_") and len(key) > len("five_hour_") and number(pct) is not None:
             suffix = key[len("five_hour_"):]
@@ -328,6 +334,8 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
                                  "session", pool={"id": slug, "label": name})
             window["hidden_by_default"] = True
             windows.append(window)
+            if window["used_percent"] is not None:
+                legacy_scopes.add(("session", slug))
             continue
         raw_label = key.replace("_", " ").title()
         window = make_window(key, "Extra window", pct, entry.get("resets_at"), None,
@@ -339,7 +347,10 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
         missing_main.append(fallback_session)
     if not has_seven and fallback_weekly is not None:
         missing_main.append(fallback_weekly)
-    return missing_main + windows + scoped_windows
+    return missing_main + windows + [
+        window for window in scoped_windows
+        if window["used_percent"] is not None or (window["kind"], window["pool"]["id"]) not in legacy_scopes
+    ]
 
 
 def _observation_paths() -> list[Path]:

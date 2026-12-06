@@ -7,12 +7,15 @@ import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from http.client import HTTPException, HTTPResponse, IncompleteRead
+from math import ceil
 from typing import Any
 
 from ..numbers import MAX_WINDOW_MINUTES, number
 from ..schema import provider_record, timestamp as timestamp, window_record
 from ..paths import config_dir
+from ..privacy import is_private_model_label
 
 
 def detect_api_key(env_name: str) -> bool:
@@ -62,6 +65,27 @@ def http_error_state(code):
     return "SOURCE_UNAVAILABLE"
 
 
+def retry_after_seconds(value, now=None):
+    if not isinstance(value, str) or not value.isascii() or not value.isprintable():
+        return None
+    value = value.strip()
+    if value.isdecimal():
+        return int(value) if len(value) <= 10 else None
+    try:
+        retry = parsedate_to_datetime(value)
+        if retry.tzinfo is not None:
+            current = datetime.now(timezone.utc).timestamp() if now is None else now
+            return max(0, ceil(retry.timestamp() - current))
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
+
+
+def rate_limit_detail(error, retry):
+    seconds = retry_after_seconds(retry)
+    return f"{error}; Retry-After: {seconds}" if seconds is not None else error
+
+
 def read_response(response) -> bytes:
     try:
         value = response.read(MAX_HTTP_BYTES + 1)
@@ -109,6 +133,10 @@ def get_json(url: str, key: str, *, headers: dict[str, str] | None = None) -> tu
 def history_is_fresh(history: Any) -> bool:
     stamp = history.get("computed_at") if isinstance(history, dict) else None
     if not isinstance(stamp, str):
+        return False
+    models = history.get("models")
+    if isinstance(models, list) and any(isinstance(row, dict) and is_private_model_label(row.get("model"))
+                                        for row in models):
         return False
     try:
         computed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))

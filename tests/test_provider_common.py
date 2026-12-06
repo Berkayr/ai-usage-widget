@@ -62,6 +62,13 @@ class ProviderCommonTests(unittest.TestCase):
         self.assertEqual(result["windows"], [dict(expired, used_percent=0, estimated=True), boundary])
         self.assertEqual(record["windows"][1]["used_percent"], 60)
 
+    def test_recent_history_with_a_private_model_label_is_recomputed(self):
+        stamp = datetime.now(timezone.utc).isoformat()
+        history = {"computed_at": stamp, "models": [{"model": "provider/model@20261101"}]}
+        self.assertTrue(common.history_is_fresh(history))
+        history["models"].append({"model": "fixture@example.invalid"})
+        self.assertFalse(common.history_is_fresh(history))
+
 
 if __name__ == "__main__":
     unittest.main()

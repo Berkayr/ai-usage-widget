@@ -78,7 +78,11 @@ def setting_enabled(settings, group, key):
     return isinstance(section, dict) and section.get(key) is True
 
 
-def load_config(detect: dict[str, bool] | None = None) -> dict[str, Any]:
+class ConfigReadError(ValueError):
+    """The existing provider configuration could not be loaded."""
+
+
+def load_config(detect: dict[str, bool] | None = None, *, strict: bool = False) -> dict[str, Any]:
     path = config_dir() / "config.json"
     try:
         try:
@@ -89,10 +93,12 @@ def load_config(detect: dict[str, bool] | None = None) -> dict[str, Any]:
                 try:
                     return normalize_config(_read_object(path), detect)
                 except FileNotFoundError:
-                    if not path.is_symlink():
-                        atomic_json(path, normalize_config({}))
-    except (OSError, ValueError):
-        pass
+                    if path.is_symlink():
+                        raise
+                    atomic_json(path, normalize_config({}))
+    except (OSError, ValueError, RecursionError):
+        if strict:
+            raise ConfigReadError("Unable to read provider settings. Check config.json and its permissions.") from None
     return normalize_config({})
 
 

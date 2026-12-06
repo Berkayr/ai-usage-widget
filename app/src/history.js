@@ -225,7 +225,8 @@ export function quotaSummary(summary, now = new Date()) {
       const value = quotaPercent(row.used_percent);
       const height = Number.isFinite(row.used_percent) ? Math.max(0, Math.min(100, row.used_percent)) : 0;
       const label = `${row.date}: ${value}`;
-      return `<li title="${esc(label)}"><span class="sr-only">${esc(label)}</span><i aria-hidden="true"${value === 'No data' ? ' class="history-quota-peak-empty"' : ''} style="height:${height}%"></i></li>`;
+      const marker = value === 'No data' ? 'history-quota-peak-empty' : row.used_percent === 0 ? 'history-quota-peak-zero' : '';
+      return `<li title="${esc(label)}"><span class="sr-only">${esc(label)}</span><i aria-hidden="true"${marker ? ` class="${marker}"` : ''} style="height:${height}%"></i></li>`;
     }).join('')}</ul>
     <div class="history-quota-axis"><span>${esc(summary.daily_peaks.at(-1)?.date || '')}</span><span>${esc(summary.daily_peaks[0]?.date || '')}</span></div>
   </section>`;
