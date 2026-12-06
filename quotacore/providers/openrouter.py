@@ -1,7 +1,7 @@
 """OpenRouter API key spend cap and balance reader."""
 from __future__ import annotations
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, detect_api_key, failed_record, get_json, number
+from .common import api_key, detect_api_key, failed_record, get_json, number, rate_limit_detail
 
 META = {"id": "openrouter", "label": "OpenRouter", "category": "api-balance", "auth": "api-key", "experimental": False, "docs_url": "https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key"}
 URL = "https://openrouter.ai/api/v1/key"
@@ -14,8 +14,8 @@ def read(prev=None):
     if not key:
         return failed_record(META, prev, "AUTH_REQUIRED", "API key not configured")
     data, state, error, retry = get_json(URL, key)
-    if state == "RATE_LIMITED" and retry:
-        error = error + "; Retry-After: " + str(retry)[:40]
+    if state == "RATE_LIMITED":
+        error = rate_limit_detail(error, retry)
     if state:
         return failed_record(META, prev, state, error)
     value = data.get("data") if isinstance(data, dict) else None

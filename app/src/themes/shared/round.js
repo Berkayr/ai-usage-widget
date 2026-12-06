@@ -4,6 +4,7 @@ import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
 import { escapeHtml as esc, pctOf, countdown, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
 import { createRenderer } from './render.js';
+import { providerEmptyState } from './provider-state.js';
 import { forecastLine, paceDescription, pacePosition, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
 const renderers = new Map();
 // Width, cap and segmentation form a stable signature for each dial theme.
@@ -53,9 +54,17 @@ function secondaryRowsText(hero) {
   // The center fits one line; the rings carry the remaining windows.
   return others.slice(0, 1).map(w => `${esc(shortWindowLabel(w, separateCard))} ${formatPct(w)}`).join('');
 }
-function center(hero, count, limitAt, now) {
-  if (!hero) return `<div class="dial-safe"><strong class="dial-number">—</strong><div class="dial-name">${count?'ALL PROVIDERS':'NO ACTIVE PROVIDERS'}</div><small class="dial-reset">${count?'Select a featured provider':'Choose providers in Settings'}</small></div>`;
+function center(hero, count, limitAt, now, noData) {
+  if (!hero) {
+    const title = count ? 'ALL PROVIDERS' : noData ? 'NO DATA YET' : 'NO ACTIVE PROVIDERS';
+    const detail = count ? 'Select a featured provider' : noData ? 'Waiting for first reading' : 'Choose providers in Settings';
+    return `<div class="dial-safe"><strong class="dial-number">—</strong><div class="dial-name">${title}</div><small class="dial-reset">${detail}</small></div>`;
+  }
   const value = usage(hero.w);
+  const empty = ['NOT_INSTALLED', 'AUTH_REQUIRED'].includes(hero.p.state) ? providerEmptyState(hero.p, value !== null) : null;
+  if (empty && value === null) {
+    return `<div class="dial-safe" title="${esc(empty.detail)}"><strong class="dial-number">—</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-reset">${esc(empty.title)}</small></div>`;
+  }
   const line = forecastLine(limitAt(hero.p, hero.w));
   return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset">${esc(countdown(hero.w?.resets_at, now))}</small>${line}</div>`;
 }
@@ -68,13 +77,13 @@ function quotaTracks(providers, items) {
   const rank = w => w.kind === 'session' ? 0 : w.kind === 'weekly' ? 1 : 2;
   return [...wins].sort((a, b) => rank(a) - rank(b)).slice(0, 4).map(w => ({p:providers[0],w}));
 }
-function renderPill(root, snapshot, settings, now) {
+function renderPill(root, snapshot, settings, now, noData) {
   if (!renderers.has(settings.theme)) renderers.set(settings.theme, createRenderer(settings.theme));
-  renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows, settings, now });
+  renderers.get(settings.theme)(root, snapshot, { showExtraWindows: settings.showExtraWindows, settings, now, noData });
 }
-export function renderRound(root, snapshot, settings, now = Date.now()) {
+export function renderRound(root, snapshot, settings, now = Date.now(), noData = false) {
   const providers = displayProviders(snapshot?.providers || [], settings);
-  if (settings.shape === 'pill') return renderPill(root, snapshot, settings, now);
+  if (settings.shape === 'pill') return renderPill(root, snapshot, settings, now, noData);
   const items = providers.map(p => ({p,w:providerWindow(p)}));
   const chosen = featuredProvider(providers, settings);
   const hero = items.find(item => item.p === chosen);
@@ -88,7 +97,7 @@ export function renderRound(root, snapshot, settings, now = Date.now()) {
   const description = tracks.map(({p,w,position,limit}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%${paceDescription(position)}${limit ? `, ${limit.label}. ${limit.detail}` : ''}`).join(', ');
   const width = style.width * (settings.colorMode === 'vivid' ? 1.12 : 1);
   const badges = providers.map(p => serviceBadge(p, settings, now, label(p))).join('');
-  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color,settings)}${center(hero,providers.length,limitAt,now)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
+  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color,settings)}${center(hero,providers.length,limitAt,now,noData)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
 }
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {

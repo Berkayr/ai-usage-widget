@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProviderLoader, startupFailure} from '../app/src/live-startup.js';
+import {createProviderLoader, providerClockSkew, snapshotOld, startupFailure, usableSnapshot} from '../app/src/live-startup.js';
 
 async function injectedFailure(load, snapshot = null) {
   try {
@@ -32,6 +32,22 @@ test('a prior real snapshot survives startup failure', async () => {
 });
 
 const snapshot = {generated_at: '2026-11-06T10:00:00Z', providers: [{id: 'codex'}]};
+
+test('malformed snapshots show no data and far-future snapshots are stale', () => {
+  for (const broken of [{}, [], {providers: null}, {providers: {}}, {providers: [null, {id: 'codex'}]}]) {
+    assert.equal(usableSnapshot(broken), null);
+  }
+  const now = Date.parse(snapshot.generated_at);
+  const available = {...snapshot, providers: [{id: 'codex', state: 'DISABLED'}]};
+  assert.equal(usableSnapshot(available), available);
+  assert.equal(snapshotOld(available, now), false);
+  assert.equal(snapshotOld(available, now + 660_000), true);
+  assert.equal(snapshotOld(available, now - 660_000), true);
+  assert.equal(snapshotOld({...available, generated_at: 'invalid'}, now), true);
+  assert.equal(providerClockSkew({captured_at: available.generated_at}, now), false);
+  assert.equal(providerClockSkew({captured_at: available.generated_at}, now - 660_000), true);
+  assert.equal(providerClockSkew({last_success_at: available.generated_at}, now - 660_000), true);
+});
 
 function element() {
   return {

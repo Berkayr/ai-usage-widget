@@ -32,7 +32,6 @@ class DeepSeekProviderTests(unittest.TestCase):
                 self.assertEqual(result["state"], "SCHEMA_CHANGED")
                 self.assertEqual(result["meters"], [])
 
-    @unittest.skip("Filtering invalid Retry-After values changes the displayed error detail")
     def test_invalid_retry_after_is_not_added_to_the_error(self):
         error = "Provider rate limited the request"
         with patch.object(deepseek, "get_json", return_value=(None, "RATE_LIMITED", error, "not a retry delay")):

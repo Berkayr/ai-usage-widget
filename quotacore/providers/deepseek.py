@@ -1,6 +1,6 @@
 """DeepSeek API balance reader."""
 from ..schema import iso_now, meter_record, provider_record
-from .common import api_key, detect_api_key, failed_record, get_json, number
+from .common import api_key, detect_api_key, failed_record, get_json, number, rate_limit_detail
 
 META = {"id": "deepseek", "label": "DeepSeek API", "category": "api-balance", "auth": "api-key", "experimental": False, "docs_url": "https://api-docs.deepseek.com/api/get-user-balance/"}
 URL = "https://api.deepseek.com/user/balance"
@@ -12,8 +12,8 @@ def read(prev=None):
     if not key:
         return failed_record(META, prev, "AUTH_REQUIRED", "API key not configured")
     data, state, error, retry = get_json(URL, key)
-    if state == "RATE_LIMITED" and retry:
-        error = error + "; Retry-After: " + str(retry)[:40]
+    if state == "RATE_LIMITED":
+        error = rate_limit_detail(error, retry)
     if state:
         return failed_record(META, prev, state, error)
     entries = data.get("balance_infos") if isinstance(data, dict) else None

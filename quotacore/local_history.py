@@ -14,6 +14,8 @@ from pathlib import Path
 from stat import S_ISREG
 from typing import Iterator
 
+from .privacy import is_private_model_label
+
 HISTORY_DAYS = 180
 _MAX_TOKENS = 10 ** 12  # Larger counters are corrupt data, not usage.
 
@@ -65,6 +67,8 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
     total_cost = 0.0
     unpriced = 0
     for stamp, model, machine, inp, out, read, write, five, hour, fast in messages:
+        if is_private_model_label(model):
+            model = "unknown"
         tokens = inp + out + read + write
         key = stamp.date().isoformat()
         if stamp.date() == now.date():

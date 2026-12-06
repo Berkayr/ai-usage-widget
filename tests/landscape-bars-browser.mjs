@@ -119,7 +119,7 @@ async function rasterMeasurements(browser, bars) {
   })()`);
 }
 
-async function checkPreset(browser, settings, snapshots, backdrop, {failures, knownClips}) {
+async function checkPreset(browser, settings, snapshots, backdrop, failures) {
   const {theme, shape, sizePreset} = settings;
   const scene = `${backdrop}/${shape}/${sizePreset}`;
   await browser.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify(settings)})`);
@@ -136,9 +136,7 @@ async function checkPreset(browser, settings, snapshots, backdrop, {failures, kn
     if (shape !== 'landscape' || backdrop !== 'default') continue;
     for (const {text, provider, width, scroll, clips} of labels) {
       const detail = `${scene} ${provider} "${text}": ${scroll}/${width} px${clips.length ? ' clipped by ' + clips.join(', ') : ''}`;
-      if (theme === 'circular-rings' && sizePreset === 'Small' && text === 'Awaiting refresh' && scroll - width <= 20)
-        knownClips.add(detail);
-      else failures.push(detail);
+      failures.push(detail);
     }
   }
 }
@@ -178,7 +176,6 @@ test('Quota bars meet 3:1 contrast in light and dark at every preset', {skip: aw
   for (const theme of themes) for (const appearance of ['dark', 'light']) {
     await t.test(`${theme}/${appearance}`, async t => {
       const failures = [];
-      const knownClips = new Set();
       for (const {name, background, widgetOpacity, backgroundOpacity} of backdrops(theme, appearance)) {
         await b.evaluate(`document.body.style.background = ${JSON.stringify(background)}`);
         for (const [shape, width, height] of [['landscape', 1400, 720], ['portrait', 600, 1500]]) {
@@ -190,11 +187,10 @@ test('Quota bars meet 3:1 contrast in light and dark at every preset', {skip: aw
               palette: 'default', colorMode: 'calm', sizeMode: 'fixed', fineTune: 100,
               historyEnabled: false, quoteEnabled: false, showPaceMarker: false,
               showPaceDelta: false, showExtraWindows: false};
-            await checkPreset(b, settings, snapshots, name, {failures, knownClips});
+            await checkPreset(b, settings, snapshots, name, failures);
           }
         }
       }
-      for (const clip of knownClips) t.diagnostic(`Existing reset clipping: ${clip}`);
       assert.equal(failures.length, 0, failures.join('\n'));
     });
   }

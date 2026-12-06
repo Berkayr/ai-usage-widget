@@ -120,6 +120,41 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(manager, self.calls.read_text())
 
+    def test_apt_only_local_install_uses_appimage_when_deb_is_missing(self):
+        (self.path / "dnf").unlink()
+        for name in ("sh", "uname", "mktemp", "find", "rm", "awk", "sha256sum", "mkdir", "install", "sed", "grep", "chmod"):
+            (self.path / name).symlink_to(shutil.which(name))
+        self.env["PATH"] = str(self.path)
+        (self.source / "linux-x86_64-ai-usage.rpm").write_text("wrong package format")
+        self.package("linux-x86_64-ai-usage.AppImage")
+        result = self.run_script("--from-dir", self.source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / ".local/bin/ai-usage.AppImage").is_file())
+        self.assertNotIn("sudo", self.calls.read_text())
+
+    def test_remote_install_uses_appimage_when_native_asset_is_missing(self):
+        name = "linux-x86_64-ai-usage.AppImage"
+        self.package(name)
+        release = self.source / "release.json"
+        release.write_text(json.dumps({"assets": [
+            {"name": file, "browser_download_url": f"https://fixture.invalid/{file}"}
+            for file in (name, "SHA256SUMS.txt")
+        ]}, indent=2))
+        curl = self.path / "curl"
+        curl.write_text(f"""#!/bin/sh
+case "$2" in
+    */releases/latest) asset=release.json ;;
+    https://fixture.invalid/*) asset=${{2##*/}} ;;
+    *) exit 1 ;;
+esac
+exec /bin/cp "{self.source}/$asset" "$4"
+""")
+        curl.chmod(0o755)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / ".local/bin/ai-usage.AppImage").is_file())
+        self.assertNotIn("sudo", self.calls.read_text())
+
     def test_bad_checksum_leaves_no_installation(self):
         self.package("linux-x86_64-ai-usage.AppImage")
         (self.source / "SHA256SUMS.txt").write_text("0" * 64 + "  linux-x86_64-ai-usage.AppImage\n")

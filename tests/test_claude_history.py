@@ -257,12 +257,12 @@ class ClaudeHistoryTests(unittest.TestCase):
         for private in ("fixture-message-id", "fixture-request-id", "fixture@example.invalid"):
             self.assertNotIn(private, rendered)
 
-    @unittest.skip("Filtering model identifiers changes the labels shown in local history")
     def test_excludes_personal_data_from_model_label(self):
-        self.add("conversation.jsonl", [self.row(model="fixture@example.invalid")])
+        labels = ("fixture@example.invalid", "/home/fictional/private/model", "C:\\Users\\fictional\\model")
+        self.add("conversation.jsonl", [self.row(str(i), str(i), model=label) for i, label in enumerate(labels)])
         result = claude_history(datetime(2026, 11, 9, 12, tzinfo=timezone.utc), self.root)
-        self.assertEqual(result["totals"]["tokens"], 160)
-        self.assertNotIn("fixture@example.invalid", json.dumps(result))
+        self.assertEqual(result["totals"]["tokens"], 480)
+        self.assertEqual(result["models"], [{"model": "unknown", "tokens": 480, "cost": None}])
 
     def test_skips_hidden_project_directories(self):
         self.add(".stversions/old.jsonl", [self.row()])

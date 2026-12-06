@@ -1,5 +1,9 @@
 #!/bin/sh
 
+release_asset() {
+  awk -F '\t' -v suffix=".$1" '$1 ~ /^linux-x86_64-/ && length($1) >= length(suffix) && substr($1, length($1)-length(suffix)+1) == suffix {print $1; exit}' "$TMP/assets"
+}
+
 main() {
   set -eu
   APP=ai-usage
@@ -39,7 +43,10 @@ main() {
   elif command -v dnf >/dev/null 2>&1; then EXT=rpm; fi
   if [ -n "$FROM_DIR" ]; then
     PACKAGE=$(find "$FROM_DIR" -maxdepth 1 -type f -name "*.$EXT" -print -quit)
-    if [ -z "$PACKAGE" ] && [ "$EXT" = deb ]; then EXT=rpm; PACKAGE=$(find "$FROM_DIR" -maxdepth 1 -type f -name '*.rpm' -print -quit); fi
+    if [ -z "$PACKAGE" ] && [ "$EXT" = deb ] && command -v dnf >/dev/null 2>&1; then
+      EXT=rpm
+      PACKAGE=$(find "$FROM_DIR" -maxdepth 1 -type f -name '*.rpm' -print -quit)
+    fi
     if [ -z "$PACKAGE" ]; then EXT=AppImage; PACKAGE=$(find "$FROM_DIR" -maxdepth 1 -type f -name '*.AppImage' -print -quit); fi
     SUMS="$FROM_DIR/SHA256SUMS.txt"
     [ -n "$PACKAGE" ] || { echo "No supported .$EXT installer asset found." >&2; return 1; }
@@ -50,7 +57,11 @@ main() {
     command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; return 1; }
     curl -fsSL https://api.github.com/repos/Berkayr/ai-usage-widget/releases/latest -o "$TMP/release.json"
     awk -F '"' '/"name":/ {name=$4} /"browser_download_url":/ {print name "\t" $4}' "$TMP/release.json" > "$TMP/assets"
-    ASSET=$(awk -F '\t' -v suffix=".$EXT" '$1 ~ /^linux-x86_64-/ && length($1) >= length(suffix) && substr($1, length($1)-length(suffix)+1) == suffix {print $1; exit}' "$TMP/assets")
+    ASSET=$(release_asset "$EXT")
+    if [ -z "$ASSET" ] && [ "$EXT" != AppImage ]; then
+      EXT=AppImage
+      ASSET=$(release_asset "$EXT")
+    fi
     URL=$(awk -F '\t' -v wanted="$ASSET" '$1 == wanted {print $2; exit}' "$TMP/assets")
     SUMS_URL=$(awk -F '\t' '$1 == "SHA256SUMS.txt" {print $2; exit}' "$TMP/assets")
     [ -n "$ASSET" ] || { echo "No supported .$EXT release asset found." >&2; return 1; }

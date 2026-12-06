@@ -226,7 +226,6 @@ class ClaudeProviderTests(unittest.TestCase):
         self.respond({"extra_usage": {"is_enabled": True}})
         self.assertEqual(claude.read()["source"], "statusline")
 
-    @unittest.skip("Selecting a modern window over a legacy placeholder changes the published quota.")
     def test_usable_limits_survive_empty_legacy_window(self):
         windows = claude._usage_windows({
             "five_hour": {"utilization": None},
@@ -234,7 +233,6 @@ class ClaudeProviderTests(unittest.TestCase):
         })
         self.assertEqual([window["used_percent"] for window in windows if window["id"] == "five_hour"], [42])
 
-    @unittest.skip("Preserving a legacy scoped window changes the published window identity.")
     def test_usable_legacy_scope_survives_empty_modern_scope(self):
         windows = claude._usage_windows({
             "seven_day_sonnet": {"utilization": 38},
@@ -242,7 +240,6 @@ class ClaudeProviderTests(unittest.TestCase):
         })
         self.assertEqual([window["used_percent"] for window in windows if window["kind"] == "weekly"], [38])
 
-    @unittest.skip("Accepting HTTP-date Retry-After changes the daemon's backoff behavior.")
     def test_http_date_retry_after_is_available_to_backoff(self):
         self.auth.write_text('{"claudeAiOauth":{"accessToken":"fixture"}}', encoding="utf-8")
         self.http.side_effect = HTTPError("https://example.invalid", 429, "limited",

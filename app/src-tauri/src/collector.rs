@@ -80,9 +80,15 @@ pub(super) fn run_with_input(mut command: Command, deadline: Duration, input: Op
         }
     };
     drop(tree); // no provider descendants should outlive a collection
-    let (result, bytes) = receiver.recv_timeout(Duration::from_secs(1)).map_err(|_| "Collector output timed out")?;
+    let remaining = deadline.saturating_sub(started.elapsed());
+    let (result, bytes) = receiver.recv_timeout(remaining.min(Duration::from_secs(1)))
+        .map_err(|_| "Collector output timed out")?;
     result.map_err(|_| "Collector output unavailable")?;
     if bytes.len() as u64 > MAX_OUTPUT { return Err("Collector output exceeds 1 MiB".into()); }
+    // quotacore reserves exit code 3 for unreadable provider configuration.
+    if status.code() == Some(3) {
+        return Err("Unable to read provider settings. Check config.json and its permissions.".into());
+    }
     if !status.success() { return Err("Collector failed; run quotacore doctor for local diagnostics".into()); }
     if let Some(input) = input {
         input.join().map_err(|_| "Collector input unavailable")?
@@ -146,6 +152,15 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_provider_config_returns_only_recovery_instructions() {
+        let error = run(
+            python("import sys; sys.stderr.write('private config location'); sys.exit(3)"),
+            Duration::from_secs(5),
+        ).unwrap_err();
+        assert_eq!(error, "Unable to read provider settings. Check config.json and its permissions.");
+    }
+
+    #[test]
     fn start_failure_keeps_the_executable_path_private() {
         let command = Command::new("/dev/null/fictional-executable");
         let error = run(command, Duration::from_secs(5)).unwrap_err();
@@ -153,7 +168,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "The stdout grace period can extend the deadline when a pipe remains open"]
     fn stdout_wait_respects_the_collection_deadline() {
         let start = Instant::now();
         let error = run(

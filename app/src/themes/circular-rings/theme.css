@@ -224,6 +224,10 @@
   color: var(--textMuted);
 }
 
+:root[data-theme=circular-rings][data-shape=landscape] #widget.widget .window-bottom .reset {
+  white-space: normal;
+}
+
 :root[data-theme=circular-rings] #widget.widget .provider-card[data-usage-compact=true] .ring-display {
   max-width: 72px;
   max-height: 72px;

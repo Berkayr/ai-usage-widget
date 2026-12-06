@@ -3,6 +3,7 @@ import { providersInSnapshot } from './provider-layout.js';
 
 export const refreshProgress = { message: 'Refreshing…', duration: 0 };
 const reasonByState = new Map([
+  ['NOT_INSTALLED', 'setup needed'],
   ['AUTH_REQUIRED', 'sign-in needed'],
   ['RATE_LIMITED', 'rate limited']
 ]);

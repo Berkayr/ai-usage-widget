@@ -6,7 +6,6 @@ const completed = new Date(2026, 0, 1, 7, 5);
 const fresh = { id: 'codex', state: 'OK' };
 const ignored = [
   { id: 'copilot', state: 'DISABLED' },
-  { id: 'jetbrains', state: 'NOT_INSTALLED' },
   { id: 'moonshot', state: 'OK', enabled: false }
 ];
 const problems = [
@@ -30,6 +29,8 @@ test('formats completion in local 24-hour time and ignores hidden providers', ()
     { message: 'Refresh failed · Claude: sign-in needed · Gemini: rate limited · +3 more', duration: 8000 });
   assert.deepEqual(formatRefreshResult(null, completed),
     { message: 'Refresh failed · no fresh provider data', duration: 8000 });
+  assert.deepEqual(formatRefreshResult({ providers: [{id: 'codex', state: 'NOT_INSTALLED'}] }, completed),
+    { message: 'Refresh failed · Codex: setup needed', duration: 8000 });
 });
 
 test('formats valid refresh results alongside malformed provider rows', () => {

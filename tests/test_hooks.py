@@ -128,7 +128,6 @@ class HookTests(unittest.TestCase):
         for call in write.call_args_list:
             self.assertLessEqual(len(json.dumps(call.args[1], ensure_ascii=False).encode("utf-8")), limit)
 
-    @unittest.skip("The normalization policy for malformed display labels must cover both Gemini writers")
     def test_agy_bad_plan_text_does_not_discard_usable_quota(self):
         payload = {"plan_tier": "\ud800", "quota": {
             "fixture": {"remaining_fraction": 0.75, "window": "5h"},
@@ -141,6 +140,7 @@ class HookTests(unittest.TestCase):
                 result = gemini.read_snapshot()
                 self.assertIsNotNone(result)
                 self.assertEqual(result["windows"][0]["used_percent"], 25.0)
+                self.assertIsNone(result["plan"])
 
     def test_delayed_older_claude_observation_keeps_newer_snapshot(self):
         older_captured = threading.Event()

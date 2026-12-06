@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .paths import (HISTORY_PROVIDERS, atomic_json, config_dir, data_path, desktop_settings,
+from .paths import (HISTORY_PROVIDERS, ConfigReadError, atomic_json, config_dir, data_path, desktop_settings,
                     edit_config, file_lock, load_config, read_json_store, setting_enabled,
                     update_secret)
 from .providers import METADATA, PROVIDERS
@@ -26,17 +26,12 @@ def detect_all() -> dict[str, bool]:
 
 def _config():
     detected = detect_all()
-    return detected, load_config(detected)
+    return detected, load_config(detected, strict=True)
 
 
 def collect() -> dict:
-    config = load_config()
-    previous = {}
-    try:
-        prior = json.loads(data_path("snapshot.json").read_text(encoding="utf-8"))
-        previous = {item.get("id"): item for item in prior.get("providers", []) if isinstance(item, dict)}
-    except (OSError, ValueError, AttributeError):
-        pass
+    config = load_config(strict=True)
+    previous = _snapshot_providers(_read_snapshot(data_path("snapshot.json")))
     settings = config["providers"]
     ordered = sorted(PROVIDERS, key=lambda key: settings.get(key, {}).get("order", 999))
     records = []
@@ -176,6 +171,14 @@ def _read_snapshot(path):
         return {}
 
 
+def _snapshot_providers(snapshot_value):
+    providers = snapshot_value.get("providers")
+    if not isinstance(providers, list):
+        return {}
+    return {record["id"]: record for record in providers
+            if isinstance(record, dict) and isinstance(record.get("id"), str)}
+
+
 def _newest_row_captures(old, record):
     from .forecast import _capture, _objects, _window_key
     from .schema import account_key
@@ -212,8 +215,7 @@ def _newest_providers(prior, result):
     providers = result.get("providers")
     if _date(prior.get("generated_at")) is None or not isinstance(previous, list) or not isinstance(providers, list):
         return result
-    old_records = {record.get("id"): record for record in previous
-                   if isinstance(record, dict) and isinstance(record.get("id"), str)}
+    old_records = _snapshot_providers(prior)
     merged = []
     for record in providers:
         if isinstance(record, dict) and isinstance(record.get("id"), str) and record.get("state") != "DISABLED":
@@ -261,27 +263,18 @@ def _quota_history(args):
 
 def doctor(live: bool = False) -> dict:
     import shutil
+    from .pace import _date
 
     detected, config = _config()
-    states = {}
-    try:
-        current = json.loads(data_path("snapshot.json").read_text(encoding="utf-8"))
-        states = {item.get("id"): item for item in current.get("providers", []) if isinstance(item, dict)}
-    except (OSError, ValueError, AttributeError):
-        pass
+    states = _snapshot_providers(_read_snapshot(data_path("snapshot.json")))
     now = datetime.now(timezone.utc)
     result = []
     for key, module in PROVIDERS.items():
         enabled = config["initialized"] and config["providers"].get(key, {}).get("enabled", False)
         record = (module.read(states.get(key)) if live and enabled else
                   states.get(key, {}) if enabled else {"state": "DISABLED"})
-        captured = record.get("captured_at")
-        age = None
-        if captured:
-            try:
-                age = max(0, int((now - datetime.fromisoformat(captured.replace("Z", "+00:00"))).total_seconds()))
-            except (ValueError, TypeError):
-                pass
+        captured = _date(record.get("captured_at"))
+        age = int((now - captured).total_seconds()) if captured is not None and captured <= now else None
         result.append({"id": key, "detected": detected[key], "enabled": enabled,
                        "state": record.get("state"), "source": record.get("source"), "age_seconds": age})
     return {"version": __version__, "providers": result, "live": live,
@@ -400,6 +393,14 @@ def _parse_chain(value, parser):
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _run(argv)
+    except ConfigReadError as error:
+        print(error, file=sys.stderr)
+        return 3
+
+
+def _run(argv: list[str] | None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # Claude refreshes the default invocation frequently, so skip building the CLI parser.
     if argv == ["statusline"]:
