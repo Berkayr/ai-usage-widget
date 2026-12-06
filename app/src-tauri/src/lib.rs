@@ -364,6 +364,24 @@ fn status_page(provider: &str) -> Option<&'static str> {
 #[tauri::command]
 async fn open_service_status(provider: String) -> Result<(), String> {
     let url = status_page(&provider).ok_or("Unknown provider status page")?;
+    open_browser(url).await
+}
+
+fn project_page(page: &str) -> Option<&'static str> {
+    match page {
+        "home" => Some("https://github.com/Berkayr/ai-usage-widget"),
+        "issues" => Some("https://github.com/Berkayr/ai-usage-widget/issues/new/choose"),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+async fn open_project_page(page: String) -> Result<(), String> {
+    let url = project_page(&page).ok_or("Unknown project page")?;
+    open_browser(url).await
+}
+
+async fn open_browser(url: &'static str) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         use std::process::Command;
         #[cfg(target_os = "linux")]
@@ -378,8 +396,8 @@ async fn open_service_status(provider: String) -> Result<(), String> {
             command
         };
         command.arg(url).status().ok().filter(|status| status.success())
-            .map(|_| ()).ok_or_else(|| "Could not open the provider status page".to_string())
-    }).await.map_err(|_| "Status page opener unavailable".to_string())?
+            .map(|_| ()).ok_or_else(|| "Could not open the page in your browser".to_string())
+    }).await.map_err(|_| "Browser opener unavailable".to_string())?
 }
 
 #[tauri::command]
@@ -724,7 +742,7 @@ fn set_linux_focus(window: tauri::WebviewWindow, open: bool, focus: Option<bool>
     let _ = (window, open, focus);
 }
 pub fn run() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,open_service_status,get_quote,get_queue,get_runtime_diagnostics,notifications::get_webhook_status,notifications::save_webhook_url,notifications::send_test_notification,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,export_history,set_reset_grants,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,open_service_status,open_project_page,get_quote,get_queue,get_runtime_diagnostics,notifications::get_webhook_status,notifications::save_webhook_url,notifications::send_test_notification,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,export_history,set_reset_grants,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
 }
 
 #[cfg(test)]
@@ -935,6 +953,13 @@ mod settings_tests {
         assert!(explicit.privacy.hide_account);
         assert_eq!(status_page("claude"), Some("https://status.claude.com"));
         assert_eq!(status_page("https://example.invalid"), None);
+    }
+
+    #[test]
+    fn project_pages_accept_only_known_destinations() {
+        assert_eq!(project_page("home"), Some("https://github.com/Berkayr/ai-usage-widget"));
+        assert_eq!(project_page("issues"), Some("https://github.com/Berkayr/ai-usage-widget/issues/new/choose"));
+        assert_eq!(project_page("https://example.invalid"), None);
     }
 
     #[test]

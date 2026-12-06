@@ -168,7 +168,8 @@ before editing the choices again. Settings shows **Saving…** while applying
 provider and log-reading changes. If Settings cannot read the provider
 configuration, provider and log-reading controls stay unavailable until you
 reopen Settings and the read succeeds. **Settings → About** shows the result
-of the Python diagnostics check, including any error.
+of the Python diagnostics check, including any error. It also shows the app
+version and has buttons to open the project or report an issue in your browser.
 
 Linux data: `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Linux config: `$XDG_CONFIG_HOME/quotacore` or `~/.config/quotacore`. On Windows both use `%LOCALAPPDATA%/quotacore`. `QUOTACORE_HOME` overrides both for the collector and the shared snapshot location for the widget.
 

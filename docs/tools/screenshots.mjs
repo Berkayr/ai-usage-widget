@@ -14,8 +14,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const output = resolve(root, 'docs/screenshots');
 const snapshot = JSON.parse(await readFile(resolve(root, 'docs/tools/fixtures/quotas.json'), 'utf8'));
 if (typeof WebSocket === 'undefined') throw new Error('Use Node with built-in WebSocket (Node 22+ recommended).');
-await mkdir(resolve(output, 'themes'), { recursive: true });
-await mkdir(resolve(output, 'checks'), { recursive: true });
+await mkdir(resolve(output, 'checks/gallery/themes'), { recursive: true });
+const publishedScenes = new Set(['mono', 'kde-panel', 'waybar']);
 async function run(command, args, cwd) {
   const child = spawn(command, args, { cwd, stdio: 'inherit' });
   const [code] = await once(child, 'exit');
@@ -226,6 +226,8 @@ try {
  for(const [name,scene] of scenes){
   if(process.env.SCENE && !process.env.SCENE.split(',').some(prefix=>name.startsWith(prefix)))continue;
   if(process.env.GALLERY_ONLY && name.startsWith('checks/'))continue;
+  const directory = name.startsWith('checks/') || publishedScenes.has(name)
+   ? output : resolve(output, 'checks/gallery');
   errors.length=0;
   await cdp('Emulation.setDeviceMetricsOverride',{width:scene.w,height:scene.h,deviceScaleFactor:scene.dpr||2,mobile:false,screenWidth:1920,screenHeight:1080});
   await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scene.appearance || 'dark'}]});
@@ -236,7 +238,7 @@ try {
   }
   if(name.startsWith('settings-')) {
    await cdp('Runtime.evaluate',{expression:`(async()=>{for(let i=0;i<100;i++){if(document.querySelector('iframe')?.contentWindow.__SETTINGS_READY__){const d=document.querySelector('iframe').contentDocument;d.querySelector('[data-category=theme]').click();await d.fonts.ready;return;}await new Promise(r=>setTimeout(r,50));}throw Error('Settings readiness');})()`,awaitPromise:true});
-   const capture=await cdp('Page.captureScreenshot',{format:'png',optimizeForSpeed:false,captureBeyondViewport:false});await writeFile(resolve(output,`${name}.png`),compressPng(Buffer.from(capture.data,'base64')));console.log(`${name}.png`);continue;
+   const capture=await cdp('Page.captureScreenshot',{format:'png',optimizeForSpeed:false,captureBeyondViewport:false});await writeFile(resolve(directory,`${name}.png`),compressPng(Buffer.from(capture.data,'base64')));console.log(`${name}.png`);continue;
   }
   const result=await cdp('Runtime.evaluate',{expression:`(async()=>{for(let attempt=0;attempt<150;attempt++){const frames=[...document.querySelectorAll('iframe')];if(location.pathname==='/scene/${name}'&&document.readyState==='complete'&&frames.every(f=>f.contentWindow?.__QUOTA_DOCS_READY__)){await document.fonts.ready;await Promise.all(frames.map(f=>f.contentDocument.fonts.ready));for(const f of frames){if(f.contentDocument.documentElement.classList.contains('fit-height')) f.height=Math.ceil(f.contentDocument.querySelector('#widget').getBoundingClientRect().height);}await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return frames.map(f=>{const d=f.contentDocument;const config=JSON.parse(new URL(f.src).searchParams.get('docs'));const expected=config.snapshot.providers.length;if(d.documentElement.dataset.theme!==config.settings.theme)throw Error('Unexpected fallback theme: '+config.settings.theme);const overflow=[...d.querySelectorAll('.provider-list,.provider-card,.quota-window,.provider-heading,.windows')].filter(el=>el.scrollWidth>el.clientWidth+2 && !(d.documentElement.dataset.shape==='strip' && el.classList.contains('provider-list') && f.contentWindow.getComputedStyle(el).overflowX==='auto')).map(el=>el.className);return {cards:d.querySelectorAll(d.documentElement.dataset.shape==='circle'?'.dial-track':'.provider-card').length,expected,overflow,theme:d.documentElement.dataset.theme,styles:d.querySelectorAll('#active-theme').length,metrics:(${measure.toString()})(d)};});}await new Promise(r=>setTimeout(r,100));}throw Error('Frame readiness timed out');})()`,awaitPromise:true,returnByValue:true});
   if(result.exceptionDetails||errors.length)throw Error(`${name}: ${JSON.stringify(result.exceptionDetails||errors)}`);
@@ -292,7 +294,7 @@ try {
   const capture=await cdp('Page.captureScreenshot',{format:'png',optimizeForSpeed:false,captureBeyondViewport:false});
   const png=compressPng(Buffer.from(capture.data,'base64'));
   if(name==='social-preview'&&png.length>=1000000)throw Error('Social preview exceeds 1 MB');
-  await writeFile(resolve(output,`${name}.png`),png);
+  await writeFile(resolve(directory,`${name}.png`),png);
   console.log(`${name}.png (${png.readUInt32BE(16)} × ${png.readUInt32BE(20)})`);
  }
  if(process.env.GALLERY_ONLY) {
