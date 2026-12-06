@@ -1,4 +1,4 @@
 @import '../shared/layout.css';
-.widget{border-radius:16px}.provider-card{border-radius:0;background:transparent;border-color:transparent;border-bottom-color:var(--border)}.plan{border-color:transparent}.segments i{border-radius:0}
+.widget{border-radius:16px}.provider-card{border-radius:0;background:var(--provider-surface);border-color:transparent;border-bottom-color:var(--border)}.plan{border-color:transparent}.segments i{border-radius:0}
 
-:root[data-theme=minimal-pace] .widget { --history-radius:0px }
+:root[data-theme=minimal-pace] .widget { --provider-surface:transparent;--history-radius:0px }

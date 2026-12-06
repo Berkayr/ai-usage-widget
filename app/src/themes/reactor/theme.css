@@ -51,18 +51,7 @@
     linear-gradient(var(--hud-bracket), var(--hud-bracket)) 0 100% / 2px 12px no-repeat,
     linear-gradient(var(--hud-bracket), var(--hud-bracket)) 100% 100% / 12px 2px no-repeat,
     linear-gradient(var(--hud-bracket), var(--hud-bracket)) 100% 100% / 2px 12px no-repeat,
-    repeating-linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--accent) 4%, transparent) 0px,
-      color-mix(in srgb, var(--accent) 4%, transparent) 1px,
-      transparent 1px,
-      transparent 4px
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--accent) 7%, var(--bgCard)),
-      color-mix(in srgb, var(--bgWidget) 35%, var(--bgCard))
-    );
+    var(--provider-surface);
 }
 
 :root[data-theme=reactor]:not([data-shape=pill]):not([data-shape=square]):not([data-shape=circle]) #widget.widget .provider-heading {
@@ -250,8 +239,23 @@
 }
 
 :root[data-theme=reactor] .widget {
-  --history-radius:0px;
   --history-border:color-mix(in srgb,var(--history-accent) 55%,var(--border));
-  --history-highlight:repeating-linear-gradient(180deg,color-mix(in srgb,var(--history-accent) 4%,transparent) 0 2px,transparent 2px 4px);
   --history-shadow:inset 0 0 14px color-mix(in srgb,var(--history-accent) 8%,transparent)
+}
+
+:root[data-theme=reactor]:not([data-shape=pill]):not([data-shape=square]):not([data-shape=circle]) .widget {
+  --history-radius:0px;
+  --provider-surface:
+    repeating-linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 4%, transparent) 0px,
+      color-mix(in srgb, var(--accent) 4%, transparent) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 7%, var(--bgCard)),
+      color-mix(in srgb, var(--bgWidget) 35%, var(--bgCard))
+    );
 }
