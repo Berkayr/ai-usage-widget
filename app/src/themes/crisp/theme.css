@@ -12,7 +12,7 @@
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=circle]) .widget .header {border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:2px}
 :root[data-theme=crisp] .widget .beacon {border-radius:1px;background:var(--accent);box-shadow:none}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=circle]) .widget .gear {border:1px solid var(--border);border-radius:2px;background:transparent;box-shadow:none}
-:root[data-theme=crisp]:not([data-shape=pill]) #widget.widget .provider-card {border:1px solid var(--border);border-radius:3px;padding:0;background:transparent;box-shadow:none}
+:root[data-theme=crisp]:not([data-shape=pill]) #widget.widget .provider-card {border:1px solid var(--border);border-radius:3px;padding:0;background:var(--provider-surface);box-shadow:none}
 :root[data-theme=crisp][data-shape=square] #widget.widget .provider-card {padding:4px 8px}
 
 /* Table header and aligned 4-column tabular rows: label | 3px bar | percent | reset. */
@@ -47,4 +47,4 @@
 :root[data-theme=crisp] .widget button:focus-visible {outline:1px solid var(--accent);outline-offset:1px}
 :root[data-theme=crisp][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}
 
-:root[data-theme=crisp] .widget { --history-radius:3px }
+:root[data-theme=crisp] .widget { --provider-surface:transparent;--history-radius:3px }

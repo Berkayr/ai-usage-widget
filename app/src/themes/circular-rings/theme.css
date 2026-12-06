@@ -263,4 +263,4 @@
   white-space: normal;
 }
 
-:root[data-theme=circular-rings] .widget { --history-radius:14px }
+:root[data-theme=circular-rings]:not([data-shape=pill]):not([data-shape=square]) .widget { --history-radius:14px }

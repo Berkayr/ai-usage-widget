@@ -1,5 +1,5 @@
 :root{--history-palette-accent:var(--accent)}
-.widget{--history-accent:var(--history-palette-accent)}
+.widget{--history-accent:var(--history-palette-accent);--history-solid-surface:var(--bgCard)}
 :root[data-color-mode=mono] .widget{--history-monochrome-ink:var(--textPrimary)}
 .usage-history{grid-column:1/-1;min-width:0;border-top:1px solid var(--history-border,var(--border));padding-top:.65rem;margin-top:.5rem;font-size:.6875rem;line-height:1.5;text-align:left;flex:none}
 .history-scope,.history-note,.history-axis{color:var(--textSecondary);font-size:var(--history-label-size,max(var(--shape-min-font),.8125rem))}
@@ -23,12 +23,13 @@
   display:flex;flex-direction:column;overflow:hidden;padding:.875rem;text-align:left;
   border:var(--history-border-width,1px) solid var(--history-border,var(--border));
   border-radius:var(--history-radius,.75rem);box-shadow:var(--history-shadow,none);
-  background-image:var(--history-highlight,none);backdrop-filter:var(--history-filter,none);
+  background:var(--provider-surface,var(--bgCard));
   font-size:var(--history-label-size,min(var(--size-font-base),max(var(--shape-min-font),.8125rem)));
   line-height:1.5;overflow-wrap:anywhere;
 }
+:root[data-shape=pill] .history-panel{border-radius:0}
 .history-left .history-panel{right:auto;left:0}
-.history-panel,.usage-history{background-color:var(--history-surface,var(--bgCard));color:var(--textPrimary)}
+.history-panel,.usage-history{color:var(--textPrimary)}
 .history-bar i,.history-model-bar i,.history-heat i{
   background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series,var(--history-accent))));
 }
@@ -47,7 +48,7 @@
 .history-heat{color:var(--textSecondary);display:grid;grid-template-columns:2rem repeat(24,minmax(0,1fr));gap:2px;font-size:.55rem}.history-heat i{height:.5rem;border-radius:1px}.history-hours{grid-column:2/-1;white-space:pre;overflow:hidden}
 #widget.has-history-panel{clip-path:none;min-height:0}
 :root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel{border-radius:1rem}
-.history-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+.history-body{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--textMuted) transparent}
 .history-total{flex:none;color:var(--textSecondary);font-size:.625rem;line-height:1.5;margin-bottom:.3rem}
 :root #widget.widget .provider-card>.usage-history{min-height:0;max-height:var(--history-extra-height,12rem);flex:0 1 auto;overflow:auto;overscroll-behavior:contain}
 :root #widget.widget .provider-card:has(>.usage-history){min-height:0;overflow:hidden}
@@ -93,6 +94,7 @@
 .history-quota-cards dd{margin:0;color:var(--textPrimary);white-space:nowrap;font-weight:600}
 .history-stat-note,.history-quota-cards time{display:block;color:var(--textSecondary);font-weight:400}
 .history-panel .history-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+.history-panel .history-kpis>span{border-radius:min(.3rem,var(--history-radius,.75rem));background:var(--history-control-surface,var(--bgCard))}
 .widget .history-panel :is(.history-section h2,h3,.history-scope,.history-kpis,.history-stat-note,.history-note,.history-axis,.history-legend,.history-price,.history-heat,.history-day-details,.history-quota-axis){font-size:inherit}
 .history-quota-week{margin:.4rem 0}
 .history-quota-peaks{display:flex;align-items:flex-end;gap:2px;height:1.5rem;list-style:none;padding:0;margin:0;border-bottom:1px solid var(--history-border,var(--border))}
@@ -104,6 +106,13 @@
 .history-quota h3{margin:.35rem 0 .2rem}
 
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
-  .history-panel,.usage-history{background-color:var(--history-control-surface,var(--bgCard))}
-  .history-panel{background-image:none;backdrop-filter:none}
+  #widget.widget{--history-control-surface:var(--history-solid-surface)}
+  .history-panel,.usage-history{background:var(--history-solid-surface);background:rgb(from var(--history-solid-surface) r g b);box-shadow:none}
+}
+:root[data-color-mode=mono] :is(.history-panel,.usage-history){background:var(--bgCard)}
+@media (forced-colors:active){
+  #widget .history-controls [aria-pressed=true]{border-color:Highlight}
+  .history-bar i,.history-model-bar i,.history-heat i,.history-legend span::before,.history-quota-peaks i:not(.history-quota-peak-empty){
+    background:CanvasText;forced-color-adjust:none;
+  }
 }

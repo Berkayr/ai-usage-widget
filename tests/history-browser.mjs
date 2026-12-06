@@ -14,35 +14,108 @@ function historyAppearance(panel, root, {contrast, rgba, surface}) {
   const text = sections.flatMap(section => [...section.querySelectorAll('*')]).filter(el =>
     el.getClientRects().length && [...el.childNodes].some(node =>
       node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
-  const fills = sections.flatMap(section => [...section.querySelectorAll('.history-bar-fill > i')]).filter(el => {
+  const bars = sections.flatMap(section => [...section.querySelectorAll('.history-bar-fill > i')]).filter(el => {
     const {width, height} = el.getBoundingClientRect();
     return width > 0 && height > 0;
   });
+  const fills = bars.concat(sections.flatMap(section => [...section.querySelectorAll(
+    '.history-model-bar > i,.history-quota-peaks i:not(.history-quota-peak-empty)')]).filter(el =>
+    el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0));
   const failures = (elements, property, backgroundOf, minimum) => elements.flatMap(el => {
+    // Resolve each translucent layer over its ancestors, including the widget and test desktop.
     const background = surface(backgroundOf(el));
     const paint = rgba(getComputedStyle(el)[property]);
     const ratio = contrast(composite(paint, background), background);
-    return ratio < minimum ? [`${el.textContent.trim() || el.closest('.history-bar')?.title || el.tagName}: ${ratio.toFixed(2)}:1`] : [];
+    return ratio < minimum ? [`${el.textContent.trim() || el.closest('[title]')?.title || el.tagName}: ${ratio.toFixed(2)}:1`] : [];
   });
+  const panelStyle = panel && getComputedStyle(panel);
+  const cardStyle = getComputedStyle(root.querySelector('.provider-card'));
   return {
-    surface: !panel || (rgba(getComputedStyle(panel).backgroundColor)[3] > 0 &&
-      surface(panel).some((channel, i) => Math.abs(channel - surface(panel.parentElement)[i]) >= 1)),
-    blur: panel ? getComputedStyle(panel).backdropFilter : null,
+    panelAlpha: panelStyle && rgba(panelStyle.backgroundColor)[3],
+    cardAlpha: rgba(cardStyle.backgroundColor)[3],
+    panelImage: panelStyle?.backgroundImage,
+    cardImage: cardStyle.backgroundImage,
+    blur: panelStyle?.backdropFilter,
+    scroll: panel && getComputedStyle(panel.querySelector('.history-body')).scrollbarWidth,
+    controlAlphas: panel ? [...panel.querySelectorAll('.history-controls button,.history-kpis>span,.history-quota-cards>div'),
+      document.querySelector('.history-toggle')].map(el => rgba(getComputedStyle(el).backgroundColor)[3]) : [],
     font: sections.every(section => getComputedStyle(section).fontFamily ===
       getComputedStyle(section.closest('.provider-card') || root.firstElementChild).fontFamily),
     text: failures(text, 'color', el => el, 4.5),
     fills: failures(fills, 'backgroundColor', el => el.parentElement, 3),
     measuredFills: fills.length,
-    seriesColors: new Set(fills.map(el => getComputedStyle(el).backgroundColor)).size,
+    seriesColors: new Set(bars.map(el => getComputedStyle(el).backgroundColor)).size,
   };
 }
 
-function checkHistoryAppearance(result, scene) {
-  assert.ok(result.surface, `${scene}: panel needs its own surface`);
+function checkHistoryAppearance(result, scene, solid = false) {
+  if (result.panelAlpha !== null) {
+    if (solid) {
+      assert.equal(result.panelAlpha, 1, `${scene}: solid fallback`);
+      assert.equal(result.panelImage, 'none', `${scene}: solid fallback has no gradient`);
+    } else {
+      assert.ok(result.panelAlpha <= result.cardAlpha + .05,
+        `${scene}: panel alpha ${result.panelAlpha} exceeds card alpha ${result.cardAlpha}`);
+      // Reactor prepends corner-bracket gradients to its card fill.
+      assert.ok(result.cardImage.endsWith(result.panelImage), `${scene}: panel and card gradients differ`);
+    }
+    assert.equal(result.blur, 'none', `${scene}: nested panel blur`);
+    assert.equal(result.scroll, 'thin', `${scene}: panel scrollbar`);
+  }
   assert.ok(result.font, `${scene}: history should use the provider card font`);
   assert.deepEqual(result.text, [], `${scene}: history text needs 4.5:1 contrast`);
   assert.ok(result.measuredFills > 0, `${scene}: no painted bar segments to measure`);
   assert.deepEqual(result.fills, [], `${scene}: history bar fills need 3:1 contrast`);
+}
+
+async function checkPaintedPanelContrast(browser, scene) {
+  const samples = await browser.evaluate(`(() => {
+    const panel = document.querySelector('.history-panel');
+    const fills = '.history-bar-fill > i';
+    const samples = [...panel.querySelectorAll('*')].flatMap(el => {
+      const isFill = el.matches(fills);
+      const text = [...el.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (!isFill && !text) return [];
+      const range = document.createRange();
+      if (text) range.selectNodeContents(text);
+      const rect = isFill ? el.getBoundingClientRect() : range.getBoundingClientRect();
+      if (!rect.width || !rect.height) return [];
+      const x = Math.floor(rect.x + rect.width / 2), y = Math.floor(rect.y + rect.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !hit.contains(el) && !el.contains(hit)) return [];
+      return [{x,y,minimum:isFill ? 3 : 4.5,
+        paint:getComputedStyle(el)[isFill ? 'backgroundColor' : 'color'],
+        name:isFill ? el.closest('[title]')?.title : text.textContent.trim()}];
+    });
+    const style = document.createElement('style');
+    style.id = 'history-test-hide-ink';
+    style.textContent = '.history-panel *{color:transparent!important;text-shadow:none!important}'
+      + '.history-panel .history-bar-fill > i{opacity:0}';
+    document.head.append(style);
+    return samples;
+  })()`);
+  const {data} = await browser.cdp('Page.captureScreenshot',{format:'png'});
+  const failures = await browser.evaluate(`(async () => {
+    document.querySelector('#history-test-hide-ink').remove();
+    const {contrast,rgba} = await import(${JSON.stringify(contrastModule)});
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + ${JSON.stringify(data)};
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d',{willReadFrequently:true});
+    context.drawImage(image,0,0);
+    return ${JSON.stringify(samples)}.flatMap(({x,y,minimum,paint,name}) => {
+      const background = [...context.getImageData(x,y,1,1).data].slice(0,3);
+      const ink = rgba(paint);
+      const color = background.map((channel,i) => ink[i]*ink[3] + channel*(1-ink[3]));
+      const ratio = contrast(color,background);
+      return ratio < minimum ? [name + ' ' + ratio.toFixed(2) + ':1'] : [];
+    });
+  })()`);
+  assert.ok(samples.some(({minimum}) => minimum === 3), `${scene}: visible painted bars`);
+  assert.ok(samples.some(({minimum}) => minimum === 4.5), `${scene}: visible painted text`);
+  assert.deepEqual(failures, [], `${scene}: contrast over painted widget and panel backgrounds`);
 }
 
 test('Usage history browser behavior', async t => {
@@ -66,7 +139,10 @@ test('Usage history browser behavior', async t => {
   const capture=async name=>{const r=await b.cdp('Page.captureScreenshot',{format:'png'});await writeFile(`${output}/${name}.png`,Buffer.from(r.data,'base64'));};
   await b.cdp('Emulation.setDeviceMetricsOverride',{width:700,height:900,deviceScaleFactor:1,mobile:false});
   await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
-  await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)})`);
+  await b.evaluate(`(async () => {
+    document.body.style.background = '#808080';
+    await __AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)});
+  })()`);
   assert.equal(await b.evaluate('__AI_USAGE_DEMO__.getSettings().historyPanelLayout'),'stacked','Default panel layout');
   const themes=await b.evaluate('__AI_USAGE_DEMO__.themes.map(t=>t.id)');
   let checks=0;
@@ -111,13 +187,36 @@ test('Usage history browser behavior', async t => {
       })()`);
       checkHistoryAppearance(stacked.appearance, `${theme}/${appearance}/stacked`);
       assert.equal(stacked.heat, 168, `${theme}/${appearance}: stacked Claude heatmap`);
-      if (['frosted-glass','liquid-glass'].includes(theme)) {
-        assert.match(stacked.appearance.blur, /blur\(/, `${theme}/${appearance}: glass panel blur`);
+      if (['aurora','liquid-glass','reactor'].includes(theme)) {
+        await checkPaintedPanelContrast(b, `${theme}/${appearance}/stacked`);
+      }
+      if (['aurora','frosted-glass','liquid-glass'].includes(theme)) {
+        assert.ok(stacked.appearance.controlAlphas.every(alpha => alpha > 0 && alpha < .25),
+          `${theme}/${appearance}: glass controls should have a subtle tint`);
       }
     }
     checks++;
   }
-  console.log(`PASS: ${checks} theme/appearance/history combinations and ${themes.length * 2} stacked panels, surface, font, contrast, blur and heatmap`);
+  console.log(`PASS: ${checks} theme/appearance/history combinations and ${themes.length * 2} stacked panels, card surface, control tint, font, contrast, scrollbar and heatmap`);
+  for (const feature of [
+    {name:'prefers-reduced-transparency',value:'reduce'},
+    {name:'prefers-contrast',value:'more'},
+    {name:'forced-colors',value:'active'},
+    {name:'mono'},
+  ]) {
+    await b.cdp('Emulation.setEmulatedMedia',{features:feature.value ? [feature] : []});
+    for (const appearance of ['light','dark']) {
+      const result = await b.evaluate(`(async () => {
+        await __AI_USAGE_DEMO__.setSettings({theme:'liquid-glass',appearance:${JSON.stringify(appearance)},
+          colorMode:${JSON.stringify(feature.value ? 'calm' : 'mono')},historyPanelOpen:true});
+        return (${historyAppearance.toString()})(document.querySelector('.history-panel'),
+          document.querySelector('#providers'),await import(${JSON.stringify(contrastModule)}));
+      })()`);
+      checkHistoryAppearance(result, `liquid-glass/${appearance}/${feature.name}`, true);
+    }
+  }
+  await b.evaluate("__AI_USAGE_DEMO__.setSettings({colorMode:'calm'}); document.body.style.background = ''");
+  console.log('PASS: 8 Clear Glass fallback scenes in light and dark');
   console.log(await b.evaluate(`(async()=>{
     const snapshot=${JSON.stringify(sample)};snapshot.providers=snapshot.providers.slice(0,2);
     await __AI_USAGE_DEMO__.setSnapshot(snapshot);
@@ -427,13 +526,16 @@ test('Usage history browser behavior', async t => {
       return {
         label: summary.getAttribute('aria-label'), width: card.offsetWidth, background: colors.backgroundColor,
         text: colors.color, overflow: body.scrollWidth > body.clientWidth,
-        days: [...summary.querySelectorAll('.history-quota-peaks .sr-only')].map(node => node.textContent)
+        days: [...summary.querySelectorAll('.history-quota-peaks .sr-only')].map(node => node.textContent),
+        appearance: (${historyAppearance.toString()})(body.closest('.history-panel'),
+          document.querySelector('#providers'), await import(${JSON.stringify(contrastModule)}))
       };
     })()`);
     assert.equal(result.label, 'Quota usage summary');
     assert.ok(result.width > 0 && result.background !== result.text, `${theme}/${appearance}`);
     assert.equal(result.overflow, false, `${theme}/${appearance}`);
     assert.deepEqual(result.days, [`${previousDay}: 67%`, `${sampleDay}: No data`]);
+    checkHistoryAppearance(result.appearance, `${theme}/${appearance}/quota-only`);
   }
   console.log(`PASS: quota-only history panel across ${themes.length * 2} theme/appearance combinations`);
 

@@ -1,2 +1,4 @@
 @import '../shared/layout.css';
 .widget{border-radius:15px;box-shadow:0 14px 45px #0003}.header{border-bottom:1px dashed var(--border)}.dot-bar i{border-radius:50%}
+
+:root[data-theme=dot-matrix] .widget {--history-border:color-mix(in srgb,var(--textSecondary) 55%,var(--border))}

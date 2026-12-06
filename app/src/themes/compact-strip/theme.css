@@ -12,7 +12,7 @@
 :root[data-theme=compact-strip]:not([data-shape=pill]):not([data-shape=square]):not([data-shape=circle]) #widget.widget .provider-card:nth-child(n) {
   border: 0;
   border-radius: 0;
-  background: transparent;
+  background: var(--provider-surface);
   box-shadow: none;
   padding: 6px 4px;
 }
@@ -168,4 +168,6 @@
   font-size: 11px;
 }
 
-:root[data-theme=compact-strip] .widget { --history-radius:0px;--history-border:color-mix(in srgb,var(--border) 80%,transparent) }
+:root[data-theme=compact-strip] .widget { --history-border:color-mix(in srgb,var(--border) 80%,transparent) }
+
+:root[data-theme=compact-strip]:not([data-shape=square]):not([data-shape=circle]) .widget { --provider-surface:transparent;--history-radius:0px }

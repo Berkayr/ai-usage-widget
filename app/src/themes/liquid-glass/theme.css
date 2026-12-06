@@ -6,11 +6,10 @@
  /* Keep the track's luminance bounded even over a white desktop. */
  --glass-track:rgb(24 28 36 / .77);--glass-line:#ffffff30;--glass-rim-start:#ffffff9e;--glass-rim-end:#ffffff20;
  --glass-sweep:#ffffff0a;--glass-shadow:0 8px 28px #00000038;
- --history-surface:var(--glass-track);--history-control-surface:var(--glass-solid);
- --history-border:var(--glass-line);--history-radius:18px;
- --history-highlight:linear-gradient(135deg,var(--glass-sweep),transparent 45%);
- --history-filter:blur(24px) saturate(150%);
- --history-shadow:inset 1px 1px 0 var(--glass-rim-start),var(--glass-shadow);
+ --provider-surface:transparent;
+ --history-solid-surface:var(--glass-solid);
+ --history-control-surface:color-mix(in srgb,var(--textPrimary) 8%,transparent);
+ --history-border:var(--glass-line);--history-radius:0px;
  --textPrimary:var(--glass-ink);--textSecondary:var(--glass-secondary);--textMuted:var(--glass-secondary);
  --chromeText:var(--glass-ink);--chromeSecondary:var(--glass-secondary);
  font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;font-weight:500;
@@ -36,7 +35,7 @@
 }
 :root[data-theme=liquid-glass][data-shape=circle] #widget.widget {border-radius:50%}
 :root[data-theme=liquid-glass][data-shape=pill] #widget.widget {border-radius:999px}
-:root[data-theme=liquid-glass] .widget .provider-card {background:transparent;border:0;border-top:1px solid var(--glass-line);border-radius:0;box-shadow:none;backdrop-filter:none}
+:root[data-theme=liquid-glass] .widget .provider-card {background:var(--provider-surface);border:0;border-top:1px solid var(--glass-line);border-radius:0;box-shadow:none;backdrop-filter:none}
 :root[data-theme=liquid-glass] .widget :is(.window-top>span,.history-card-hint) {color:var(--textSecondary)}
 :root[data-theme=liquid-glass]:not([data-shape=pill]):not([data-shape=circle]) .widget .window-top b {font-size:calc(var(--size-font-number) * 1.5);font-weight:500;letter-spacing:-.045em}
 :root[data-theme=liquid-glass] .widget .segments {display:block;width:100%;height:6px;flex-shrink:0;margin:.375rem 0 0;background:var(--glass-track);border-radius:999px;overflow:hidden;--severityNormal:var(--glass-accent)}
@@ -54,23 +53,23 @@
 :root[data-theme=liquid-glass][data-shape=pill] .widget .provider-heading h2 {color:var(--glass-ink)}
 /* shortcut: CSS cannot detect compositor-only blur failure; native capability detection is needed. */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
- :root[data-theme=liquid-glass] #widget.widget {background:var(--glass-solid);--history-surface:var(--glass-solid)}
+ :root[data-theme=liquid-glass] #widget.widget {background:var(--glass-solid);--provider-surface:var(--glass-solid);--history-control-surface:var(--glass-solid)}
 }
 :root[data-theme=liquid-glass][data-color-mode=mono] #widget.widget {
  background:var(--bgWidget);backdrop-filter:none;-webkit-backdrop-filter:none;
- --history-surface:var(--glass-solid);--history-highlight:none;--history-filter:none;
+ --provider-surface:var(--bgCard);--history-solid-surface:var(--bgCard);--history-control-surface:var(--bgCard);
 }
 :root[data-theme=liquid-glass][data-color-mode=mono] #widget.widget::before {display:none}
 :root[data-theme=liquid-glass][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active) {
  :root[data-theme=liquid-glass] #widget.widget {
   background:var(--glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;border-color:var(--textSecondary);text-shadow:none;
-  --history-surface:var(--glass-solid);--history-highlight:none;--history-filter:none;--history-shadow:none;
+  --history-solid-surface:var(--glass-solid);--history-control-surface:var(--glass-solid);
  }
  :root[data-theme=liquid-glass] #widget.widget::before {display:none}
 }
 @media (forced-colors:active) {
- :root[data-theme=liquid-glass] #widget.widget {--glass-ink:CanvasText;--glass-secondary:CanvasText;--glass-line:CanvasText;background:Canvas;border-color:CanvasText;--history-surface:Canvas;--history-control-surface:Canvas}
+ :root[data-theme=liquid-glass] #widget.widget {--glass-ink:CanvasText;--glass-secondary:CanvasText;--glass-line:CanvasText;background:Canvas;border-color:CanvasText;--history-solid-surface:Canvas;--history-control-surface:Canvas}
  :root[data-theme=liquid-glass] .widget .segments {background:Canvas;border:1px solid CanvasText}
  :root[data-theme=liquid-glass] .widget .segments::before {background:Highlight;forced-color-adjust:none}
 }

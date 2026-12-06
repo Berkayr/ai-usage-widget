@@ -33,11 +33,11 @@ export function repairTextContrast(root) {
 }
 
 export function repairHistorySeries(widget) {
-  for (const chart of widget.querySelectorAll('.history-bars,.history-model-bar,.history-legend,.history-heat')) {
+  for (const chart of widget.querySelectorAll('.history-bars,.history-model-bar,.history-legend,.history-heat,.history-quota-peaks')) {
     const background = surface(chart);
     const inkBySeries = new Map();
     const legend = chart.classList.contains('history-legend');
-    const repairs = [...chart.querySelectorAll(legend ? 'span' : 'i')].map(mark => {
+    const repairs = [...chart.querySelectorAll(legend ? 'span' : 'i:not(.history-quota-peak-empty)')].map(mark => {
       const series = mark.style.getPropertyValue('--history-series');
       if (!inkBySeries.has(series)) {
         const paint = getComputedStyle(mark, legend ? '::before' : null).backgroundColor;

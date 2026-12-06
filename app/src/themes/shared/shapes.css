@@ -217,6 +217,7 @@
 
 /* The capsule spends its inner rectangle on data; controls share the right tip. */
 :root[data-shape=pill] .widget .provider-list{padding:.5rem 3rem .5rem 2rem;gap:.75rem}
+:root[data-shape=pill] .widget{--provider-surface:transparent}
 :root[data-shape=pill] .widget .provider-card{padding:0;border:0;background:none;box-shadow:none!important;border-radius:0}
 :root[data-shape=pill] .widget .provider-card::before,:root[data-shape=pill] .widget .provider-card::after{display:none}
 :root[data-shape=pill] .widget .provider-heading h2{color:var(--provider-identity);font-size:max(var(--shape-min-font),.8125rem)}
