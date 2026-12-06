@@ -43,13 +43,17 @@ async function settingsHandlers({write = value => value, configure = async () =>
   return elements.get(id);
  };
  const disk = {providers:['claude'], autostart:false, settings:{theme:'system'}};
- const errors = [], calls = [], restored = [];
+ const providerDisk = {claude:{reset_grants:false}};
+ const errors = [], calls = [], invoked = [], restored = [];
  const invoke = async (command, args) => {
   calls.push(command);
+  invoked.push([command, args]);
   if (command === 'configure_providers') {
    await configure();
    disk.providers = args.providers;
   }
+  else if (command === 'set_reset_grants') providerDisk.claude.reset_grants = args.enabled;
+  else if (command === 'get_provider_config') return {providers: structuredClone(providerDisk)};
   else if (command === 'set_autostart') disk.autostart = args.enabled;
   else if (command === 'save_settings') disk.settings = structuredClone(write(args.settings));
   else if (command === 'load_settings') return structuredClone(disk.settings);
@@ -63,10 +67,14 @@ async function settingsHandlers({write = value => value, configure = async () =>
   let providers = ['codex'], savedProviders = ['claude'];
   let autostart = true, savedAutostart = false;
   let localHistory = {}, savedLocalHistory = {}, draft, selectedWidget = 'main';
+  let resetGrants = false, savedResetGrants = false, resetGrantsUnknown = false;
   const sample = false, panel = {}, document = {querySelector:$};
+  const providerConfig = {initialized:true, providers:{claude:{reset_grants:false}}};
   const historyProviders = {}, localHistoryUnknown = new Set();
+  const resetGrantsChanges = () => Number(resetGrants !== savedResetGrants);
   const changed = () => !equalSettings(rootDraft, saved) ||
-     !equalSettings(providers, savedProviders) || autostart !== savedAutostart;
+     !equalSettings(providers, savedProviders) || autostart !== savedAutostart ||
+     resetGrantsChanges() > 0;
   const mark = () => {}, preview = async () => {};
   const restorePreviews = async () => restored.push(structuredClone(rootDraft));
   const effectiveWidget = value => value;
@@ -77,10 +85,12 @@ async function settingsHandlers({write = value => value, configure = async () =>
    save: $('#save').onclick,
    revert: $('#revert').onclick,
    edit: value => { rootDraft = value; },
+   setResetGrants: value => { resetGrants = value; },
+   resetGrants: () => resetGrants,
    state: () => ({providers, autostart, appearance:rootDraft.theme, dirty:changed()}),
   };
  `)(element, invoke, error => errors.push(error), equalSettings, differingKeys, restored);
- return {...exercise, disk, errors, calls, restored, element};
+ return {...exercise, disk, providerDisk, errors, calls, invoked, restored, element};
 }
 
 test('Save verifies the persisted draft and Revert restores it after a later edit', async () => {
@@ -169,4 +179,24 @@ test('Revert uses the Settings placement keys for Main and additional widgets af
   placement:{xRatio:.25, yRatio:.5},
   widgets:[{id:'desk', placement:{monitor:'Monitor', xRatio:.5, yRatio:.75}, overrides:{}}],
  }]);
+});
+
+test('toggling reset grants saves via set_reset_grants and Revert restores the saved value', async () => {
+ const session = await settingsHandlers();
+ session.setResetGrants(true);
+ assert.equal(await session.save(), true);
+ assert.deepEqual(
+  session.invoked.filter(([command]) => command === 'set_reset_grants'),
+  [['set_reset_grants', {enabled: true}]],
+ );
+ assert.equal(session.providerDisk.claude.reset_grants, true);
+ assert.equal(session.resetGrants(), true);
+ assert.equal(session.state().dirty, false);
+ session.setResetGrants(false);
+ assert.equal(session.state().dirty, true);
+ await session.revert();
+ assert.equal(session.resetGrants(), true);
+ assert.equal(session.state().dirty, false);
+ assert.equal(session.element('#claude-reset-grants').indeterminate, false);
+ assert.deepEqual(session.errors, []);
 });

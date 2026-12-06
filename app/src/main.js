@@ -248,8 +248,11 @@ function draw(snapshot, noData = false) {
     const pageNav = $('.shape-pages'); pageNav.hidden = pages <= 1; pageNav.replaceChildren();
     for (let page=0;page<pages && pages>1;page++) { const button=document.createElement('button'); button.textContent=`${page+1}`; button.setAttribute('aria-label', `Provider page ${page+1} of ${pages}`); button.setAttribute('aria-current', String(page===shapePage)); button.onclick=()=>{shapePage=page;draw(currentSnapshot,currentNoData);}; pageNav.append(button); }
     const resetCredits = settings.shape === 'portrait' && limitsTrigger
-      ? limitGroups.find(g => g.provider.id === 'codex')?.pools.find(p => p.id === 'main')
-        ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale)?.remaining : undefined;
+      ? Object.fromEntries(limitGroups.flatMap(g => {
+          const remaining = g.pools.find(p => p.id === 'main')
+            ?.meters.find(row => row.id === RESET_CREDIT_METER_ID && !row.stale)?.remaining;
+          return Number.isSafeInteger(remaining) && remaining >= 0 ? [[g.provider.id, remaining]] : [];
+        })) : undefined;
     (settings.shape === 'square' ? createRenderer(settings.theme) : round ? (root,snapshot)=>renderRound(root,snapshot,settings.showExtraWindows ? {...settings, showExtraWindows: false} : settings) : renderSnapshot)($('#providers'), paged, { noData, resetCredits });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);

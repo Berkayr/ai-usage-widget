@@ -216,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
     local_history_parser = sub.add_parser("local-history", help="allow or stop reading local session logs")
     local_history_parser.add_argument("mode", choices=("on", "off"))
     local_history_parser.add_argument("--provider", choices=HISTORY_PROVIDERS, default="claude")
+    reset_grants_parser = sub.add_parser("reset-grants", help="opt in or out of reading Claude limit reset grants")
+    reset_grants_parser.add_argument("mode", choices=("on", "off"))
     sub.add_parser("provider-config", help="show consent status without reading credentials")
     consent_parser = sub.add_parser("configure", help="explicitly enable the selected providers")
 
@@ -297,9 +299,12 @@ def main(argv: list[str] | None = None) -> int:
             item = config.get("providers", {}).get(key)
             if isinstance(item, dict):
                 item["local_history"] = item.get("local_history") is True
+        claude_item = config.get("providers", {}).get("claude")
+        if isinstance(claude_item, dict):
+            claude_item["reset_grants"] = claude_item.get("reset_grants") is True
         disclosures = {key: DISCLOSURES[key] for key in PROVIDERS}
         print(json.dumps({"detected": detected, "disclosures": disclosures, **config}))
-    elif args.command in ("init", "configure", "local-history"):
+    elif args.command in ("init", "configure", "local-history", "reset-grants"):
         selected = args.providers if args.command == "configure" else []
         if args.command == "init":
             detected = detect_all()
@@ -312,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
             with edit_config() as config:
                 if args.command == "local-history":
                     config["providers"][args.provider]["local_history"] = args.mode == "on"
+                elif args.command == "reset-grants":
+                    config["providers"]["claude"]["reset_grants"] = args.mode == "on"
                 else:
                     for key, item in config["providers"].items():
                         item["enabled"] = key in selected

@@ -155,11 +155,11 @@ test('Settings sidebar browser behavior', async t => {
     codexLogs.click();$('#save').click();await wait();
     check(!native.codexHistory && !codexLogs.checked,'Disable Codex permission');
     $('#local-history').click();$('#quote-enabled').click();native.fail='save_settings';$('#save').click();await wait();
-    check(native.historyPermission && $('#status').textContent.includes('History permission saved'),'Permission remains enabled after later Save failure');
+    check(native.historyPermission && $('#status').textContent.includes('Provider permission saved'),'Permission remains enabled after later Save failure');
     $('#revert').click();await wait();
     check($('#local-history').checked === native.historyPermission && !$('#quote-enabled').checked,'Revert reflects persisted enabled permission');
     $('#local-history').click();$('#quote-enabled').click();$('#save').click();await wait();
-    check(!native.historyPermission && $('#status').textContent.includes('History permission saved'),'Permission remains disabled after later Save failure');
+    check(!native.historyPermission && $('#status').textContent.includes('Provider permission saved'),'Permission remains disabled after later Save failure');
     $('#revert').click();await wait();
     check($('#local-history').checked === native.historyPermission,'Revert reflects persisted disabled permission');
     native.fail=null;

@@ -54,8 +54,12 @@ export function createRenderer(type) {
         // The fixed-height pill fits two rows at every size.
         .slice(0, globalThis.document?.documentElement?.dataset?.shape === 'pill' ? 2 : undefined);
       const badge = state !== 'OK' || p.stale ? `<span class="status-badge ${p.stale || state === 'STALE' ? 'stale' : state.toLowerCase()}">${esc(p.stale && state === 'OK' ? 'STALE' : state.replaceAll('_',' '))}</span>` : '';
-      const creditBadge = p.id === 'codex' && !badge && Number.isSafeInteger(resetCredits) && resetCredits >= 0
-        ? `<span class="plan reset-credit-badge">Reset credits: ${esc(resetCredits.toLocaleString())}</span>` : '';
+      // Accept either a per-provider map {codex, claude} or a legacy bare count for Codex.
+      const creditCount = resetCredits && typeof resetCredits === 'object'
+        ? ((p.id === 'codex' || p.id === 'claude') ? resetCredits[p.id] : undefined)
+        : (p.id === 'codex' ? resetCredits : undefined);
+      const creditBadge = !badge && Number.isSafeInteger(creditCount) && creditCount >= 0
+        ? `<span class="plan reset-credit-badge">Reset credits: ${esc(creditCount.toLocaleString())}</span>` : '';
       const name = providerNames[String(p.id).toLowerCase()] || p.label || p.id || 'Provider';
       const meters = (Array.isArray(p.meters) ? p.meters : []).filter(hasMeterData).map(m => `<div class="balance-row"><span>${esc(m.label || 'Balance')}</span><b>${Number.isFinite(m.remaining) ? (m.unit === 'USD' ? '$'+m.remaining.toFixed(2) : `${esc(m.remaining)} ${esc(m.unit)}`) : Number.isFinite(m.used) ? (m.unit === 'USD' ? '$'+m.used.toFixed(2)+' used' : `${esc(m.used)} ${esc(m.unit)} used`) : Number.isFinite(m.limit) ? (m.unit === 'USD' ? '$'+m.limit.toFixed(2)+' limit' : `${esc(m.limit)} ${esc(m.unit)} limit`) : '—'}</b></div>`).join('');
       const empty = providerEmptyState(p, windows.length > 0 || Boolean(meters));

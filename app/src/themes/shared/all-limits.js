@@ -48,11 +48,19 @@ function rowMarkup(row, label, now) {
   }
   const expiryMarkup = Number.isFinite(expiry)
     ? `<time class="all-limits-expiry" datetime="${new Date(expiry).toISOString()}">Next reported expiry ${esc(new Date(expiry).toLocaleString())}</time>` : '';
+  const grantsMarkup = isResetCredit && Array.isArray(row.grants) ? row.grants.flatMap(grant => {
+    if (!grant || typeof grant !== 'object') return [];
+    const grantLabel = line(grant.label);
+    if (!grantLabel || !Number.isSafeInteger(grant.left) || grant.left < 0 || !Number.isSafeInteger(grant.total) || grant.total < 0) return [];
+    const ends = typeof grant.ends_at === 'string' ? Date.parse(grant.ends_at) : NaN;
+    const until = Number.isFinite(ends) ? ` · until ${new Date(ends).toLocaleString()}` : '';
+    return [`<span class="all-limits-grant">${esc(`${grantLabel} · ${grant.left}/${grant.total}${until}`)}</span>`];
+  }).join('') : '';
   if (row.stale) {
     const captured = Date.parse(row.captured_at);
     details.push(Number.isFinite(captured) ? `Stale · captured ${new Date(captured).toLocaleString()}` : 'Stale');
   }
-  return `<li><div class="all-limits-row-top"><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${expiryMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
+  return `<li><div class="all-limits-row-top"><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${expiryMarkup}${grantsMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
 }
 
 export function limitsMarkup(groups, now = Date.now()) {

@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -12,8 +14,9 @@ from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
+from ..limit_meters import single_line
 from ..paths import data_path
-from ..schema import iso_now, provider_record
+from ..schema import iso_now, meter_record, provider_record
 from .common import (NoRedirect, can_write_snapshot_value, close_error, history_is_fresh, kind_for,
                      make_window, number, read_response, safe_error, slugify, timestamp, valid_token)
 
@@ -21,12 +24,41 @@ LABEL = "Claude Code"
 MAIN_POOL = {"id": "main", "label": "Claude"}
 META = {"id": "claude", "label": LABEL, "category": "subscription", "auth": "local-file", "experimental": False, "docs_url": "https://docs.anthropic.com/"}
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+USAGE_GRANTS_URL = f"{USAGE_URL}?at_wall=1&skip_spend=1"
+CLAUDE_CLI_VERSION_FALLBACK = "2.1.337"
+_CLAUDE_CLI_VERSION: str | None = None
+_MAX_RESET_GRANTS = 20
+_MAX_GRANT_LABEL_LEN = 120
 MAX_OBSERVATION_AGE = 45 * 60
 RETRY_AFTER: float | None = None
 
 
 def detect() -> bool:
     return (Path.home() / ".claude").is_dir()
+
+
+def _claude_cli_version() -> str:
+    """Resolve the installed Claude CLI version once, falling back to a fixed constant."""
+    global _CLAUDE_CLI_VERSION
+    if _CLAUDE_CLI_VERSION is not None:
+        return _CLAUDE_CLI_VERSION
+    exe = shutil.which("claude")
+    if exe:
+        try:
+            proc = subprocess.run(
+                [exe, "--version"],
+                capture_output=True, text=True, timeout=2, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode == 0:
+                match = re.search(r"\b(\d+\.\d+\.\d+)\b", proc.stdout or "")
+                if match:
+                    _CLAUDE_CLI_VERSION = match.group(1)
+                    return _CLAUDE_CLI_VERSION
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _CLAUDE_CLI_VERSION = CLAUDE_CLI_VERSION_FALLBACK
+    return _CLAUDE_CLI_VERSION
 
 
 def _oauth() -> dict[str, Any]:
@@ -38,7 +70,7 @@ def _oauth() -> dict[str, Any]:
         return {}
 
 
-def _live(auth: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, str | None]:
+def _live(auth: dict[str, Any], *, reset_grants: bool = False) -> tuple[dict[str, Any] | None, str | None, str | None]:
     global RETRY_AFTER
     RETRY_AFTER = None
     token = auth.get("accessToken")
@@ -51,10 +83,13 @@ def _live(auth: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, str 
     if not valid_token(token) or expired:
         return None, "AUTH_REQUIRED", "Claude credentials unavailable or expired"
 
-    request = urllib.request.Request(USAGE_URL, headers={
+    # The undocumented reset-grants block requires the CLI query params and User-Agent.
+    url = USAGE_GRANTS_URL if reset_grants else USAGE_URL
+    user_agent = f"claude-cli/{_claude_cli_version()} (external, cli)" if reset_grants else "quotacore/0.1"
+    request = urllib.request.Request(url, headers={
         "Authorization": "Bearer " + token,
         "anthropic-beta": "oauth-2025-04-20",
-        "User-Agent": "quotacore/0.1",
+        "User-Agent": user_agent,
     })
     try:
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
@@ -78,6 +113,71 @@ def _live(auth: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, str 
     except (ValueError, RecursionError):
         parsed = None
     return (parsed, None, None) if isinstance(parsed, dict) else (None, "SCHEMA_CHANGED", "Invalid usage response")
+
+
+def reset_grant_meter(payload: Any, captured_at: str) -> dict[str, Any] | None:
+    """Build the reset-credits meter from Claude's optional cedar_ember grant block."""
+    if not isinstance(payload, dict):
+        return None
+    block = payload.get("cedar_ember")
+    if not isinstance(block, dict) or block.get("eligible") is not True:
+        return None
+    raw_grants = block.get("grants")
+    if not isinstance(raw_grants, list):
+        return None
+    try:
+        now_dt = datetime.fromisoformat(captured_at)
+    except (TypeError, ValueError):
+        return None
+
+    grants: list[dict[str, Any]] = []
+    expiries: list[str] = []
+    remaining = 0
+    for entry in raw_grants:
+        if len(grants) >= _MAX_RESET_GRANTS:
+            break
+        if not isinstance(entry, dict):
+            continue
+        raw_label = entry.get("label")
+        if not isinstance(raw_label, str):
+            continue
+        label = single_line(raw_label)[:_MAX_GRANT_LABEL_LEN].strip()
+        if not label or not can_write_snapshot_value(label):
+            continue
+        left = entry.get("resets_left")
+        total = entry.get("resets_total")
+        if type(left) is not int or not 0 <= left < 2**53:
+            continue
+        if type(total) is not int or not 0 <= total < 2**53:
+            continue
+        raw_ends = entry.get("ends_at")
+        ends_at = timestamp(raw_ends) if isinstance(raw_ends, str) else None
+        if not ends_at:
+            continue
+        paused = entry.get("paused", False)
+        usable_now = entry.get("usable_now", False)
+        if not isinstance(paused, bool) or not isinstance(usable_now, bool):
+            continue
+        grants.append({
+            "label": label,
+            "left": left,
+            "total": total,
+            "ends_at": ends_at,
+            "usable_now": usable_now,
+        })
+        if not paused and datetime.fromisoformat(ends_at) > now_dt:
+            remaining += left
+            if left > 0:
+                expiries.append(ends_at)
+
+    if remaining >= 2**53:
+        return None
+    row = meter_record("meter/main/reset-credits", "Reset credits", "credits", remaining=remaining)
+    row.update(primary=False, pool=MAIN_POOL, captured_at=captured_at, stale=False, grants=grants)
+    if expiries:
+        row["credit_expiries"] = sorted(expiries)
+        row["expires_at"] = row["credit_expiries"][0]
+    return row
 
 
 def _scope_name(scope: Any) -> str | None:
@@ -190,7 +290,7 @@ def _usage_windows(data: dict[str, Any]) -> list[dict[str, Any]]:
     has_five = False
     has_seven = False
     for key, entry in data.items():
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or key in ("cedar_ember", "juniper_tide"):
             continue
         try:
             key.encode("utf-8")
@@ -348,11 +448,14 @@ def _success(source: str, data: dict[str, Any], plan: str | None = None) -> dict
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     global RETRY_AFTER
     history_enabled = False
+    reset_grants_enabled = False
     try:
         from ..paths import load_config
-        history_enabled = load_config()["providers"].get("claude", {}).get("local_history") is True
+        claude_cfg = load_config()["providers"].get("claude", {})
+        history_enabled = claude_cfg.get("local_history") is True
+        reset_grants_enabled = claude_cfg.get("reset_grants") is True
     except Exception:  # noqa: BLE001, S110
-        # History configuration failures must not interrupt quota collection.
+        # Provider configuration failures must not interrupt quota collection.
         pass
 
     def with_history(record: dict[str, Any]) -> dict[str, Any]:
@@ -375,6 +478,27 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
             pass
         return record
 
+    def carry_reset_meter(record: dict[str, Any], fresh_credit: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not reset_grants_enabled:
+            if isinstance(record.get("limit_meters"), list):
+                filtered = [row for row in record["limit_meters"]
+                            if not (isinstance(row, dict) and row.get("id") == "meter/main/reset-credits")]
+                if filtered:
+                    record["limit_meters"] = filtered
+                else:
+                    record.pop("limit_meters", None)
+            return record
+        if fresh_credit is not None:
+            record["limit_meters"] = [fresh_credit]
+            return record
+        previous_meters = (prev or {}).get("limit_meters")
+        if isinstance(previous_meters, list):
+            credit = next((row for row in previous_meters if isinstance(row, dict)
+                           and row.get("id") == "meter/main/reset-credits"), None)
+            if credit is not None:
+                record["limit_meters"] = [dict(credit, stale=True)]
+        return record
+
     if not detect():
         RETRY_AFTER = None
         return with_history(provider_record("claude", LABEL, state="NOT_INSTALLED", error="Claude Code not detected"))
@@ -382,25 +506,31 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
     plan = auth.get("subscriptionType")
     if not isinstance(plan, str) or not can_write_snapshot_value(plan):
         plan = None
-    live, state, error = _live(auth)
+    live, state, error = _live(auth, reset_grants=True) if reset_grants_enabled else _live(auth)
+    fresh_credit = None
     if live is not None:
+        captured_at = iso_now()
         windows = _usage_windows(live)
+        fresh_credit = reset_grant_meter(live, captured_at) if reset_grants_enabled else None
         if any(window["used_percent"] is not None for window in windows):
-            return with_history(provider_record("claude", LABEL, plan=plan, state="OK", source="oauth-usage",
-                                                captured_at=iso_now(), last_success_at=iso_now(), windows=windows))
+            record = provider_record("claude", LABEL, plan=plan, state="OK", source="oauth-usage",
+                                     captured_at=captured_at, last_success_at=captured_at, windows=windows)
+            if reset_grants_enabled:
+                record["limit_meters"] = [fresh_credit] if fresh_credit is not None else []
+            return with_history(record)
         state, error = "SCHEMA_CHANGED", "Usage response contained no recognized quota windows"
     observation, _ = _read_observation()
     if observation:
-        return with_history(_success("statusline", _carry_scoped_windows(observation, prev), plan))
+        return with_history(carry_reset_meter(_success("statusline", _carry_scoped_windows(observation, prev), plan), fresh_credit))
     cache, cache_source = _read_cache()
     if cache and cache_source:
         record = _success(cache_source, cache, plan)
         record.update(state=state if state in ("AUTH_REQUIRED", "RATE_LIMITED") else "STALE", error=safe_error(error))
-        return with_history(record)
+        return with_history(carry_reset_meter(record, fresh_credit))
     if prev and prev.get("windows"):
         result = dict(prev)
         result.update(state=(state if state in ("AUTH_REQUIRED", "RATE_LIMITED") else "STALE"),
                       stale=True, error=safe_error(error or "No current quota source available"))
-        return with_history(result)
-    return with_history(provider_record("claude", LABEL, plan=plan, state=state or "SOURCE_UNAVAILABLE",
-                                        source=None, error=safe_error(error or "No quota source available")))
+        return with_history(carry_reset_meter(result, fresh_credit))
+    return with_history(carry_reset_meter(provider_record("claude", LABEL, plan=plan, state=state or "SOURCE_UNAVAILABLE",
+                                                          source=None, error=safe_error(error or "No quota source available")), fresh_credit))

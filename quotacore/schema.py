@@ -16,6 +16,12 @@ Each quota window carries ``pool: {"id": str, "label": str}`` identifying the
 quota pool it belongs to (additive, schema v1). The primary pool uses id
 ``"main"`` with the provider's short label (or primary group name for Gemini);
 secondary model or group pools use a stable slug id and display label.
+
+Reset-credit rows in ``limit_meters`` (``id: "meter/main/reset-credits"``) may
+carry optional ``credit_expiries`` (sorted future UTC ISO 8601 dates),
+``expires_at`` (earliest upcoming expiry), and an additive ``grants`` list of
+``{"label": str, "left": int, "total": int, "ends_at": str, "usable_now": bool}``
+entries when reported by opt-in provider endpoints such as Claude reset grants.
 """
 from __future__ import annotations
 

@@ -345,6 +345,7 @@ test('Codex reset credits show an exact count and the next reported expiry', () 
   assert.match(markup(reported), /<h3>OpenAI Codex<\/h3>.*<strong>Reset credits: 3<\/strong>/);
   assert.match(markup(reported), new RegExp(`datetime="${first}">Next reported expiry`));
   assert.doesNotMatch(markup(reported), /3 credits remaining/);
+  assert.doesNotMatch(markup(reported), /all-limits-grant/);
   assert.ok(markup(reported, Date.parse(first)).includes(`datetime="${second}"`));
   assert.doesNotMatch(markup(reported, Date.parse(second)), /Next reported expiry/);
   assert.ok(markup({...codex, limit_meters: [{...credit, credit_expiries: undefined}]}).includes(`datetime="${first}"`));
@@ -354,8 +355,32 @@ test('Codex reset credits show an exact count and the next reported expiry', () 
   assert.doesNotMatch(markup(reported, now, {limitVisibility: {'codex/main': false}}), /Reset credits/);
 });
 
-test('the Codex card badge preserves zero and yields to a provider status', () => {
+test('Claude reset grants render grant sub-lines with escaped labels and leave Codex unchanged', () => {
+  const now = Date.parse('2026-12-06T10:00:00Z');
+  const ends1 = '2026-12-10T22:00:00+00:00', ends2 = '2027-03-09T07:59:00+00:00';
+  const claude = {
+    id: 'claude', label: 'Claude Code', state: 'OK',
+    windows: [{id: 'five_hour', label: '5 hour', used_percent: 25}],
+    limit_meters: [{
+      id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits',
+      remaining: 1, primary: false,
+      expires_at: ends2, credit_expiries: [ends2],
+      grants: [
+        {label: 'One full limit reset (November 2026)', left: 0, total: 1, ends_at: ends1, usable_now: false},
+        {label: 'New <launch> reset', left: 1, total: 1, ends_at: ends2, usable_now: true},
+      ],
+    }],
+  };
+  const html = limitsMarkup(visibleLimitMeters([claude], {showExtraWindows: true}), now);
+  assert.match(html, /<h3>Claude Code<\/h3>.*<strong>Reset credits: 1<\/strong>/);
+  assert.match(html, /<span class="all-limits-grant">One full limit reset \(November 2026\) · 0\/1 · until /);
+  assert.match(html, /<span class="all-limits-grant">New &lt;launch&gt; reset · 1\/1 · until /);
+  assert.doesNotMatch(html, /<launch>/);
+});
+
+test('the Codex and Claude card badges preserve zero and yield to a provider status', () => {
   const codex = {id: 'codex', state: 'OK', windows: []};
+  const claude = {id: 'claude', state: 'OK', windows: []};
   const markup = (record, resetCredits) => {
     const root = {innerHTML: ''};
     createRenderer('system')(root, {providers: [record]}, {resetCredits});
@@ -365,4 +390,9 @@ test('the Codex card badge preserves zero and yields to a provider status', () =
   assert.doesNotMatch(markup(codex), /reset-credit-badge/);
   assert.doesNotMatch(markup({...codex, state: 'STALE'}, 3), /reset-credit-badge/);
   assert.doesNotMatch(markup({...codex, id: 'claude'}, 3), /reset-credit-badge/);
+  assert.match(markup(claude, {claude: 1, codex: 3}), /class="plan reset-credit-badge">Reset credits: 1<\/span>/);
+  assert.match(markup(codex, {claude: 1, codex: 3}), /class="plan reset-credit-badge">Reset credits: 3<\/span>/);
+  assert.match(markup(claude, {claude: 0}), /class="plan reset-credit-badge">Reset credits: 0<\/span>/);
+  assert.doesNotMatch(markup({...claude, state: 'STALE'}, {claude: 1}), /reset-credit-badge/);
+  assert.doesNotMatch(markup({...codex, id: 'gemini'}, {gemini: 2}), /reset-credit-badge/);
 });
