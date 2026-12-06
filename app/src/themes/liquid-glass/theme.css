@@ -6,6 +6,11 @@
  /* Keep the track's luminance bounded even over a white desktop. */
  --glass-track:rgb(24 28 36 / .77);--glass-line:#ffffff30;--glass-rim-start:#ffffff9e;--glass-rim-end:#ffffff20;
  --glass-sweep:#ffffff0a;--glass-shadow:0 8px 28px #00000038;
+ --history-surface:var(--glass-track);--history-control-surface:var(--glass-solid);
+ --history-border:var(--glass-line);--history-radius:18px;
+ --history-highlight:linear-gradient(135deg,var(--glass-sweep),transparent 45%);
+ --history-filter:blur(24px) saturate(150%);
+ --history-shadow:inset 1px 1px 0 var(--glass-rim-start),var(--glass-shadow);
  --textPrimary:var(--glass-ink);--textSecondary:var(--glass-secondary);--textMuted:var(--glass-secondary);
  --chromeText:var(--glass-ink);--chromeSecondary:var(--glass-secondary);
  font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;font-weight:500;
@@ -49,17 +54,23 @@
 :root[data-theme=liquid-glass][data-shape=pill] .widget .provider-heading h2 {color:var(--glass-ink)}
 /* shortcut: CSS cannot detect compositor-only blur failure; native capability detection is needed. */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
- :root[data-theme=liquid-glass] #widget.widget {background:var(--glass-solid)}
+ :root[data-theme=liquid-glass] #widget.widget {background:var(--glass-solid);--history-surface:var(--glass-solid)}
 }
-:root[data-theme=liquid-glass][data-color-mode=mono] #widget.widget {background:var(--bgWidget);backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-theme=liquid-glass][data-color-mode=mono] #widget.widget {
+ background:var(--bgWidget);backdrop-filter:none;-webkit-backdrop-filter:none;
+ --history-surface:var(--glass-solid);--history-highlight:none;--history-filter:none;
+}
 :root[data-theme=liquid-glass][data-color-mode=mono] #widget.widget::before {display:none}
 :root[data-theme=liquid-glass][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active) {
- :root[data-theme=liquid-glass] #widget.widget {background:var(--glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;border-color:var(--textSecondary);text-shadow:none}
+ :root[data-theme=liquid-glass] #widget.widget {
+  background:var(--glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;border-color:var(--textSecondary);text-shadow:none;
+  --history-surface:var(--glass-solid);--history-highlight:none;--history-filter:none;--history-shadow:none;
+ }
  :root[data-theme=liquid-glass] #widget.widget::before {display:none}
 }
 @media (forced-colors:active) {
- :root[data-theme=liquid-glass] #widget.widget {--glass-ink:CanvasText;--glass-secondary:CanvasText;--glass-line:CanvasText;background:Canvas;border-color:CanvasText}
+ :root[data-theme=liquid-glass] #widget.widget {--glass-ink:CanvasText;--glass-secondary:CanvasText;--glass-line:CanvasText;background:Canvas;border-color:CanvasText;--history-surface:Canvas;--history-control-surface:Canvas}
  :root[data-theme=liquid-glass] .widget .segments {background:Canvas;border:1px solid CanvasText}
  :root[data-theme=liquid-glass] .widget .segments::before {background:Highlight;forced-color-adjust:none}
 }

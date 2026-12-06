@@ -11,19 +11,40 @@ export function surface(element) {
   for (const layer of layers) { const alpha = layer[3] ?? 1; if (layer.length >= 3) result = result.map((v, i) => layer[i] * alpha + v * (1 - alpha)); }
   return result;
 }
+export function contrastColor(source, background, minimum) {
+  const alpha = source[3] ?? 1;
+  const color = source.slice(0, 3).map((v, i) => v * alpha + background[i] * (1 - alpha));
+  if (contrast(color, background) >= minimum) return null;
+  const target = luminance(background) > .179 ? 0 : 255;
+  for (let amount = 1; amount <= 100; amount++) {
+    const candidate = color.map(v => Math.round(v + (target - v) * amount / 100));
+    if (contrast(candidate, background) >= minimum) return `rgb(${candidate.join(',')})`;
+  }
+  return `rgb(${target},${target},${target})`;
+}
 export function repairTextContrast(root) {
   const elements = [...root.querySelectorAll('*')].filter(el => [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
   for (const el of elements) el.style.removeProperty('color');
   for (const el of elements) {
     if (!el.getClientRects().length) continue;
-    const background = surface(el), css = getComputedStyle(el), source = rgba(css.color);
-    const alpha = source[3] ?? 1;
-    const color = source.slice(0, 3).map((v, i) => v * alpha + background[i] * (1 - alpha));
-    if (contrast(color, background) >= 4.7) continue;
-    const target = luminance(background) > .179 ? [0, 0, 0] : [255, 255, 255];
-    for (let amount = .01; amount <= 1.01; amount += .01) {
-      const candidate = color.map((v, i) => Math.round(v * (1 - amount) + target[i] * amount));
-      if (contrast(candidate, background) >= 4.7) { el.style.setProperty('color', `rgb(${candidate.join(',')})`, 'important'); break; }
-    }
+    const color = contrastColor(rgba(getComputedStyle(el).color), surface(el), 4.7);
+    if (color) el.style.setProperty('color', color, 'important');
+  }
+}
+
+export function repairHistorySeries(widget) {
+  for (const chart of widget.querySelectorAll('.history-bars,.history-model-bar,.history-legend,.history-heat')) {
+    const background = surface(chart);
+    const inkBySeries = new Map();
+    const legend = chart.classList.contains('history-legend');
+    const repairs = [...chart.querySelectorAll(legend ? 'span' : 'i')].map(mark => {
+      const series = mark.style.getPropertyValue('--history-series');
+      if (!inkBySeries.has(series)) {
+        const paint = getComputedStyle(mark, legend ? '::before' : null).backgroundColor;
+        inkBySeries.set(series, contrastColor(rgba(paint), background, 3.2));
+      }
+      return [mark, inkBySeries.get(series)];
+    });
+    for (const [mark, ink] of repairs) if (ink) mark.style.setProperty('--history-series-ink', ink);
   }
 }

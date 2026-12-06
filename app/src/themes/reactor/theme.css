@@ -248,3 +248,10 @@
 @keyframes reactor-breathe {
   50% { opacity: 0.45; }
 }
+
+:root[data-theme=reactor] .widget {
+  --history-radius:0px;
+  --history-border:color-mix(in srgb,var(--history-accent) 55%,var(--border));
+  --history-highlight:repeating-linear-gradient(180deg,color-mix(in srgb,var(--history-accent) 4%,transparent) 0 2px,transparent 2px 4px);
+  --history-shadow:inset 0 0 14px color-mix(in srgb,var(--history-accent) 8%,transparent)
+}

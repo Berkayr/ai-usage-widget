@@ -167,3 +167,5 @@
 :root[data-theme=compact-strip] #widget.widget .footer {
   font-size: 11px;
 }
+
+:root[data-theme=compact-strip] .widget { --history-radius:0px;--history-border:color-mix(in srgb,var(--border) 80%,transparent) }

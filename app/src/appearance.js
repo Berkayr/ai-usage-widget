@@ -18,6 +18,7 @@ function basePalette(settings, palette, background = palette.bgWidget) {
   const values = Object.fromEntries(Object.entries(palette).filter(([key,value]) => typeof value === 'string' && !['name','mode'].includes(key)));
   properties(values);
   providerColors(settings, settings.background || background).forEach((color,i) => properties({[`provider-${i}`]:color}));
+  providerColors(settings, palette.bgCard).forEach((color,i) => properties({[`history-provider-${i}`]:color}));
   if (settings.accent) properties({accent:settings.accent});
   if (settings.background) properties({bgWidget:settings.background});
   document.documentElement.dataset.mode = palette.mode;

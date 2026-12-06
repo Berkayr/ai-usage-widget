@@ -44,3 +44,9 @@
 
 :root[data-theme=pastel] .widget .segments {flex-shrink:0}
 :root[data-theme=pastel][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}
+
+:root[data-theme=pastel] .widget {
+  --history-radius:16px;
+  --history-border:color-mix(in srgb,var(--history-accent) 20%,var(--border));
+  --history-shadow:inset 0 0 22px color-mix(in srgb,var(--history-accent) 12%,transparent)
+}

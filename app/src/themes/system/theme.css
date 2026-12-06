@@ -11,3 +11,5 @@
 :root[data-theme=system][data-mode=dark][data-color-mode=vivid] .meter[data-severity=danger]>i {
   background:color-mix(in srgb,var(--severityDanger),white 6%);
 }
+
+:root[data-theme=system] .widget { --history-radius:8px;--history-accent:var(--systemAccent) }

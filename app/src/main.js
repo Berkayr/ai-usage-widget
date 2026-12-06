@@ -14,7 +14,7 @@ import { createRenderer } from './themes/shared/render.js';
 import { renderRound } from './themes/shared/round.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
 import { hiddenStates } from './themes/dot-matrix/render.js';
-import { repairTextContrast } from './text-contrast.js';
+import { repairHistorySeries, repairTextContrast } from './text-contrast.js';
 import { createProviderLoader, startupFailure } from './live-startup.js';
 import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -292,6 +292,7 @@ function draw(snapshot, noData = false) {
     renderQuote($('#quote'),renderSettings(),quoteData,()=>draw(currentSnapshot,currentNoData),repairTextContrast);
     updateQuote();
     repairTextContrast($('#widget'));
+    repairHistorySeries($('#widget'));
     usageFit.refresh();
     requestFit();
     if (!isSample) {

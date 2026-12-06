@@ -128,8 +128,8 @@ test('selectable daily bars keep empty days focusable and preserve provider colo
   const html = bars(history, 3, false, new Date(2026, 10, 1), true);
   assert.match(html, /role="group" aria-label="[^"]*Left and Right arrow keys, Home or End/);
   assert.match(html, /<button [^>]*data-day="2026-10-30"[^>]*><span class="history-bar-fill"[^>]*height:100%/);
-  assert.ok(html.includes('<i style="flex:5;background:var(--provider-1, var(--accent))"></i>' +
-    '<i style="flex:7;background:var(--provider-0, var(--accent))"></i>'));
+  assert.ok(html.includes('<i style="flex:5;--history-series:var(--history-provider-1,var(--history-accent))"></i>' +
+    '<i style="flex:7;--history-series:var(--history-provider-0,var(--history-accent))"></i>'));
   assert.match(html, /data-day="2026-10-31"[^>]*><span class="history-bar-fill"[^>]*height:0%/);
   assert.match(html, /<button [^>]*data-day="2026-11-01" title="2026-11-01 · No data" aria-label="2026-11-01 · No data" aria-pressed="false" tabindex="0"><\/button>/);
 });

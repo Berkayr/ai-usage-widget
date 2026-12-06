@@ -12,3 +12,5 @@
 
 /* Keep provider identification neutral; the signal red is reserved for quota status. */
 :root[data-theme=glyph] .widget {--provider-0:var(--textPrimary);--provider-1:var(--textPrimary);--provider-2:var(--textPrimary);--provider-3:var(--textPrimary);--provider-4:var(--textPrimary);--provider-5:var(--textPrimary);--provider-6:var(--textPrimary);--provider-7:var(--textPrimary);--provider-8:var(--textPrimary);--provider-9:var(--textPrimary);--provider-10:var(--textPrimary);--provider-11:var(--textPrimary)}
+
+:root[data-theme=glyph] .widget { --history-radius:0px;--history-monochrome-ink:var(--textPrimary) }

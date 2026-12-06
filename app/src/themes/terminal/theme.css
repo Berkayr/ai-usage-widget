@@ -5,3 +5,5 @@
 .footer {border:0;border-top:1px dashed var(--accent)}
 .app-title::before {content:"> ";color:var(--accent)}
 .provider-heading h2::before {content:"./";color:var(--accent)}
+
+:root[data-theme=terminal] .widget { --history-radius:0px;--history-border:var(--history-accent) }

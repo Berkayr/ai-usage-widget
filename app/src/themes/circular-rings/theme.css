@@ -262,3 +262,5 @@
   min-width: 0;
   white-space: normal;
 }
+
+:root[data-theme=circular-rings] .widget { --history-radius:14px }

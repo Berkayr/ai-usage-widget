@@ -24,3 +24,5 @@
 :root[data-theme=brutalist] .widget :is(.reset,.pace,.plan,.status-badge,.sync-line,.footer) {font-family:JetBrainsMono,monospace}
 :root[data-theme=brutalist] .widget .footer {border-top:2px solid var(--border);font-weight:600;text-transform:uppercase}
 :root[data-theme=brutalist][data-narrow-viewport=true] .widget .provider-card {padding-inline:6px}
+
+:root[data-theme=brutalist] .widget { --history-radius:0px;--history-border-width:2px;--history-shadow:inset 4px 0 var(--history-accent) }

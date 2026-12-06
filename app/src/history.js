@@ -82,7 +82,7 @@ export function hourlyBars(history, now = new Date()) {
   const hourly=todayHourly(history,now);
   if (!hourly) return '<p class="history-note">Hourly data unavailable</p>';
   const rows=hourly.slice(0,now.getHours()+1), max=Math.max(1,...rows.map(number));
-  return `<div class="history-bars" role="img" aria-label="Today by local hour">${rows.map((v,h)=>`<div class="history-bar" title="${String(h).padStart(2,'0')}:00 · ${formatTokens(v)}" style="height:${100*number(v)/max}%"><i style="flex:1;background:var(--provider-identity,var(--accent))"></i></div>`).join('')}</div><div class="history-axis"><span>00:00</span><span>${String(now.getHours()).padStart(2,'0')}:00</span></div>`;
+  return `<div class="history-bars" role="img" aria-label="Today by local hour">${rows.map((v,h)=>`<div class="history-bar" title="${String(h).padStart(2,'0')}:00 · ${formatTokens(v)}" style="height:${100*number(v)/max}%"><i style="flex:1;--history-series:var(--history-identity,var(--history-accent))"></i></div>`).join('')}</div><div class="history-axis"><span>00:00</span><span>${String(now.getHours()).padStart(2,'0')}:00</span></div>`;
 }
 export function allHourlyBars(history, now = new Date()) {
   const tools=history.tools.filter(p=>todayHourly(p.history,now));
@@ -90,14 +90,14 @@ export function allHourlyBars(history, now = new Date()) {
   const max=Math.max(1,...hours.map(values=>values.reduce((a,b)=>a+b,0)));
   return `<div class="history-bars" role="img" aria-label="Today by local hour">${hours.map((values,hour)=>{
     const total=values.reduce((a,b)=>a+b,0);
-    return `<div class="history-bar" title="${String(hour).padStart(2,'0')}:00 · ${formatTokens(total)}" style="height:${100*total/max}%">${values.map((value,i)=>`<i style="flex:${value};background:${color(providerIndex(tools[i],i))}"></i>`).join('')}</div>`;
+    return `<div class="history-bar" title="${String(hour).padStart(2,'0')}:00 · ${formatTokens(total)}" style="height:${100*total/max}%">${values.map((value,i)=>`<i style="flex:${value};--history-series:${color(providerIndex(tools[i],i))}"></i>`).join('')}</div>`;
   }).join('')}</div><div class="history-axis"><span>00:00</span><span>${String(now.getHours()).padStart(2,'0')}:00</span></div>`;
 }
 function combinedLine(history, now = new Date()) {
   const rows=dailySeries(history,7,now);
   return `All tools · Today ${totalLabel(rows.slice(-1))} · 7d ${totalLabel(rows)}`;
 }
-const color = i => `var(--provider-${i % 12}, var(--accent))`;
+const color = i => `var(--history-provider-${i % 12},var(--history-accent))`;
 export function bars(history, days, machines = false, now, selectable = false) {
   const rows = dailySeries(history,days,now), max = Math.max(1,...rows.map(r=>number(r.tokens)));
   const tools=history.tools || [];
@@ -119,7 +119,7 @@ export function bars(history, days, machines = false, now, selectable = false) {
     const rest = Math.max(0,number(row.tokens)-values.reduce((a,b)=>a+b,0));
     if (ids.length && rest) values.push(rest);
     const height = 100*number(row.tokens)/max;
-    const segments = values.map((v,i)=>`<i style="flex:${v};background:${ids.length ? color(tools.length ? providerIndex(tools[i],i) : i) : 'var(--provider-identity, var(--accent))'}"></i>`).join('');
+    const segments = values.map((v,i)=>`<i style="flex:${v};--history-series:${ids.length ? color(tools.length ? providerIndex(tools[i],i) : i) : 'var(--history-identity,var(--history-accent))'}"></i>`).join('');
     return `${slot}<${fillTag} class="history-bar-fill"${selectable ? ' aria-hidden="true"' : ''} style="height:${height}%">${segments}</${fillTag}></${slotTag}>`;
   }).join('')}</div><div class="history-axis"><span>${rows[0].date.slice(5)}</span><span>${rows.at(-1).date.slice(5)}</span></div>`;
 }
@@ -258,16 +258,16 @@ function details(history, settings, days, panel, now) {
     let value=days === 1 ? todayLabel(p.history,providerRows) : totalLabel(providerRows);
     if (days === 1 && todayHourly(history,now) && !todayHourly(p.history,now) &&
         providerRows[0].tokens != null && !providerRows[0].partial) value += ' · partial';
-    return `<span style="--series:${color(providerIndex(p,i))}">${label} · ${value}</span>`;
+    return `<span style="--history-series:${color(providerIndex(p,i))}">${label} · ${value}</span>`;
   }).join('')}</div>`;
   const selectedRows = rows.slice(-days);
   if (settings.historyCost && history.scope === 'local' && selectedRows.some(d=>Number.isFinite(d.cost))) html += price(selectedRows.reduce((s,d)=>s+number(d.cost),0),history);
   const machines = visibleMachines(history,settings.historyMachines);
-  if (machines.length) html += `<div class="history-legend">${machines.map((m,i)=>`<span style="--series:${color(i)}">${esc(m.id)} · ${formatTokens(m.tokens)}</span>`).join('')}</div>`;
+  if (machines.length) html += `<div class="history-legend">${machines.map((m,i)=>`<span style="--history-series:${color(i)}">${esc(m.id)} · ${formatTokens(m.tokens)}</span>`).join('')}</div>`;
   const models = settings.historyModels ? namedRows(history.models, 'model') : [];
   if (models.length) {
     const total = Math.max(1,sum(models));
-    html += `<h3>Models · all available history</h3><div class="history-model-bar">${models.map((m,i)=>`<i style="flex:${number(m.tokens)};background:${color(i)}"></i>`).join('')}</div><div class="history-legend">${models.map((m,i)=>`<span style="--series:${color(i)}">${esc(m.model)} ${Math.round(number(m.tokens)/total*100)}%${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</span>`).join('')}</div>`;
+    html += `<h3>Models · all available history</h3><div class="history-model-bar">${models.map((m,i)=>`<i style="flex:${number(m.tokens)};--history-series:${color(i)}"></i>`).join('')}</div><div class="history-legend">${models.map((m,i)=>`<span style="--history-series:${color(i)}">${esc(m.model)} ${Math.round(number(m.tokens)/total*100)}%${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</span>`).join('')}</div>`;
   }
   if (panel && settings.historyHeatmap && history.scope === 'local' && Array.isArray(history.heatmap)) {
     const max = Math.max(1,...history.heatmap.flat().map(number));
@@ -315,6 +315,7 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
     root.querySelectorAll('.provider-card').forEach((card,i)=>{
       const provider = providers[i]; if (!canShowHistory(provider)) return;
       const section = document.createElement('section'); section.className='usage-history';
+      section.setAttribute('style', `--history-identity:${color(providerIndex(provider, i))}`);
       if (settings.historyMode === 'under') {
         const rows = dailySeries(provider.history,14,now);
         section.classList.add('history-mini');
@@ -360,8 +361,13 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   const allHistory = stacked && tokenProviders.length ? (combined || aggregateHistory(tokenProviders,maxHistoryDays,now)) : combined;
   if (stacked) {
     const sections=allHistory ? [{id:'all',label:'All tools',history:allHistory},...available] : available;
-    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id === 'all' ? p.id : providerDataKey(p.id,i,settings))}" style="--provider-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${providerDetails(p,settings,days,true,now)}</section>`).join('');
-  } else body.innerHTML=providerDetails(provider,settings,days,true,now);
+    body.innerHTML=sections.map((p,i)=>`<section class="history-section" data-history-provider="${esc(p.id === 'all' ? p.id : providerDataKey(p.id,i,settings))}" style="--history-identity:${color(providerIndex(p,Math.max(0,i-1)))}"><h2>${esc(p.label || p.id)}</h2>${providerDetails(p,settings,days,true,now)}</section>`).join('');
+  } else {
+    if (provider.id !== 'all') {
+      body.setAttribute('style', `--history-identity:${color(providerIndex(provider, available.indexOf(provider)))}`);
+    }
+    body.innerHTML=providerDetails(provider,settings,days,true,now);
+  }
   panel.append(body); widget.append(panel);
   bindDayDetails(body,allHistory?.tools,state,active);
   if (oldBody && (!oldChart || (oldChart.children.length === days && body.querySelector('.history-day-chart')))) body.scrollTop = scrollTop;

@@ -46,3 +46,5 @@
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=circle]) .widget .footer {border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
 :root[data-theme=crisp] .widget button:focus-visible {outline:1px solid var(--accent);outline-offset:1px}
 :root[data-theme=crisp][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}
+
+:root[data-theme=crisp] .widget { --history-radius:3px }

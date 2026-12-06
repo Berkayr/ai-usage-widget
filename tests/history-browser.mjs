@@ -4,6 +4,47 @@ import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import test from 'node:test';
 import {browser} from './helpers/browser.mjs';
 
+const contrastSource = await readFile(new URL('../app/src/text-contrast.js', import.meta.url), 'utf8');
+const contrastModule = 'data:text/javascript,' + encodeURIComponent(contrastSource);
+
+function historyAppearance(panel, root, {contrast, rgba, surface}) {
+  const composite = (paint, background) => background.map((channel, i) =>
+    paint[i] * paint[3] + channel * (1 - paint[3]));
+  const sections = panel ? [panel] : [...root.querySelectorAll('.usage-history')];
+  const text = sections.flatMap(section => [...section.querySelectorAll('*')]).filter(el =>
+    el.getClientRects().length && [...el.childNodes].some(node =>
+      node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
+  const fills = sections.flatMap(section => [...section.querySelectorAll('.history-bar-fill > i')]).filter(el => {
+    const {width, height} = el.getBoundingClientRect();
+    return width > 0 && height > 0;
+  });
+  const failures = (elements, property, backgroundOf, minimum) => elements.flatMap(el => {
+    const background = surface(backgroundOf(el));
+    const paint = rgba(getComputedStyle(el)[property]);
+    const ratio = contrast(composite(paint, background), background);
+    return ratio < minimum ? [`${el.textContent.trim() || el.closest('.history-bar')?.title || el.tagName}: ${ratio.toFixed(2)}:1`] : [];
+  });
+  return {
+    surface: !panel || (rgba(getComputedStyle(panel).backgroundColor)[3] > 0 &&
+      surface(panel).some((channel, i) => Math.abs(channel - surface(panel.parentElement)[i]) >= 1)),
+    blur: panel ? getComputedStyle(panel).backdropFilter : null,
+    font: sections.every(section => getComputedStyle(section).fontFamily ===
+      getComputedStyle(section.closest('.provider-card') || root.firstElementChild).fontFamily),
+    text: failures(text, 'color', el => el, 4.5),
+    fills: failures(fills, 'backgroundColor', el => el.parentElement, 3),
+    measuredFills: fills.length,
+    seriesColors: new Set(fills.map(el => getComputedStyle(el).backgroundColor)).size,
+  };
+}
+
+function checkHistoryAppearance(result, scene) {
+  assert.ok(result.surface, `${scene}: panel needs its own surface`);
+  assert.ok(result.font, `${scene}: history should use the provider card font`);
+  assert.deepEqual(result.text, [], `${scene}: history text needs 4.5:1 contrast`);
+  assert.ok(result.measuredFills > 0, `${scene}: no painted bar segments to measure`);
+  assert.deepEqual(result.fills, [], `${scene}: history bar fills need 3:1 contrast`);
+}
+
 test('Usage history browser behavior', async t => {
   const output=process.env.HISTORY_SCREENSHOTS || '/tmp/ai-usage-a3';
   await mkdir(output,{recursive:true});
@@ -27,7 +68,7 @@ test('Usage history browser behavior', async t => {
   const themes=await b.evaluate('__AI_USAGE_DEMO__.themes.map(t=>t.id)');
   let checks=0;
   for(const theme of themes) for(const appearance of ['light','dark']) for(const mode of ['under','card','panel']) {
-    await b.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify({theme,appearance,historyMode:mode,historyPanelLayout:'single',historyEnabled:true,historyPanelOpen:false,historyMachines:true,shape:'portrait',scale:100,featuredProvider:'none'})})`);
+    await b.evaluate(`__AI_USAGE_DEMO__.setSettings(${JSON.stringify({theme,appearance,historyMode:mode,historyPanelLayout:'single',historyEnabled:true,historyPanelOpen:false,historyMachines:true,shape:'portrait',scale:100,featuredProvider:'none',background:'#4a7ab0'})})`);
     const result=await b.evaluate(`(async()=>{
       const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       const root=document.querySelector('#providers');
@@ -44,20 +85,40 @@ test('Usage history browser behavior', async t => {
       return {sections:root.querySelectorAll('.usage-history').length,panel:!!panel,
         bars:scope.querySelectorAll('.history-bar').length,
         noGemini:!root.children[2].hasAttribute('aria-expanded'),selection:panel?.querySelector('select')?.value,width:panel?.getBoundingClientRect().width,
-        heat:scope.querySelectorAll('.history-heat i').length};
+        heat:scope.querySelectorAll('.history-heat i').length,
+        appearance:(${historyAppearance.toString()})(panel,root,await import(${JSON.stringify(contrastModule)}))};
     })()`);
     assert.equal(result.noGemini,true,`${theme} ${mode}: Gemini`);
     assert.equal(result.sections,mode==='under'?2:mode==='card'?1:0,`${theme} ${mode}`);
     assert.equal(result.panel,mode==='panel');assert.ok(result.bars>0);
     if(mode==='panel'){assert.ok(result.width>=250);assert.equal(result.selection,'all');assert.equal(result.heat,0);}
+    checkHistoryAppearance(result.appearance, `${theme}/${appearance}/${mode}`);
     if(theme==='system' && appearance==='light')await capture(mode);
+    if (mode === 'panel') {
+      assert.equal(result.appearance.seriesColors, theme === 'glyph' ? 1 : 2,
+        `${theme}/${appearance}: keep provider colors over a custom widget background`);
+      const stacked = await b.evaluate(`(async () => {
+        await __AI_USAGE_DEMO__.setSettings({historyPanelLayout:'stacked',historyPanelOpen:true,background:null});
+        const panel = document.querySelector('.history-panel');
+        return {
+          appearance:(${historyAppearance.toString()})(panel,document.querySelector('#providers'),
+            await import(${JSON.stringify(contrastModule)})),
+          heat:panel.querySelectorAll('.history-heat i').length
+        };
+      })()`);
+      checkHistoryAppearance(stacked.appearance, `${theme}/${appearance}/stacked`);
+      assert.equal(stacked.heat, 168, `${theme}/${appearance}: stacked Claude heatmap`);
+      if (['frosted-glass','liquid-glass'].includes(theme)) {
+        assert.match(stacked.appearance.blur, /blur\(/, `${theme}/${appearance}: glass panel blur`);
+      }
+    }
     checks++;
   }
-  console.log(`PASS: ${checks} theme/appearance/history combinations, Enter/Space, single expanded card, no Gemini history, charts and heatmap`);
+  console.log(`PASS: ${checks} theme/appearance/history combinations and ${themes.length * 2} stacked panels, surface, font, contrast, blur and heatmap`);
   console.log(await b.evaluate(`(async()=>{
     const snapshot=${JSON.stringify(sample)};snapshot.providers=snapshot.providers.slice(0,2);
     await __AI_USAGE_DEMO__.setSnapshot(snapshot);
-    await __AI_USAGE_DEMO__.setSettings({theme:'system',historyMode:'card',historyEnabled:true,historyPanelOpen:false});
+    await __AI_USAGE_DEMO__.setSettings({theme:'system',historyMode:'card',historyPanelLayout:'single',historyEnabled:true,historyPanelOpen:false,background:null});
     document.querySelector('[aria-expanded=true]')?.click();
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     const widget=document.querySelector('#widget');
