@@ -270,6 +270,75 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(__main__.main(["provider-config"]), 0)
         self.assertFalse(json.loads(out.getvalue())["providers"]["claude"]["reset_grants"])
 
+    def test_write_does_not_restore_claude_grants_after_opt_out(self):
+        from datetime import timezone
+
+        captured = datetime.now(timezone.utc).replace(microsecond=0)
+        expiry = (captured + timedelta(days=5)).isoformat()
+        credit_id = "meter/main/reset-credits"
+        usage = {"five_hour": {"utilization": 23, "resets_at": expiry}}
+        grants = {**usage, "cedar_ember": {"eligible": True, "grants": [{
+            "label": "Synthetic grant", "resets_left": 2, "resets_total": 2,
+            "ends_at": expiry, "usable_now": True,
+        }]}}
+        path = data_path("snapshot.json")
+
+        def saved_claude():
+            return next(row for row in json.loads(path.read_text(encoding="utf-8"))["providers"]
+                        if row["id"] == "claude")
+
+        def credits(record):
+            return [row["remaining"] for row in record["limit_meters"] if row["id"] == credit_id]
+
+        with mock.patch("sys.stdout", new_callable=io.StringIO), \
+             mock.patch.object(claude, "detect", return_value=True), \
+             mock.patch.object(claude, "_oauth", return_value={}), \
+             mock.patch.object(claude, "iso_now", return_value=captured.isoformat()), \
+             mock.patch.object(claude, "_read_observation", return_value=(None, None)), \
+             mock.patch.object(claude, "_read_cache", return_value=(None, None)):
+            self.assertEqual(__main__.main(["configure", "claude"]), 0)
+            for enabled, fallback_age, live_ok in ((False, 2, False), (False, 0, False),
+                                                   (False, 0, True), (True, 2, False)):
+                with self.subTest(enabled=enabled, fallback_age=fallback_age, live_ok=live_ok):
+                    path.unlink(missing_ok=True)
+                    self.assertEqual(__main__.main(["reset-grants", "on"]), 0)
+                    with mock.patch.object(claude, "_live", return_value=(grants, None, None)):
+                        self.assertEqual(__main__.main(["write", "--notification-batch"]), 0)
+                    self.assertEqual(credits(saved_claude()), [2])
+                    if not enabled:
+                        self.assertEqual(__main__.main(["reset-grants", "off"]), 0)
+                    fallback_at = (captured - timedelta(minutes=fallback_age)).isoformat()
+                    fallback = {"captured_at": fallback_at, "windows": [{
+                        "id": "five_hour", "kind": "session", "used_percent": 17, "resets_at": expiry,
+                    }]}
+                    reply = (usage, None, None) if live_ok else (None, "RATE_LIMITED", "fixture")
+                    with mock.patch.object(claude, "_live", return_value=reply) as live, \
+                         mock.patch.object(claude, "_read_cache", return_value=(fallback, "cache")):
+                        self.assertEqual(__main__.main(["write", "--notification-batch"]), 0)
+                    self.assertEqual(live.call_args.kwargs, {"reset_grants": True} if enabled else {})
+                    saved = saved_claude()
+                    self.assertEqual(saved["state"], "OK" if live_ok else "RATE_LIMITED")
+                    self.assertEqual(saved["captured_at"], captured.isoformat())
+                    self.assertEqual(saved["windows"][0]["used_percent"], 23 if live_ok or fallback_age else 17)
+                    self.assertEqual(credits(saved), [2] if enabled else [])
+
+    def test_store_filters_only_claude_grants_from_an_inflight_snapshot(self):
+        credit_id = "meter/main/reset-credits"
+        other_id = "meter/main/extra"
+        incoming = {"providers": [dict(provider_record(provider, provider), limit_meters=[
+            {"id": credit_id, "remaining": 2}, {"id": other_id, "remaining": 4},
+        ]) for provider in ("claude", "codex", "gemini")]}
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(__main__.main(["reset-grants", "off"]), 0)
+        __main__.store_snapshot(incoming)
+        saved = json.loads(data_path("snapshot.json").read_text(encoding="utf-8"))
+        self.assertEqual({row["id"]: [meter["id"] for meter in row["limit_meters"]]
+                          for row in saved["providers"]}, {
+            "claude": [other_id], "codex": [credit_id, other_id], "gemini": [credit_id, other_id],
+        })
+        self.assertEqual([meter["id"] for meter in incoming["providers"][0]["limit_meters"]],
+                         [credit_id, other_id])
+
     def test_old_claude_observation_is_ignored(self):
         path = Path(self.temp.name) / "old.json"
         path.write_text(json.dumps({"epoch": 1, "five": 55, "seven": 60}), encoding="utf-8")

@@ -109,11 +109,33 @@ def store_snapshot(result: dict, *, observations=None) -> dict:
         if observations is not None:
             observations.append(observed)
         result = _newest_providers(prior, observed)
+        result = _with_current_claude_grant_permission(result)
         result = _with_quota_history(result, summaries(daily, local_day(now.timestamp())))
         if isinstance(prior.get("generated_at"), str) and snapshot_content(prior) == snapshot_content(result):
             return prior
         atomic_json(path, result)
         return result
+
+
+def _with_current_claude_grant_permission(snapshot_value):
+    providers = snapshot_value.get("providers")
+    if not isinstance(providers, list):
+        return snapshot_value
+    for index, provider in enumerate(providers):
+        if not isinstance(provider, dict) or provider.get("id") != "claude":
+            continue
+        meters = provider.get("limit_meters")
+        if not isinstance(meters, list):
+            return snapshot_value
+        filtered = [meter for meter in meters
+                    if not (isinstance(meter, dict) and meter.get("id") == "meter/main/reset-credits")]
+        if len(filtered) == len(meters) or load_config()["providers"]["claude"].get("reset_grants") is True:
+            return snapshot_value
+        # A newer on-disk quota can bring back grants omitted by the collector.
+        updated = providers.copy()
+        updated[index] = dict(provider, limit_meters=filtered)
+        return dict(snapshot_value, providers=updated)
+    return snapshot_value
 
 
 def _with_quota_history(snapshot_value, summaries):
