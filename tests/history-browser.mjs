@@ -53,6 +53,9 @@ test('Usage history browser behavior', async t => {
   t.after(() => b.close());
   // Keep the sample's priced days in range and use the browser's local calendar.
   const sampleDay=sample.providers.find(p=>p.id==='claude').history.daily.at(-1).date;
+  const previousDate=new Date(`${sampleDay}T12:00:00Z`);
+  previousDate.setUTCDate(previousDate.getUTCDate()-1);
+  const previousDay=previousDate.toISOString().slice(0,10);
   await b.cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
     const NativeDate=Date, now=new NativeDate(${JSON.stringify(sampleDay+'T12:00:00')}).getTime();
     window.Date=class extends NativeDate {
@@ -424,13 +427,13 @@ test('Usage history browser behavior', async t => {
       return {
         label: summary.getAttribute('aria-label'), width: card.offsetWidth, background: colors.backgroundColor,
         text: colors.color, overflow: body.scrollWidth > body.clientWidth,
-        days: [...summary.querySelectorAll('li span')].map(node => node.textContent)
+        days: [...summary.querySelectorAll('.history-quota-peaks .sr-only')].map(node => node.textContent)
       };
     })()`);
     assert.equal(result.label, 'Quota usage summary');
     assert.ok(result.width > 0 && result.background !== result.text, `${theme}/${appearance}`);
     assert.equal(result.overflow, false, `${theme}/${appearance}`);
-    assert.deepEqual(result.days, ['No data', '67%']);
+    assert.deepEqual(result.days, [`${previousDay}: 67%`, `${sampleDay}: No data`]);
   }
   console.log(`PASS: quota-only history panel across ${themes.length * 2} theme/appearance combinations`);
 

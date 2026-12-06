@@ -217,8 +217,13 @@ export function quotaSummary(summary, now = new Date()) {
     <dl class="history-quota-cards">${cards.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
     <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${change}</p>
     <h3>Daily peaks</h3>
-    <ul class="history-quota-peaks" aria-label="Daily peaks, latest first">${summary.daily_peaks.map(row =>
-      `<li><time datetime="${esc(row.date)}">${esc(row.date)}</time><span>${quotaPercent(row.used_percent)}</span></li>`).join('')}</ul>
+    <ul class="history-quota-peaks" aria-label="Daily peaks, oldest first">${[...summary.daily_peaks].reverse().map(row => {
+      const value = quotaPercent(row.used_percent);
+      const height = Number.isFinite(row.used_percent) ? Math.max(0, Math.min(100, row.used_percent)) : 0;
+      const label = `${row.date}: ${value}`;
+      return `<li title="${esc(label)}"><span class="sr-only">${esc(label)}</span><i aria-hidden="true"${value === 'No data' ? ' class="history-quota-peak-empty"' : ''} style="height:${height}%"></i></li>`;
+    }).join('')}</ul>
+    <div class="history-quota-axis"><span>${esc(summary.daily_peaks.at(-1)?.date || '')}</span><span>${esc(summary.daily_peaks[0]?.date || '')}</span></div>
   </section>`;
 }
 
