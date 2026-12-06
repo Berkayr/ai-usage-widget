@@ -151,7 +151,7 @@ class ProviderFailures(unittest.TestCase):
         (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
         self.mock(codex, "_exchange", side_effect=OSError)
         path = self.root / "snapshot.json"
-        day = datetime.now().astimezone().date().isoformat()
+        day = datetime.now(timezone.utc).date().isoformat()
         row = {"date": day, "tokens": 9}
         for corrupt_history in (
             {"source": "\ud800", "unit": float("inf")},
@@ -175,7 +175,7 @@ class ProviderFailures(unittest.TestCase):
     def test_codex_missing_usage_reply_preserves_account_history_during_quota_refresh(self):
         settings = {name: {"enabled": True} for name in ("codex", "jetbrains")}
         (self.root / "config.json").write_text(json.dumps({"providers": settings}), encoding="utf-8")
-        day = datetime.now().astimezone().date().isoformat()
+        day = datetime.now(timezone.utc).date().isoformat()
         exchange = self.mock(codex, "_exchange")
         path = self.root / "snapshot.json"
 

@@ -1,6 +1,6 @@
 # Security policy
 
-This project is pre-release. There is no supported stable release line yet; fixes target the current development branch.
+AI Usage is in pre-1.0 development. Security fixes target the current development branch.
 
 Do not put vulnerabilities, credentials, raw snapshots or private account information in public issues. Use the repository's **Security → Advisories → Report a vulnerability** private reporting channel when enabled. If it is unavailable, ask the maintainer to enable private reporting without including technical exploit details. No public contact address or response-time promise is configured.
 

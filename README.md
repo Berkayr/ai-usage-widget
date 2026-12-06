@@ -1,53 +1,47 @@
 <h1 align="center">AI Usage</h1>
-<p align="center">AI Usage shows how much of your Claude Code, Codex and Gemini quotas you’ve used and when they reset on Windows and Linux.</p>
+<p align="center">A Windows and Linux desktop widget for developers who want to see their Claude Code, Codex and Antigravity (Gemini) quotas and reset times while they work.</p>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png">
-    <img src="docs/screenshots/hero-dark.png" width="1000" alt="AI Usage logo beside Dot Matrix in the orange Ember palette; fictional data">
+    <img src="docs/screenshots/hero-dark.png" width="360" alt="Dot Matrix widget showing fictional quotas and reset countdowns for Claude Code, Codex and Gemini">
   </picture>
 </p>
 <p align="center"><sub>Dot Matrix · Ember · Vivid · fictional data</sub></p>
-<p align="center"><a href="https://github.com/Berkayr/ai-usage-widget/releases/download/v0.2.1/windows-x86_64-with-python-AI.Usage_0.2.1_x64-setup.exe">Windows installer (x64)</a> · <a href="https://github.com/Berkayr/ai-usage-widget/releases/download/v0.2.1/linux-x86_64-ai-usage_0.2.1_amd64.deb">Debian / Ubuntu (.deb, amd64)</a> · Arch (after AUR publication): <code>yay -S ai-usage-widget-bin</code></p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
-    <img src="docs/assets/logo.svg" width="104" alt="AI Usage logo">
-  </picture>
-</p>
-<p align="center">
-  <a href="#install">Release downloads</a>
-  <a href="#platforms"><img src="docs/assets/platforms.svg" alt="Platforms: Windows and Linux"></a>
-  <a href=".github/workflows/ci.yml"><img src="docs/assets/ci.svg" alt="CI workflow configured; hosted run pending"></a>
-</p>
-<p align="center"><a href="#install">Download</a> · <a href="#quick-start">Quick start</a> · <a href="docs/providers.md">Docs</a></p>
-
-Keep Claude Code, Codex and Gemini quota windows visible while you work. A compact desktop widget shows how much is used, when limits reset, and when a source needs attention. Resize it for a small glanceable display or keep detailed cards beside your editor. Panel integrations share the same local snapshot.
-
-Installers for Windows and Linux are on [GitHub Releases](https://github.com/Berkayr/ai-usage-widget/releases/latest). Gallery values are fictional; provider and desktop validation are listed below.
 
 ## Install
 
-Download the latest version from [GitHub Releases](https://github.com/Berkayr/ai-usage-widget/releases/latest).
+**v0.4.0** · [Release downloads](https://github.com/Berkayr/ai-usage-widget/releases/latest) · [CI workflow](.github/workflows/ci.yml) · [MIT](LICENSE)
 
-- **Linux:** `curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh` or download the `.deb` / `.rpm` / AppImage from GitHub Releases.
-- **Windows 10/11:** Download `windows-x86_64-with-python-AI.Usage_*_x64-setup.exe` from GitHub Releases, then choose **Next, Next, Finish**; no Python installation is needed. Windows may show SmartScreen because the installer is not signed yet: choose **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned installers and offers no such option, so the setup `.exe` may not run until a signed build exists; the `.msi` worked in our Smart App Control tests, but that can change between releases. Install one package type: mixing the NSIS `.exe` and the `.msi` creates two entries in Installed apps.
-- **Arch Linux:** use the AppImage until the [binary package recipe](packaging/aur/ai-usage-widget-bin/PKGBUILD) is published on the AUR.
+| Platform (x64) | Install |
+| --- | --- |
+| Windows 10/11 | Run the `windows-x86_64-with-python-*_x64-setup.exe` installer. It includes Python. |
+| Debian / Ubuntu | Run `sudo apt install ./linux-x86_64-ai-usage_*_amd64.deb` in the folder containing the downloaded package. |
+| Fedora | Run `sudo dnf install ./linux-x86_64-ai-usage-*.rpm` in the folder containing the downloaded package. |
+| Arch and other Linux distributions | Download the AppImage, make it executable, and run it. |
 
-Linux needs host Python 3.10+, provider CLIs and the appropriate GTK/WebKit runtime; AppImage also has host dependencies. Windows slim installers are for users who already have Python 3.10+. Provider tools are installed separately. See [packaging](packaging/README.md) before building or testing a package.
+The Windows installers are unsigned, so Smart App Control can block them. Linux needs host Python 3.10+. See the [platform test matrix](#platforms) and [provider setup and limits](docs/providers.md) before enabling real collection. Direct Gemini CLI quota collection is unavailable.
+
+On Linux x64, the installer script selects a release package and checks its SHA-256 checksum:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh
+```
+
+The [packaging guide](packaging/README.md) lists runtime dependencies, including AppImage requirements. Windows also has an MSI option and slim installers that require Python 3.10+. Install either the EXE or MSI to avoid duplicate entries. Install any provider CLIs your chosen sources require separately.
 
 Uninstall after installation: on Windows 11, use **Settings → Apps → Installed apps → AI Usage → Uninstall** (Windows 10: **Apps & features**). On Debian/Ubuntu use `sudo apt remove ai-usage`; on Fedora use `sudo dnf remove ai-usage`. For the script-installed AppImage, run `sh scripts/install.sh --uninstall` from a checkout. Disable **Start at login** first. Configuration and local quota state are separate from the executable; see [their locations](docs/configuration.md) before optionally removing them. Remove panel integrations from their desktop/bar configuration separately. Uninstalling keeps your settings and local usage metadata; on Linux, delete `~/.config/ai-usage`, `~/.config/quotacore`, `~/.local/state/quotacore` and `~/.local/share/ai-usage` to remove them too.
 
 ## Quick start
 
-To preview the interface from a source checkout with Node/npm dependencies already installed:
+To preview the interface from a source checkout, use Node.js 22.12+ and npm:
 
 ```sh
 cd app
+npm ci
 npm run dev
 ```
 
-Open Vite's displayed URL with `?sample` to see fictional data. For a native source build, install Rust and the platform's Tauri prerequisites, run `npm ci` in `app`, then `npm run tauri -- dev`. Authenticate in each provider's own CLI before collecting real quotas. The [provider guide](docs/providers.md) explains setup, and [Linux guide](docs/linux.md) covers panels and placement.
+Open Vite's displayed URL with `?sample` to see fictional data. For a native source build, follow the [contribution guide](CONTRIBUTING.md) to set up Rust, Tauri and quotacore, then run `npm run tauri -- dev` in `app`. The [provider guide](docs/providers.md) explains how to set up real quota sources, and the [Linux guide](docs/linux.md) covers panels and placement.
 
 ## What you get
 
@@ -60,15 +54,15 @@ Open Vite's displayed URL with `?sample` to see fictional data. For a native sou
 
 ## Make it yours
 
-### Five shapes, the same data
+### Six shapes, the same data
 
-Choose Portrait, Landscape, Square, Circle Dial or Pill in **General → Layout & Position**. Circle and Pill show up to three selected providers; Square pages through additional providers. All five share size presets and provider colors.
+Choose Portrait, Landscape, Square, Circle, Pill or Strip in **Settings → Shape & Size**. Circle and Pill show up to three selected providers. Square pages through additional providers. The shapes share size presets and provider colors.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/shapes-light.png">
   <img src="docs/screenshots/shapes.png" alt="Five shapes with distinct themes and palettes; fictional data" width="1100">
 </picture>
-<sub>Dot Matrix / Ember · Terminal / Phosphor · Reactor · Brutalist / Acid · Frosted Glass / Acrylic. Fictional data.</sub>
+<sub>Five example shapes · Dot Matrix / Ember · Terminal / Phosphor · Reactor · Brutalist / Acid · Frosted Glass / Acrylic. Fictional data.</sub>
 
 In **Providers → Provider layout**, reorder or hide widget rows without disabling collection. Choose a featured provider or None; Portrait supports Top / Bottom placement. Changes preview immediately; **Save** keeps them. See [configuration](docs/configuration.md) for shape-specific behavior.
 
@@ -233,7 +227,7 @@ output. [Quota history and CLI options](docs/configuration.md#quota-history-and-
 | <img src="app/src/icons/providers/openai_admin.svg" width="20" height="20" alt=""> OpenAI API spend | Experimental · fixture-tested only | This month’s organization spend via admin key |
 | <img src="app/src/icons/providers/anthropic_admin.svg" width="20" height="20" alt=""> Anthropic API spend | Experimental · fixture-tested only | This month’s organization spend via admin key |
 
-Stable marks recorded live-source checks; beta adapters still need live-account acceptance; experimental adapters have not been tried with a real account. [Sources, credentials and limitations](docs/providers.md) are documented per provider. See [provider troubleshooting](docs/provider-troubleshooting.md) for error states and recovery steps.
+Beta and experimental adapters have automated fixture coverage and still need live-account acceptance. [Sources, credentials and limitations](docs/providers.md) are documented per provider. See [provider troubleshooting](docs/provider-troubleshooting.md) for error states and recovery steps.
 Gemini quota support requires Antigravity. Direct Gemini CLI quota collection is pending a documented local quota source. See [provider setup and limitations](docs/providers.md).
 
 ![Layer, Crisp and Pastel cards show provider logos, quota windows and a Gemini No subscription found explanation; fictional data](docs/screenshots/providers.png)
@@ -246,11 +240,11 @@ If the OpenAI or Anthropic spend refresh fails, the stale total can come from an
 
 | Environment | Status |
 | --- | --- |
-| Windows 10/11 | Native widget and strip implemented; live desktop community testing wanted |
+| Windows 10/11 | CI workflow includes native WebView2 window checks; broader live desktop testing wanted |
 | KDE Plasma 6 Wayland | Tested: native layer-shell widget, 16-minute memory run, panel widget in plasmoidviewer |
 | KDE X11, GNOME Wayland/X11 | Community testing wanted |
-| Ubuntu 24.04 | `.deb` and AppImage install and launch checked in CI under Xvfb; desktop use community testing wanted |
-| Fedora | `.rpm` install checked in a CI container; launch and desktop use community testing wanted |
+| Ubuntu 24.04 | Release workflow includes `.deb` installation and `.deb` and AppImage launch under Xvfb; desktop testing wanted |
+| Fedora | Release workflow includes `.rpm` installation in a container; desktop launch testing wanted |
 | Hyprland / Sway | Layer-shell and Waybar implemented; community testing wanted |
 | Xfce, Cinnamon, MATE, i3 and other X11 desktops | Positioning/panel paths available; community testing wanted |
 
@@ -279,6 +273,8 @@ activation. See the [queue setup instructions](docs/plans/queue.md).
 
 The widget reads a local JSON snapshot. A separate Python collector calls the enabled providers through their APIs, installed CLIs or local quota caches and writes that snapshot. Panel integrations read the same file; passive reads do not collect quotas. [Set up providers and authentication](docs/providers.md) before enabling real collection.
 
+For integrations, see the [collector CLI and snapshot lifecycle](docs/architecture.md), the [settings and snapshot file locations](docs/configuration.md), and the [panel readers](docs/linux.md#shared-panel-data).
+
 While provider settings load, the widget keeps its saved layout and shows any available quota readings. If the widget reports a provider settings error, choose **Retry** to load and apply the settings again.
 
 ## Privacy & security
@@ -303,7 +299,7 @@ Off by default. When on, AI Usage contacts en.wikiquote.org (and wikidata.org) o
 
 **What happens when credentials expire?** The source reports an authentication error or marked cached data. Sign in again through the provider's tool; the widget does not renew credentials.
 
-**Does it read my prompts?** It never submits prompts or requests completions. Optional Claude history opens local conversation log files to extract usage metadata; it does not retain or transmit message content. Log access defaults off. Optional status-line hooks extract quota fields from their input; never share raw hook payloads.
+**Does it read my prompts?** The collector never submits prompts or requests completions. Optional local history reads Claude Code, Codex or Antigravity CLI logs to extract usage metadata. Log access defaults off, and the snapshot contains usage aggregates. Optional status-line hooks extract quota fields from their input. Share fictional hook payloads when reporting an issue.
 
 **Why won't a corner stick on Wayland?** Fixed placement needs compositor layer-shell support and the GTK3 runtime. GNOME normally uses an ordinary window; choose its panel integration or the documented XWayland option.
 
@@ -315,7 +311,7 @@ Off by default. When on, AI Usage contacts en.wikiquote.org (and wikidata.org) o
 
 ## Roadmap
 
-v0.1 installers, AUR and winget distribution, release signing, more providers (including Cursor, Kiro, Amp and Grok), multi-monitor improvements and native desktop acceptance across more environments. These are plans, not current integrations.
+Planned work includes AUR and winget distribution, release signing, more providers (including Cursor, Kiro, Amp and Grok), multi-monitor improvements and testing on more native desktops.
 
 ## Contributing
 
@@ -323,4 +319,4 @@ Bug reports, provider samples with invented data, and desktop compatibility chec
 
 ## License
 
-AI Usage is licensed under the [MIT License](LICENSE). Bundled font dependencies retain their own upstream licenses; see the app's font resources. Provider names identify compatible tools and do not imply affiliation.
+AI Usage is licensed under the [MIT License](LICENSE). Bundled font dependencies retain their own [upstream licenses](app/src/fonts/README.md). Provider names identify compatible tools and do not imply affiliation.
