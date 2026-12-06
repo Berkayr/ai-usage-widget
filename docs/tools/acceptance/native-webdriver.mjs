@@ -24,9 +24,14 @@ const root = await realpath(await mkdtemp(join(tmpdir(), 'ai-usage-native-')));
 const config = join(root, 'config');
 const state = join(root, 'state');
 const settingsPath = join(config, 'ai-usage', 'settings.json');
+const providerConfigPath = join(state, 'config.json');
 const ids = ['claude','codex','gemini','copilot','openrouter','deepseek','jetbrains'];
 for (const dir of ['home','config/ai-usage','state','data','cache']) await mkdir(join(root, dir), {recursive:true});
-await writeFile(join(state, 'config.json'), JSON.stringify({initialized:false,providers:Object.fromEntries(ids.map(id=>[id,{enabled:false}]))}));
+async function writeProviderConfig(initialized, enabled = []) {
+  const providers = Object.fromEntries(ids.map(id => [id, {enabled:enabled.includes(id)}]));
+  await writeFile(providerConfigPath, JSON.stringify({initialized, providers}));
+}
+await writeProviderConfig(false);
 const snapshotFixture = JSON.parse(await readFile('app/src/sample-snapshot.json', 'utf8'));
 const claudeFixture = snapshotFixture.providers.find(provider => provider.id === 'claude');
 claudeFixture.windows.push(...Array.from({length: 6}, (_, index) => ({
@@ -86,10 +91,10 @@ async function asyncScript(expression, timeout) {
   assert(!result.error, result.error);
   return result.value;
 }
-async function waitFor(check, message) {
-  const end = Date.now()+15000;
+async function waitFor(check, message, timeout = 15000) {
+  const end = Date.now()+timeout;
   while(Date.now()<end) { if(await check()) return; await new Promise(r=>setTimeout(r,150)); }
-  throw Error(message);
+  throw Error(typeof message === 'function' ? message() : message);
 }
 async function screenshot(name) {
   const png = await command('GET','/screenshot');
@@ -152,6 +157,42 @@ async function start() {
   console.log('Native WebDriver session established');
   await command('POST','/timeouts',{script:20000,implicit:0,pageLoad:30000});
 }
+
+async function verifyRestart() {
+  let startup;
+  // The new session already selects the main webview. Repeatedly switching to it
+  // while it loads conflates window discovery with frontend startup.
+  await waitFor(() => execute(`return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label === 'main'
+    && Boolean(document.querySelector('#gear'));`), 'Relaunched session did not select the main widget');
+  console.log('Main widget reached after restart; checking provider settings');
+  const providerConfig = await asyncScript("window.__TAURI_INTERNALS__.invoke('get_provider_config')");
+  assert.equal(providerConfig.initialized, true, 'Provider consent state after restart');
+  await waitFor(async () => {
+    startup = await execute(`return {
+      shape:document.documentElement.dataset.shape,
+      fit:document.documentElement.dataset.portraitFit,
+      loading:document.querySelector('#provider-config-status')?.textContent,
+      providerError:document.querySelector('#provider-config-error:not([hidden])')?.textContent,
+      runtimeError:document.querySelector('#runtime-error:not([hidden])')?.textContent,
+    };`);
+    return startup.providerError || startup.runtimeError ||
+      (startup.shape && startup.loading === '');
+  }, () => `Main webview did not finish restart: ${JSON.stringify(startup)}`, 45000);
+  assert(!startup.providerError && !startup.runtimeError, `Native restart failed: ${JSON.stringify(startup)}`);
+  assert.equal(startup.shape, 'portrait', 'Main widget shape after restart');
+  assert.equal(startup.fit, 'true', 'Main widget uses Fit screen after restart');
+  await click('#gear');
+  await selectWindow('window.__SETTINGS_READY__');
+  await click('[data-category="shape-size"]');
+  assert.equal(await execute("return document.querySelector('#fit-screen').getAttribute('aria-pressed')"),'true');
+  assert.equal(await execute(`return document.querySelector('[data-fraction="${1/3}"]').getAttribute('aria-pressed')`),'true');
+  assert.equal(JSON.parse(await readFile(settingsPath,'utf8')).sizeMode,'screen');
+  if (windows) {
+    await click('[data-category="taskbar"]');
+    assert.equal(await execute("return document.querySelector('#taskbar-enabled').checked"),true);
+  }
+  await screenshot('restart-persistence');
+}
 try {
   await waitFor(async()=>{
     try { await request('GET','/status'); return true; }
@@ -160,17 +201,17 @@ try {
   await start();
   await selectWindow("document.querySelector('#provider-onboarding .provider-choices input')");
   assert(await execute("return [...document.querySelectorAll('#provider-onboarding input')].every(el=>!el.checked)"),'Onboarding has preselected providers');
-  assert.equal(JSON.parse(await readFile(join(state,'config.json'),'utf8')).initialized,false);
+  assert.equal(JSON.parse(await readFile(providerConfigPath,'utf8')).initialized,false);
   console.log('PASS: onboarding begins unchecked and uninitialized');
   await screenshot('onboarding-off');
   await click('#provider-onboarding button');
-  await waitFor(async()=>JSON.parse(await readFile(join(state,'config.json'),'utf8')).initialized,'Start did not initialize provider consent');
-  assert(Object.values(JSON.parse(await readFile(join(state,'config.json'),'utf8')).providers).every(p=>!p.enabled));
+  await waitFor(async()=>JSON.parse(await readFile(providerConfigPath,'utf8')).initialized,'Start did not initialize provider consent');
+  assert(Object.values(JSON.parse(await readFile(providerConfigPath,'utf8')).providers).every(p=>!p.enabled));
   // Start re-enables the button only after its own refresh finishes.
   await waitFor(()=>execute("return !document.querySelector('#provider-onboarding button').disabled"),'Onboarding refresh did not finish');
   // Use the real refresh while providers are disabled, before installing fictional data.
   await asyncScript("window.__TAURI_INTERNALS__.invoke('refresh_now')");
-  await writeFile(join(state,'config.json'),JSON.stringify({initialized:true,providers:Object.fromEntries(ids.map(id=>[id,{enabled:['claude','codex','gemini'].includes(id)}]))}));
+  await writeProviderConfig(true, ['claude','codex','gemini']);
   await writeSnapshotFixture();
   await waitFor(()=>execute("return document.querySelectorAll('.provider-card').length>0"),'Fictional snapshot was not rendered');
   let small;
@@ -257,12 +298,18 @@ try {
     await writeFile(join(output,'taskbar-enabled.json'),strip);
   }
   await command('DELETE','');session=undefined;
+  if (windows) {
+    // Let the old instance release its WebView2 profile before EdgeDriver relaunches it.
+    execFileSync('powershell.exe',['-NoProfile','-Command',
+      "$ErrorActionPreference='Stop'; Get-Process -Name ai-usage -ErrorAction SilentlyContinue | Where-Object Path -eq $env:AI_USAGE_NATIVE_EXE | Wait-Process -Timeout 15"],
+      {env:{...process.env, AI_USAGE_NATIVE_EXE:binary},timeout:20000});
+  }
+  // Restart persistence uses an initialized, idle collector. The periodic refresh
+  // otherwise re-reads the enabled providers and replaces the geometry fixture.
+  await writeProviderConfig(true);
+  await rm(join(state,'snapshot.json'),{force:true});
   await start();
-  await selectWindow("document.documentElement.dataset.shape==='portrait' && document.querySelector('#gear')");
-  await openSettings();
-  assert.equal(await execute("return document.querySelector('#fit-screen').getAttribute('aria-pressed')"),'true');
-  assert.equal(JSON.parse(await readFile(settingsPath,'utf8')).sizeMode,'screen');
-  await screenshot('restart-persistence');
+  await verifyRestart();
   console.log('PASS: real onboarding, geometry, Save, restart, autostart and Windows strip');
 } catch(error) {
   failed = true;

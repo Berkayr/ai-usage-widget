@@ -66,7 +66,7 @@ try {
   // Shell controls before navigating categories
   await scanScope('settings-shell');
 
-  const linuxCategories = ['general', 'theme', 'colors', 'shape-size', 'display', 'providers', 'history', 'about'];
+  const linuxCategories = ['general', 'theme', 'colors', 'shape-size', 'display', 'providers', 'notifications', 'history', 'about'];
   for (const cat of linuxCategories) {
     await b.evaluate(`document.querySelector('[data-category="${cat}"]')?.click()`);
     await new Promise(r => setTimeout(r, 40));
@@ -252,10 +252,9 @@ try {
   console.log(`- Unmapped live controls: ${unmappedLiveControls.length}`);
 
   if (hasFailure) {
-    process.exit(1);
+    process.exitCode = 1;
   } else {
     console.log(`PASS: All live DOM controls match controls.json and every entry exists.`);
-    process.exit(0);
   }
 } finally {
   await b.close();

@@ -1,9 +1,11 @@
+import assert from 'node:assert/strict';
 import {auditPaletteSettings} from './palette-settings-check.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { browser } from './browser-harness.mjs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const scaleMatrix=JSON.parse(await readFile(new URL('./fixtures/scale-settings.json',import.meta.url),'utf8'));
+const commonCategories=['general','quote','theme','colors','shape-size','display','providers','notifications','history'];
 const output=join(tmpdir(),'ai-usage-a2b','check');
 await mkdir(output,{recursive:true});
 const b=await browser();
@@ -293,7 +295,8 @@ try {
     for(const platform of ['linux','windows']) {
       await b.navigate('/?settings&sample&platform='+platform,'window.__SETTINGS_READY__');
       const categories=await b.evaluate(`[...document.querySelectorAll('[data-category]')].filter(b=>!b.hidden).map(b=>b.dataset.category)`);
-      if(categories.length!==10||categories.includes('taskbar')!==(platform==='windows')||categories.includes('queue')!==(platform==='linux'))throw Error('Platform category visibility');
+      assert.deepEqual(categories, [...commonCategories, platform==='windows'?'taskbar':'queue', 'about'],
+        `Visible Settings categories on ${platform}`);
       for(const id of categories) {
         await b.evaluate(`document.querySelector('[data-category=${id}]').click();document.querySelector('.settings-content').scrollTop=0`);
         await b.evaluate(`(()=>{
@@ -325,7 +328,7 @@ try {
       }
     }
   }
-  console.log('PASS: ten visible categories per platform at 900 × 900 in light/dark with platform visibility; all five Save states captured');
+  console.log('PASS: eleven visible categories per platform at 900 × 900 in light/dark with platform visibility; all five Save states captured');
   console.log(await b.evaluate(`(()=>{
     const $=s=>document.querySelector(s),assert=(v,m)=>{if(!v)throw Error(m)};
     $('[data-category=theme]').click();$('[data-category=theme]').click();$('[data-theme=system]').click();$('[data-category=shape-size]').click();$('[data-shape=portrait]').click();

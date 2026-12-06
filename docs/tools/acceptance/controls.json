@@ -63,6 +63,15 @@
     "selector": "button[data-category=\"providers\"]"
   },
   {
+    "id": "category:notifications",
+    "where": "shell",
+    "setting": null,
+    "effect": "Switches active category view to Notifications",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "button[data-category=\"notifications\"]"
+  },
+  {
     "id": "category:history",
     "where": "shell",
     "setting": null,
@@ -172,6 +181,15 @@
     "selector": ".provider-consent-actions button"
   },
   {
+    "id": "claude-reset-grants",
+    "where": "providers",
+    "setting": null,
+    "effect": "Saves consent to query the Claude Code usage endpoint for limit reset grants",
+    "modes": "all",
+    "disabledWhen": "Disabled when provider configuration is unavailable",
+    "selector": "input#claude-reset-grants"
+  },
+  {
     "id": "provider-order-show:*",
     "where": "providers",
     "setting": "hiddenProviders",
@@ -223,9 +241,9 @@
     "id": "limit-pool:*",
     "where": "providers",
     "setting": "limitVisibility",
-    "effect": "Sets a quota pool to Automatic, Show or Hide",
+    "effect": "Sets a quota pool or reported reset-credit meter to Automatic, Show or Hide in limitVisibility",
     "modes": "all",
-    "disabledWhen": "never",
+    "disabledWhen": "Reset-credit row appears only when an enabled provider reports a reset-credit meter",
     "selector": "select[data-limit-pool]",
     "pattern": true
   },
@@ -1122,7 +1140,7 @@
     "id": "linux-margin",
     "where": "desktop",
     "setting": "linux.margin",
-    "effect": "Sets screen margin in logical pixels (0\u201364 px) for layer-shell anchor",
+    "effect": "Sets screen margin in logical pixels (0–64 px) for layer-shell anchor",
     "modes": "linux",
     "disabledWhen": "Hidden on Windows or when layer-shell is unavailable on Linux",
     "selector": "input#linux-margin"
@@ -1144,6 +1162,60 @@
     "modes": "all",
     "disabledWhen": "Disabled when autostart registration is not supported or accessible on host system",
     "selector": "input#start-at-login"
+  },
+  {
+    "id": "tray-enabled",
+    "where": "general",
+    "setting": "tray.enabled",
+    "effect": "Enables the native tray icon and popup when the desktop supports them",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#tray-enabled"
+  },
+  {
+    "id": "tray-provider",
+    "where": "general",
+    "setting": "tray.provider",
+    "effect": "Pins the tray icon to a provider or uses the highest primary usage in Auto",
+    "modes": "all",
+    "disabledWhen": "Disabled while Tray icon is off",
+    "selector": "select#tray-provider"
+  },
+  {
+    "id": "tray-style",
+    "where": "general",
+    "setting": "tray.style",
+    "effect": "Chooses a percentage or ring for the tray icon",
+    "modes": "all",
+    "disabledWhen": "Disabled while Tray icon is off",
+    "selector": "select#tray-style"
+  },
+  {
+    "id": "tray-hide-widget",
+    "where": "general",
+    "setting": "tray.hide_widget",
+    "effect": "Hides the main desktop widget when the tray is available",
+    "modes": "all",
+    "disabledWhen": "Disabled while Tray icon is off",
+    "selector": "input#tray-hide-widget"
+  },
+  {
+    "id": "hide-account",
+    "where": "general",
+    "setting": "privacy.hide_account",
+    "effect": "Hides account names, email addresses and organizations in the app and terminal output",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#hide-account"
+  },
+  {
+    "id": "status-badge-enabled",
+    "where": "general",
+    "setting": "status_badge.enabled",
+    "effect": "Checks public provider status pages after Save and displays a badge for a recent service degradation",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#status-badge-enabled"
   },
   {
     "id": "show-extra-windows",
@@ -1472,6 +1544,132 @@
     "pattern": true
   },
   {
+    "id": "notify-enabled",
+    "where": "notifications",
+    "setting": "notifications.enabled",
+    "effect": "Enables quota alerts after Save",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-enabled"
+  },
+  {
+    "id": "notify-threshold",
+    "where": "notifications",
+    "setting": "notifications.threshold",
+    "effect": "Alerts when usage crosses a configured percentage",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-threshold"
+  },
+  {
+    "id": "notify-thresholds",
+    "where": "notifications",
+    "setting": "notifications.thresholds",
+    "effect": "Sets comma-separated whole percentages from 1 to 100 for threshold alerts",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-thresholds"
+  },
+  {
+    "id": "notify-forecast",
+    "where": "notifications",
+    "setting": "notifications.forecast",
+    "effect": "Alerts when usage is projected to exhaust a quota before reset",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-forecast"
+  },
+  {
+    "id": "notify-lead",
+    "where": "notifications",
+    "setting": "notifications.forecast_lead_minutes",
+    "effect": "Sets the minimum minutes between projected quota exhaustion and reset for a forecast alert",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-lead"
+  },
+  {
+    "id": "notify-reset",
+    "where": "notifications",
+    "setting": "notifications.reset",
+    "effect": "Alerts when a quota renews after using at least half the previous period",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-reset"
+  },
+  {
+    "id": "notify-unused",
+    "where": "notifications",
+    "setting": "notifications.use_or_lose",
+    "effect": "Alerts in the last 24 hours of a quota period of at least one day when more than half the quota remains",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-unused"
+  },
+  {
+    "id": "notify-test",
+    "where": "notifications",
+    "setting": null,
+    "effect": "Sends a test desktop alert immediately through native IPC and reports the result",
+    "modes": "all",
+    "disabledWhen": "Disabled while sending (sample preview reports unavailable)",
+    "selector": "button#notify-test"
+  },
+  {
+    "id": "notify-quiet-start",
+    "where": "notifications",
+    "setting": "notifications.quiet_start",
+    "effect": "Sets the start of quiet hours in local time when both times are set",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-quiet-start"
+  },
+  {
+    "id": "notify-quiet-end",
+    "where": "notifications",
+    "setting": "notifications.quiet_end",
+    "effect": "Sets the end of quiet hours in local time when both times are set",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#notify-quiet-end"
+  },
+  {
+    "id": "webhook-enabled",
+    "where": "notifications",
+    "setting": "notifications.webhook.enabled",
+    "effect": "Also delivers quota alerts to the saved webhook endpoint after Save",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#webhook-enabled"
+  },
+  {
+    "id": "webhook-format",
+    "where": "notifications",
+    "setting": "notifications.webhook.format",
+    "effect": "Chooses the JSON, Slack or Discord alert payload",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "select#webhook-format"
+  },
+  {
+    "id": "webhook-url",
+    "where": "notifications",
+    "setting": null,
+    "effect": "Stages an HTTPS endpoint to replace the saved URL through native IPC on Save",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#webhook-url"
+  },
+  {
+    "id": "webhook-remove",
+    "where": "notifications",
+    "setting": null,
+    "effect": "Stages removal of the saved webhook endpoint on Save",
+    "modes": "all",
+    "disabledWhen": "Disabled when there is no saved webhook URL",
+    "selector": "input#webhook-remove"
+  },
+  {
     "id": "history-enabled",
     "where": "history",
     "setting": "historyEnabled",
@@ -1560,6 +1758,24 @@
     "modes": "all",
     "disabledWhen": "Disabled unless history from 2+ computers is present",
     "selector": "input#history-machines"
+  },
+  {
+    "id": "history-export-csv",
+    "where": "history",
+    "setting": null,
+    "effect": "Exports recorded quota history as CSV to Downloads and reports the saved path",
+    "modes": "all",
+    "disabledWhen": "Disabled in sample mode or during an export",
+    "selector": "button[data-export-format=\"csv\"]"
+  },
+  {
+    "id": "history-export-json",
+    "where": "history",
+    "setting": null,
+    "effect": "Exports recorded quota history as JSON to Downloads and reports the saved path",
+    "modes": "all",
+    "disabledWhen": "Disabled in sample mode or during an export",
+    "selector": "button[data-export-format=\"json\"]"
   },
   {
     "id": "shortcut:ctrl-plus",
