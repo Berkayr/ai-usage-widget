@@ -11,7 +11,7 @@ from stat import S_ISREG
 from typing import Any
 
 from ..paths import atomic_json, data_path, file_lock
-from ..schema import iso_now, provider_record
+from ..schema import iso_now, meter_record, provider_record
 from .common import can_write_snapshot_value, failed_record, history_is_fresh, kind_for, make_window, number, quota_minutes, slugify, timestamp
 
 META = {"id": "gemini", "label": "Google Gemini", "category": "subscription", "auth": "cli-login", "experimental": False, "docs_url": "https://github.com/google-gemini/gemini-cli"}
@@ -152,6 +152,41 @@ def windows_from_usage(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], s
     return windows, plan if isinstance(plan, str) else None
 
 
+def _banked_reset_meter(payload: Any, captured_at: str) -> dict[str, Any] | None:
+    command = payload.get("command") if isinstance(payload, dict) else None
+    data = command.get("data") if isinstance(command, dict) else None
+    if not isinstance(data, dict):
+        return None
+    groups = data.get("groups") if isinstance(data.get("groups"), list) else []
+    containers = [data, *(group for group in groups if isinstance(group, dict))]
+    entries = []
+    present = False
+    for container in containers:
+        for key in ("banked_resets", "bankedResets"):
+            value = container.get(key)
+            if isinstance(value, list):
+                present = True
+                entries.extend(value)
+    if not present:
+        return None
+    expiries = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("claimable") is not True:
+            continue
+        raw_expiry = next((entry[key] for key in ("expires_at", "expiresAt", "expiration_time")
+                           if entry.get(key) is not None), None)
+        expiry = timestamp(raw_expiry)
+        if expiry and expiry > captured_at:
+            expiries.append(expiry)
+    expiries.sort()
+    row = meter_record("meter/main/reset-credits", "Reset credits", "credits", remaining=len(expiries))
+    row.update(primary=False, pool={"id": "main", "label": "Gemini"}, captured_at=captured_at, stale=False)
+    if expiries:
+        row["credit_expiries"] = expiries
+        row["expires_at"] = expiries[0]
+    return row
+
+
 def _open_nonblocking(path, flags):
     return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
@@ -185,6 +220,7 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
     # Accept normalized hook records and agy's raw /usage response.
     if isinstance(data.get("command"), dict):
         windows, plan = windows_from_usage(data)
+        reset_meter = _banked_reset_meter(data, captured)
         source = "agy-usage"
     else:
         raw_windows = data.get("windows")
@@ -224,6 +260,9 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
                 window["hidden_by_default"] = True
             windows.append(window)
         plan = data.get("plan") if isinstance(data.get("plan"), str) else None
+        reset_meter = next((row for row in data.get("limit_meters", [])
+                            if isinstance(row, dict) and row.get("id") == "meter/main/reset-credits"), None) \
+            if isinstance(data.get("limit_meters"), list) else None
         source = data.get("source") if data.get("source") in ("agy-usage", "agy-statusline") else "agy-statusline"
     if not any(w["used_percent"] is not None or w["resets_at"] is not None for w in windows):
         raise ValueError("No quota measurements in agy snapshot")
@@ -238,6 +277,8 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
         return None
     record = provider_record("gemini", "Google Gemini", plan=plan, state="OK", source=source,
                              captured_at=captured, last_success_at=captured, windows=windows)
+    if reset_meter is not None:
+        record["limit_meters"] = [reset_meter]
     if not can_write_snapshot_value(record):
         raise ValueError("Unwritable agy snapshot")
     return record
@@ -314,22 +355,29 @@ def refresh_gemini(timeout: float = 45.0) -> int:
             return result.returncode or 1
         checked_at = iso_now()
         try:
-            windows, plan = windows_from_usage(json.loads(result.stdout))
+            usage = json.loads(result.stdout)
+            windows, plan = windows_from_usage(usage)
+            reset_meter = _banked_reset_meter(usage, checked_at)
         except (ValueError, RecursionError):
-            windows, plan = [], None
+            windows, plan, reset_meter = [], None, None
         if not windows:
             for line in reversed(result.stdout.split("\n")):
                 if not line.lstrip().startswith("{"):
                     continue
                 try:
-                    windows, plan = windows_from_usage(json.loads(line))
+                    usage = json.loads(line)
+                    windows, plan = windows_from_usage(usage)
+                    reset_meter = _banked_reset_meter(usage, checked_at)
                 except (ValueError, RecursionError):
                     continue
                 if windows:
                     break
         if not windows:
             return 1
-        write_snapshot(snapshot_path(), {"checked_at": checked_at, "plan": plan, "windows": windows, "source": "agy-usage"})
+        result = {"checked_at": checked_at, "plan": plan, "windows": windows, "source": "agy-usage"}
+        if reset_meter is not None:
+            result["limit_meters"] = [reset_meter]
+        write_snapshot(snapshot_path(), result)
         return 0
     except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
         return 1

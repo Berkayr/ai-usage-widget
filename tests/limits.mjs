@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { expiryCountdown, expiryLevel, limitKey, applyLimits, normalizeLimitVisibility, providerPools, resetCreditKey, soonestResetCreditExpiry, visibleLimitMeters } from '../app/src/limits.js';
+import { expiryCountdown, expiryLevel, limitKey, applyLimits, normalizeLimitVisibility, providerPools, resetCreditExpiryList, resetCreditKey, soonestResetCreditExpiry, visibleLimitMeters } from '../app/src/limits.js';
 import { orderedProviders, featuredProvider } from '../app/src/provider-layout.js';
 import { widgetProviders } from '../app/src/sizing.js';
 import { providerIndex } from '../app/src/themes/shared/identity.js';
@@ -414,6 +414,26 @@ test('expiryLevel classifies boundaries for danger (<7d), warn (<14d), normal (>
   assert.equal(expiryCountdown(iso(3 * day + 4 * hour), now), 'expires in 3d 4h');
 });
 
+test('resetCreditExpiryList groups equal grants and lists only the nearest plus expiries within 14 days', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const day = 24 * 3600 * 1000;
+  const at = days => new Date(now + days * day).toISOString();
+  const meter = dates => ({remaining: dates.length, credit_expiries: dates});
+  assert.deepEqual(resetCreditExpiryList(meter([at(6), at(20)]), now), [
+    {at: at(6), count: 1, level: 'danger'},
+  ]);
+  assert.deepEqual(resetCreditExpiryList(meter([at(2), at(9), at(40)]), now), [
+    {at: at(2), count: 1, level: 'danger'}, {at: at(9), count: 1, level: 'warn'},
+  ]);
+  assert.deepEqual(resetCreditExpiryList({expires_at: at(2), credit_expiries: [at(2)]}, now), [
+    {at: at(2), count: 1, level: 'danger'},
+  ]);
+  assert.deepEqual(resetCreditExpiryList({grants: [
+    {left: 1, ends_at: at(93)}, {left: 1, ends_at: at(93)}, {left: 0, ends_at: at(2)},
+  ]}, now), [{at: at(93), count: 2, level: null}]);
+  assert.deepEqual(resetCreditExpiryList(meter([at(-1), at(0)]), now), []);
+});
+
 test('render.js badge carries data-expiry for 5-day (danger) and 10-day (warn) grants', () => {
   const now = Date.parse('2026-12-06T00:00:00Z');
   const day = 24 * 3600 * 1000;
@@ -526,9 +546,9 @@ test('reset-credit card line renders only for Show across card shapes, Hide supp
   // Show: compact bottom line rendered in portrait, landscape, square; skipped in circle/pill.
   for (const shape of ['portrait', 'landscape', 'square']) {
     const claudeShow = render(claude, {shape, limitVisibility: {[resetCreditKey('claude')]: true}});
-    assert.match(claudeShow, /<div class="reset-credit-line" data-expiry="warn">Reset credits 1 · expires in 9d<\/div>/, shape);
+    assert.match(claudeShow, /<div class="reset-credit-line">Reset credits 1 · expires in <span data-expiry="warn">9d<\/span><\/div>/, shape);
     const codexShow = render(codex, {shape, limitVisibility: {[resetCreditKey('codex')]: true}});
-    assert.match(codexShow, /<div class="reset-credit-line" data-expiry="danger">Reset credits 2 · expires in 3d 4h<\/div>/, shape);
+    assert.match(codexShow, /<div class="reset-credit-line">Reset credits 2 · expires in <span data-expiry="danger">3d 4h<\/span><\/div>/, shape);
   }
   for (const shape of ['circle', 'pill']) {
     const roundShow = render(claude, {shape, limitVisibility: {[resetCreditKey('claude')]: true}});
@@ -543,4 +563,19 @@ test('reset-credit card line renders only for Show across card shapes, Hide supp
   );
   assert.doesNotMatch(hideHtml, /reset-credit-badge/);
   assert.doesNotMatch(hideHtml, /reset-credit-line/);
+});
+
+test('reset-credit line lists each near expiry with its own colour and groups duplicates', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const at = days => new Date(now + days * 24 * 3600 * 1000).toISOString();
+  const codex = {
+    id: 'codex', state: 'OK', windows: [], limit_meters: [{
+      id: 'meter/main/reset-credits', remaining: 4, credit_expiries: [at(2), at(2), at(9), at(40)],
+    }],
+  };
+  const root = {innerHTML: ''};
+  createRenderer('system')(root, {providers: [codex]}, {
+    settings: {shape: 'portrait', limitVisibility: {[resetCreditKey('codex')]: true}}, now,
+  });
+  assert.match(root.innerHTML, /Reset credits 4 · <span data-expiry="danger">2× 2d<\/span> · <span data-expiry="warn">9d<\/span>/);
 });

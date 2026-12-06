@@ -1,7 +1,7 @@
 import { displayProviders } from '../../display-privacy.js';
 import { serviceBadge } from '../../service-status.js';
 import { providerLogo } from '../../icons/provider-logos.js';
-import { expiryCountdown, expiryLevel, normalizeLimitVisibility, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry } from '../../limits.js';
+import { expiryCountdown, expiryLevel, normalizeLimitVisibility, resetCreditExpiryList, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry } from '../../limits.js';
 import { providerEmptyState, hasMeterData } from './provider-state.js';
 import { safeState } from './safety.js';
 import { escapeHtml as esc, severity, countdown, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
@@ -77,10 +77,14 @@ export function createRenderer(type) {
         const lineExpiresAt = creditMeter && !creditMeter.stale
           ? soonestResetCreditExpiry(creditMeter, now) : creditExpiresAt;
         if (Number.isSafeInteger(lineCount) && lineCount >= 0) {
-          const lineExpiry = lineCount > 0 ? expiryLevel(lineExpiresAt, now) : null;
-          const words = lineCount > 0 ? expiryCountdown(lineExpiresAt, now) : '';
-          const text = `Reset credits ${lineCount.toLocaleString()}${words ? ` · ${words}` : ''}`;
-          creditLine = `<div class="reset-credit-line"${lineExpiry ? ` data-expiry="${lineExpiry}"` : ''}>${esc(text)}</div>`;
+          const listed = lineCount > 0 ? resetCreditExpiryList(creditMeter || rawCredit, now) : [];
+          const fallback = listed.length ? '' : (lineCount > 0 ? expiryCountdown(lineExpiresAt, now) : '');
+          const expiryMarkup = listed.map(entry => {
+            const countdown = expiryCountdown(entry.at, now).replace(/^expires in /, '');
+            return `<span${entry.level ? ` data-expiry="${entry.level}"` : ''}>${entry.count > 1 ? `${entry.count}× ` : ''}${esc(countdown)}</span>`;
+          }).join(' · ');
+          const text = `Reset credits ${lineCount.toLocaleString()}${listed.length === 1 ? ` · expires in ${expiryMarkup}` : expiryMarkup ? ` · ${expiryMarkup}` : fallback ? ` · ${fallback}` : ''}`;
+          creditLine = `<div class="reset-credit-line">${text}</div>`;
         }
       }
       const name = providerNames[String(p.id).toLowerCase()] || p.label || p.id || 'Provider';

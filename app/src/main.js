@@ -112,7 +112,10 @@ function inlineHistoryExtra() {
 }
 function resetCreditExtra() {
   if (settings.shape !== 'portrait') return 0;
-  return $('#providers').querySelectorAll('.reset-credit-line').length * 24;
+  return [...$('#providers').querySelectorAll('.reset-credit-line')].reduce((total, line) => {
+    const style = getComputedStyle(line);
+    return total + line.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  }, 0);
 }
 function updateLayoutScale(count) {
   if (!$('#provider-onboarding').hidden) count=3;

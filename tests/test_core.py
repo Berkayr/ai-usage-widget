@@ -308,6 +308,40 @@ class CoreTests(unittest.TestCase):
         self.assertNotIn("hidden_by_default", windows[0])
         self.assertTrue(windows[1]["hidden_by_default"])
 
+    def test_gemini_banked_resets_are_read_defensively(self):
+        captured = datetime.now().astimezone().isoformat()
+        future_a = (datetime.now().astimezone() + timedelta(days=3)).isoformat()
+        future_b = (datetime.now().astimezone() + timedelta(days=1)).isoformat()
+        base = {"command": {"data": {"groups": [{"name": "Main", "buckets": [
+            {"id": "weekly", "window": "weekly", "remaining_fraction": .5},
+        ]}]}}}
+        variants = [
+            ("banked_resets", [{"claimable": True, "expires_at": future_a},
+                               {"claimable": True, "expiresAt": future_b},
+                               {"claimable": False, "expiresAt": future_b},
+                               {"claimable": True, "expiresAt": "bad"}, None]),
+            ("bankedResets", [{"claimable": True, "expiration_time": future_a}]),
+        ]
+        for key, entries in variants:
+            with self.subTest(key=key):
+                payload = json.loads(json.dumps(base))
+                payload["command"]["data"][key] = entries
+                record = gemini._snapshot_record({"checked_at": captured, **payload}, 0)
+                meter = next(row for row in record["limit_meters"]
+                             if row["id"] == "meter/main/reset-credits")
+                self.assertEqual(meter["remaining"], len([entry for entry in entries if isinstance(entry, dict)
+                                                           and entry.get("claimable") is True
+                                                           and entry.get("expiresAt", entry.get("expires_at", entry.get("expiration_time"))) != "bad"]))
+                self.assertEqual(meter["credit_expiries"], sorted(meter["credit_expiries"]))
+        nested = json.loads(json.dumps(base))
+        nested["command"]["data"]["groups"][0]["bankedResets"] = [
+            {"claimable": True, "expiresAt": future_a}, {"claimable": True, "expiresAt": "bad"},
+        ]
+        nested_record = gemini._snapshot_record({"checked_at": captured, **nested}, 0)
+        self.assertEqual(nested_record["limit_meters"][0]["remaining"], 1)
+        absent = gemini._snapshot_record({"checked_at": captured, **base}, 0)
+        self.assertNotIn("limit_meters", absent)
+
     def test_write_is_silent_unless_print_requested(self):
         with mock.patch.object(__main__, "write_snapshot", return_value={"schema": 1}), \
              mock.patch("sys.stdout", new_callable=io.StringIO) as output:

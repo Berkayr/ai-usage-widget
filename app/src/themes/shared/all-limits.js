@@ -1,6 +1,6 @@
 import { escapeHtml as esc, safeState } from './safety.js';
 import { countdown, pctOf, severity } from '../dot-matrix/render.js';
-import { expiryCountdown, expiryLevel, RESET_CREDIT_METER_ID, soonestResetCreditExpiry } from '../../limits.js';
+import { expiryCountdown, expiryLevel, resetCreditExpiryList, RESET_CREDIT_METER_ID, soonestResetCreditExpiry } from '../../limits.js';
 
 const line = value => String(value ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
 const amount = (value, unit) => `${new Intl.NumberFormat(undefined, {maximumFractionDigits: 2}).format(value)} ${unit}`;
@@ -40,18 +40,20 @@ function rowMarkup(row, label, now) {
   const resetMarkup = Number.isFinite(reset)
     ? `<time datetime="${resetDate.toISOString()}" title="Resets ${esc(resetDate.toLocaleString())}">${esc(countdown(resetDate, now))}</time>`
     : unit === '%' ? '<span>Reset time unavailable</span>' : '';
-  const dates = isResetCredit && Array.isArray(row.credit_expiries) ? row.credit_expiries : [];
-  let expiry = Infinity;
-  for (const date of [row.expires_at, ...dates]) {
-    const stamp = typeof date === 'string' ? Date.parse(date) : NaN;
-    if (stamp > now && stamp < expiry) expiry = stamp;
-  }
+  const expiryList = isResetCredit && row.remaining > 0 ? resetCreditExpiryList(row, now) : [];
+  const reportedExpiry = !isResetCredit && typeof row.expires_at === 'string' ? Date.parse(row.expires_at) : NaN;
   const soonest = isResetCredit && row.remaining > 0 ? soonestResetCreditExpiry(row, now) : null;
   const meterExpiryLevel = soonest ? expiryLevel(soonest, now) : null;
-  const expiryTimeLevel = Number.isFinite(expiry) && row.remaining > 0 ? expiryLevel(expiry, now) : null;
-  const expiryWords = Number.isFinite(expiry) && row.remaining > 0 ? expiryCountdown(expiry, now) : '';
-  const expiryMarkup = Number.isFinite(expiry)
-    ? `<time class="all-limits-expiry"${expiryTimeLevel ? ` data-expiry="${expiryTimeLevel}"` : ''} datetime="${new Date(expiry).toISOString()}">Next reported expiry ${esc(new Date(expiry).toLocaleString())}${expiryWords ? ` (${esc(expiryWords)})` : ''}</time>` : '';
+  const expiryMarkup = expiryList.map((entry, index) => {
+    const stamp = Date.parse(entry.at);
+    const date = new Date(stamp);
+    const words = expiryCountdown(entry.at, now);
+    return `<time class="all-limits-expiry"${entry.level ? ` data-expiry="${entry.level}"` : ''} datetime="${date.toISOString()}">${index === 0 ? 'Next reported expiry' : 'Then'}${entry.count > 1 ? ` · ${entry.count} credits` : ''}: ${esc(date.toLocaleString())}${words ? ` (${esc(words)})` : ''}</time>`;
+  }).join('') || (Number.isFinite(reportedExpiry) ? (() => {
+    const date = new Date(reportedExpiry);
+    const level = Number.isFinite(row.remaining) && row.remaining > 0 ? expiryLevel(reportedExpiry, now) : null;
+    return `<time class="all-limits-expiry"${level ? ` data-expiry="${level}"` : ''} datetime="${date.toISOString()}">Next reported expiry ${esc(date.toLocaleString())}${row.remaining > 0 ? ` (${esc(expiryCountdown(reportedExpiry, now))})` : ''}</time>`;
+  })() : '');
   const grantsMarkup = isResetCredit && Array.isArray(row.grants) ? row.grants.flatMap(grant => {
     if (!grant || typeof grant !== 'object') return [];
     const grantLabel = line(grant.label);

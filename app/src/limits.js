@@ -68,6 +68,33 @@ export function soonestResetCreditExpiry(meter, now = Date.now()) {
   return soonestIso;
 }
 
+export function resetCreditExpiryList(meter, now = Date.now()) {
+  if (!meter || typeof meter !== 'object') return [];
+  const expiries = [];
+  const add = value => {
+    if (typeof value !== 'string') return;
+    const stamp = Date.parse(value);
+    if (Number.isFinite(stamp) && stamp > now) expiries.push({at: value, stamp});
+  };
+  if (Array.isArray(meter.grants) && meter.grants.length) {
+    for (const grant of meter.grants) {
+      if (grant && Number.isSafeInteger(grant.left) && grant.left > 0) add(grant.ends_at);
+    }
+  } else {
+    if (Array.isArray(meter.credit_expiries) && meter.credit_expiries.length) {
+      for (const date of meter.credit_expiries) add(date);
+    } else add(meter.expires_at);
+  }
+  expiries.sort((a, b) => a.stamp - b.stamp);
+  const grouped = [];
+  for (const expiry of expiries) {
+    const previous = grouped[grouped.length - 1];
+    if (previous && Date.parse(previous.at) === expiry.stamp) previous.count++;
+    else grouped.push({at: expiry.at, count: 1, level: expiryLevel(expiry.at, now)});
+  }
+  return grouped.filter((entry, index) => index === 0 || expiryLevel(entry.at, now) !== null);
+}
+
 export function poolOf(window, provider) {
   const rawId = window?.pool?.id;
   if (typeof rawId === 'string' && rawId.trim()) {
