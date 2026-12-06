@@ -499,6 +499,7 @@ test('Usage history browser behavior', async t => {
   assert.equal((await readDay()).date,dates[2],'Stacked All tools keeps the selected day');
   console.log('PASS: Day details in the 250 px panel, chart selection, missing vs. zero, keyboard navigation and range boundaries');
 
+  const zeroDay = new Date(Date.parse(sampleDay) - 2 * 86_400_000).toISOString().slice(0, 10);
   await b.evaluate(`(async () => {
     const snapshot = ${JSON.stringify(sample)};
     const claude = snapshot.providers[0];
@@ -506,10 +507,11 @@ test('Usage history browser behavior', async t => {
     const yesterday = new Date(day + 'T12:00:00Z');
     yesterday.setUTCDate(yesterday.getUTCDate() - 1);
     const previous = yesterday.toISOString().slice(0, 10);
+    const zeroDay = ${JSON.stringify(zeroDay)};
     claude.quota_history = {
       as_of: day, average: 55, peak: {date: previous, used_percent: 67},
       today: null, this_week: 63, last_week: 59, current_streak: 1, best_streak: 2,
-      daily_peaks: [{date: day, used_percent: null}, {date: previous, used_percent: 67}]
+      daily_peaks: [{date: day, used_percent: null}, {date: previous, used_percent: 67}, {date: zeroDay, used_percent: 0}]
     };
     delete claude.history;
     snapshot.providers = [claude];
@@ -523,10 +525,16 @@ test('Usage history browser behavior', async t => {
       const summary = body.querySelector('.history-quota');
       const card = summary.querySelector('.history-quota-cards > div');
       const colors = getComputedStyle(card);
+      const peaks = [...summary.querySelectorAll('.history-quota-peaks li')].map(slot => {
+        const {height, width} = slot.querySelector('i').getBoundingClientRect();
+        const rect = slot.getBoundingClientRect();
+        return {height, width, slotWidth:rect.width, slotHeight:rect.height, bottom:rect.bottom,
+          title:slot.title, label:slot.querySelector('.sr-only').textContent};
+      });
       return {
         label: summary.getAttribute('aria-label'), width: card.offsetWidth, background: colors.backgroundColor,
         text: colors.color, overflow: body.scrollWidth > body.clientWidth,
-        days: [...summary.querySelectorAll('.history-quota-peaks .sr-only')].map(node => node.textContent),
+        peaks,
         appearance: (${historyAppearance.toString()})(body.closest('.history-panel'),
           document.querySelector('#providers'), await import(${JSON.stringify(contrastModule)}))
       };
@@ -534,7 +542,14 @@ test('Usage history browser behavior', async t => {
     assert.equal(result.label, 'Quota usage summary');
     assert.ok(result.width > 0 && result.background !== result.text, `${theme}/${appearance}`);
     assert.equal(result.overflow, false, `${theme}/${appearance}`);
-    assert.deepEqual(result.days, [`${previousDay}: 67%`, `${sampleDay}: No data`]);
+    const labels = [`${zeroDay}: 0%`, `${previousDay}: 67%`, `${sampleDay}: No data`];
+    assert.deepEqual(result.peaks.map(p => p.label), labels);
+    assert.deepEqual(result.peaks.map(p => p.title), labels);
+    const [zero, positive, missing] = result.peaks;
+    assert.ok(zero.height >= 2 && zero.width >= zero.slotWidth - .1, `${theme}/${appearance}: visible measured zero`);
+    assert.ok(missing.height >= 2 && missing.width > 0 && missing.width < zero.width, `${theme}/${appearance}: shorter missing-data mark`);
+    assert.ok(Math.abs(positive.height - .67 * positive.slotHeight) < 1, `${theme}/${appearance}: positive bar keeps its scale`);
+    assert.equal(new Set(result.peaks.map(p => p.bottom)).size, 1, `${theme}/${appearance}: single row`);
     checkHistoryAppearance(result.appearance, `${theme}/${appearance}/quota-only`);
   }
   console.log(`PASS: quota-only history panel across ${themes.length * 2} theme/appearance combinations`);
