@@ -21,11 +21,11 @@ fn query_kwin() -> Option<Vec<Area>> {
         let output=result.clone();
         let event_loop=glib::MainLoop::new(Some(&context),false);
         let completed=event_loop.clone();
-        let registration=connection.register_object("/org/aiusage/WorkArea",&info.lookup_interface("org.aiusage.WorkArea")?,move |_,_,_,_,_,args,invocation| {
+        let registration=connection.register_object("/org/aiusage/WorkArea",&info.lookup_interface("org.aiusage.WorkArea")?).method_call(move |_,_,_,_,_,args,invocation| {
             if let Some((data,))=args.get::<(String,)>() { *output.lock().unwrap()=serde_json::from_str::<Vec<Area>>(&data).ok(); }
             invocation.return_value(None);
             completed.quit();
-        }, |_,_,_,_,_| ().to_variant(), |_,_,_,_,_,_| false).ok()?;
+        }).property(|_,_,_,_,_| ().to_variant()).set_property(|_,_,_,_,_,_| false).build().ok()?;
         let script_name=format!("ai-usage-workarea-{}",std::process::id());
         let path=std::env::temp_dir().join(format!("{script_name}.js"));
         let destination=serde_json::to_string(connection.unique_name()?.as_str()).ok()?;

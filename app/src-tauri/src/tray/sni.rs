@@ -283,37 +283,35 @@ impl Export {
         let info = gio::DBusNodeInfo::for_xml(INTERFACES)?;
         let presentation = self.presentation.clone();
         let handle = app.clone();
-        self.bus.register_object(
-            ITEM_PATH,
-            &info.lookup_interface(ITEM).unwrap(),
-            move |_, _, _, _, method, args, reply| {
+        self.bus
+            .register_object(ITEM_PATH, &info.lookup_interface(ITEM).unwrap())
+            .method_call(move |_, _, _, _, method, args, reply| {
                 reply.return_value(None);
                 if matches!(method, "Activate" | "SecondaryActivate") {
                     let point = args.get::<(i32, i32)>().filter(|point| *point != (0, 0));
                     action(&handle, Action::Toggle, point);
                 }
-            },
-            move |_, _, _, _, name| {
+            })
+            .property(move |_, _, _, _, name| {
                 presentation
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .property(name)
-            },
-            |_, _, _, _, _, _| false,
-        )?;
+            })
+            .set_property(|_, _, _, _, _, _| false)
+            .build()?;
         let handle = app.clone();
-        self.bus.register_object(
-            MENU_PATH,
-            &info.lookup_interface(MENU_IFACE).unwrap(),
-            move |_, _, _, _, method, args, reply| menu_call(&handle, method, args, reply),
-            |_, _, _, _, name| match name {
+        self.bus
+            .register_object(MENU_PATH, &info.lookup_interface(MENU_IFACE).unwrap())
+            .method_call(move |_, _, _, _, method, args, reply| menu_call(&handle, method, args, reply))
+            .property(|_, _, _, _, name| match name {
                 "Version" => 3u32.to_variant(),
                 "TextDirection" => "ltr".to_variant(),
                 "IconThemePath" => Vec::<String>::new().to_variant(),
                 _ => "normal".to_variant(),
-            },
-            |_, _, _, _, _, _| false,
-        )?;
+            })
+            .set_property(|_, _, _, _, _, _| false)
+            .build()?;
         Ok(())
     }
 
