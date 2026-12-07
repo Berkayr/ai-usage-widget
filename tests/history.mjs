@@ -1,6 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatTokens,formatMoney,hasHistory,splitMachines,dailySeries,bars,dayDetails,panelOnLeft,historyGeometry,quotaSummary} from '../app/src/history.js';
+import {formatTokens,formatMoney,hasHistory,splitMachines,dailySeries,bars,dayDetails,panelOnLeft,historyGeometry,quotaSummary,combinedDailyScope} from '../app/src/history.js';
+test('combined daily scope follows selected measurements, including fallback and measured zero', () => {
+  const now = new Date(2026, 11, 6, 20), date = '2026-12-06';
+  const local = {scope:'local',missing_days_unknown:true,daily:[{date,tokens:11}]};
+  const empty = {scope:'account',daily:[{date,tokens:null}]};
+  const zero = {scope:'account',daily:[{date,tokens:0}]};
+  const fallback = {scope:'account',daily:[{date,tokens:31,source:'local'}, {date:'2026-11-15',tokens:41}]};
+  const label = (histories, days = 7) => combinedDailyScope(histories.map(history => ({
+    scope:history.scope, rows:dailySeries(history,days,now)
+  })));
+  assert.equal(label([local,empty]),'Local');
+  assert.equal(label([zero]),'Account');
+  assert.equal(label([local,zero]),'Local + account');
+  assert.equal(label([fallback]),'Local');
+  assert.equal(label([fallback],30),'Local + account');
+  assert.equal(label([empty]),'No data');
+});
 test('history number and price formatting',()=>{
   assert.equal(formatTokens(72000000),'72M'); assert.equal(formatTokens(2500000000),'2.50B');
   assert.equal(formatTokens(0),'0'); assert.equal(formatTokens(NaN),'0');

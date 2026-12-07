@@ -243,6 +243,19 @@ function providerDetails(provider, settings, days, panel, now) {
     (tokenHistory ? details(provider.history, settings, days, panel, now) : '');
 }
 
+export function combinedDailyScope(series) {
+  let local = false, account = false;
+  for (const {scope, rows} of series) {
+    for (const row of rows) {
+      if (!hasTokenCount(row.tokens)) continue;
+      if (scope === 'local' || row.source === 'local') local = true;
+      else if (scope === 'account') account = true;
+      if (local && account) return 'Local + account';
+    }
+  }
+  return local ? 'Local' : account ? 'Account' : 'No data';
+}
+
 function details(history, settings, days, panel, now) {
   const rows = dailySeries(history,Math.max(days,30),now);
   const today=rows.slice(-1);
@@ -267,12 +280,15 @@ function details(history, settings, days, panel, now) {
       <button type="button" data-day-step="1">Next day</button>
     </div>
   </div>`;
-  const scope = history.scope === 'all' ? 'All tools · local + account' :
+  const toolSeries = (history.tools ?? []).map(({history: toolHistory}) => ({
+    scope:toolHistory.scope, rows:dailySeries(toolHistory,days,now)
+  }));
+  const scope = history.scope === 'all' ? `Selected days · ${combinedDailyScope(toolSeries)}` :
     history.scope === 'local' ? localLabel(history) + ' · LOCAL' :
     history.local ? 'All devices · ACCOUNT with local fallback' : 'All devices · ACCOUNT';
   let html = `<div class="history-scope">${scope}</div><div class="history-kpis"><span>Today<b>${statValue(dayTotal)}</b></span>${rangeTotals.map(([label,data])=>`<span>${label}<b>${statValue(totalLabel(data))}</b></span>`).join('')}</div>${chart}`;
   if (history.tools) html += `<div class="history-legend">${history.tools.map((p,i)=>{
-    const label=esc(p.label || p.id), providerRows=dailySeries(p.history,days,now);
+    const label=esc(p.label || p.id), providerRows=toolSeries[i].rows;
     let value=days === 1 ? todayLabel(p.history,providerRows) : totalLabel(providerRows);
     if (days === 1 && todayHourly(history,now) && !todayHourly(p.history,now) &&
         providerRows[0].tokens != null && !providerRows[0].partial) value += ' · partial';
