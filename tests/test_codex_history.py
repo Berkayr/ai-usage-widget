@@ -528,6 +528,35 @@ class CodexHistoryTests(unittest.TestCase):
         usage = {"summary": {"lifetimeTokens": -1, "currentStreakDays": True}}
         self.assertIsNone(codex.history_from_usage(usage))
 
+    @unittest.skipUnless(hasattr(time, "tzset"), "requires POSIX timezone selection")
+    def test_utc_today_does_not_evict_first_local_history_day(self):
+        os.environ["TZ"] = "EST5"
+        time.tzset()
+        utc_now = NOW.replace(hour=0, minute=30)
+        local_edge = utc_now.astimezone().date() - timedelta(days=codex.HISTORY_DAYS - 1)
+        self.allow_history()
+        self.write_rollout([self.token_event(f"{local_edge}T12:00:00-05:00", 73)])
+        quota = {"rateLimits": {"primary": {"usedPercent": 4}}}
+        account = [
+            {"startDate": (utc_now.date() - timedelta(days=i)).isoformat(), "tokens": i}
+            for i in range(codex.HISTORY_DAYS)
+        ]
+        with (patch.object(codex, "datetime", wraps=datetime) as clock,
+              patch.object(codex, "detect", return_value=True),
+              patch.object(codex, "_exchange", return_value=(quota, {"dailyUsageBuckets": account})) as exchange):
+            clock.now.return_value = utc_now
+            live = codex.read()
+            self.assertEqual(live["history"]["daily"], [
+                {"date": local_edge.isoformat(), "tokens": 73, "source": "local", "partial": True},
+                *[{"date": row["startDate"], "tokens": row["tokens"]} for row in reversed(account)],
+            ])
+            # After local midnight, the UTC bucket must still be usable from cache.
+            clock.now.return_value = utc_now + timedelta(hours=5)
+            exchange.side_effect = OSError
+            stale = codex.read(live)
+            self.assertEqual(stale["state"], "STALE")
+            self.assertEqual(stale["history"]["daily"], live["history"]["daily"][1:])
+
     def test_future_account_days_do_not_evict_valid_usage(self):
         today = NOW.date()
         current = {"startDate": today.isoformat(), "tokens": 100}

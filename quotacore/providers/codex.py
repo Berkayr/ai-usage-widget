@@ -322,7 +322,8 @@ def _with_history(record, account, previous_history):
                                              if can_write_snapshot_value({key: value})}
     daily.update(account_days)
     history["missing_days_unknown"] = True
-    history["daily"] = [daily[day] for day in sorted(daily)[-HISTORY_DAYS:]]
+    # The separately bounded UTC and local windows can span 181 date labels.
+    history["daily"] = [daily[day] for day in sorted(daily)]
     if local is not None:
         history["local"] = local
         history["computed_at"] = local["computed_at"]
