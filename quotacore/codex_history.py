@@ -3,14 +3,29 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
+from hashlib import sha256
 from itertools import chain
 from pathlib import Path
 from stat import S_ISREG
 
 from .local_history import _open_usage_log, _window
 from .numbers import is_uint64
+
+
+def local_timezone_key():
+    # Hash the rule source rather than saving a potentially private TZ path.
+    if hasattr(time, "tzset"):
+        if (tz := os.environ.get("TZ")) is not None:
+            return sha256(b"TZ\0" + os.fsencode(tz)).hexdigest()
+        try:
+            return sha256(b"localtime\0" + Path("/etc/localtime").read_bytes()).hexdigest()
+        except OSError:
+            pass
+    rules = (time.tzname, time.timezone, time.altzone, time.daylight)
+    return sha256(repr(rules).encode("ascii", "backslashreplace")).hexdigest()
 
 
 def _session_roots():
@@ -111,6 +126,7 @@ def codex_local_history(now=None):
     today = now.date().isoformat()
     return {
         "computed_at": now.isoformat(),
+        "timezone_key": local_timezone_key(),
         "daily": [{"date": day, "tokens": tokens, "source": "local", "partial": True}
                   for day, tokens in sorted(daily.items())],
         "today_hourly": hourly if today in daily else None,

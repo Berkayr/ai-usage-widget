@@ -264,15 +264,18 @@ def _has_usage_bucket(row: Any) -> bool:
 
 
 def _local_history(now, previous_history):
-    from ..codex_history import codex_local_history
+    from ..codex_history import codex_local_history, local_timezone_key
 
     local = previous_history.get("local")
     try:
-        computed = datetime.fromisoformat(local["computed_at"]).astimezone()
+        recorded = datetime.fromisoformat(local["computed_at"])
+        computed = recorded.astimezone()
         # Poll sooner until the first token event for today has been observed.
         hourly = local["today_hourly"]
         max_age = timedelta(minutes=30 if hourly is not None else 5)
-        fresh = (computed.date() == now.date() and timedelta() <= now - computed < max_age
+        fresh = (local.get("timezone_key") == local_timezone_key()
+                 and recorded.utcoffset() == computed.utcoffset()
+                 and computed.date() == now.date() and timedelta() <= now - computed < max_age
                  and isinstance(local["daily"], list) and all(map(_has_usage_bucket, local["daily"]))
                  and (hourly is None or isinstance(hourly, list) and len(hourly) == 24
                       and all(map(is_uint64, hourly)))

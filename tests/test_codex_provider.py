@@ -79,6 +79,7 @@ class CodexProviderTests(unittest.TestCase):
     def test_corrupt_local_history_cache_is_recomputed(self):
         self.settings["local_history"] = True
         local = {"computed_at": NOW.astimezone().isoformat(), "today_hourly": None, "daily": []}
+        local["timezone_key"] = codex_history.local_timezone_key()
         scan = self.enter_patch(codex_history, "codex_local_history", return_value=local)
         for history in ([], ["legacy"], {"local": {**local, "daily": [None]}},
                         {"local": {**local, "daily": [{"date": NOW.date().isoformat(), "tokens": 10**400}]}},
@@ -109,12 +110,16 @@ class CodexProviderTests(unittest.TestCase):
     def test_fresh_local_cache_avoids_rescan_and_future_cache_is_refreshed(self):
         self.settings["local_history"] = True
         local = {"computed_at": NOW.astimezone().isoformat(), "today_hourly": None, "daily": []}
-        scan = self.enter_patch(codex_history, "codex_local_history", return_value=local)
-        self.assertEqual(codex.read({"history": {"local": local}})["history"]["local"], local)
+        refreshed = {**local, "timezone_key": codex_history.local_timezone_key()}
+        scan = self.enter_patch(codex_history, "codex_local_history", return_value=refreshed)
+        self.assertEqual(codex.read({"history": {"local": refreshed}})["history"]["local"], refreshed)
         scan.assert_not_called()
-        future = {**local, "computed_at": NOW.replace(minute=1).isoformat()}
-        self.assertEqual(codex.read({"history": {"local": future}})["history"]["local"], local)
-        scan.assert_called_once()
+        future = {**refreshed, "computed_at": NOW.replace(minute=1).isoformat()}
+        for stale in (local, future):
+            with self.subTest(stale=stale):
+                scan.reset_mock()
+                self.assertEqual(codex.read({"history": {"local": stale}})["history"]["local"], refreshed)
+                scan.assert_called_once()
 
     def test_snake_case_windows_reserve_main_pool_for_primary_limits(self):
         payload = {"rate_limits": {"limit_id": "baseline", "plan_type": "sample",

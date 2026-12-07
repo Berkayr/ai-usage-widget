@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from quotacore.codex_history import codex_local_history
+from quotacore.codex_history import codex_local_history, local_timezone_key
 from quotacore.providers import codex
 
 FIXTURES = Path(__file__).parent / "fixtures" / "codex-history"
@@ -79,6 +79,45 @@ class CodexHistoryTests(unittest.TestCase):
             self.assertIsNone(updated["today_hourly"])
             self.assertEqual(updated["daily"][-2]["tokens"], 30)
 
+    @unittest.skipUnless(hasattr(time, "tzset"), "requires POSIX timezone switching")
+    def test_timezone_change_rebuckets_recent_codex_history(self):
+        self.allow_history()
+        root = self.custom / "sessions"
+        root.mkdir(parents=True)
+        path = root / "rollout-timezone.jsonl"
+        for start, end, stamp, first_zone, next_zone, hour in (
+            ("12-06T10:02", "12-06T10:04", "12-06T10:00", "UTC", "CET-1", 11),
+            ("12-06T23:56", "12-06T23:58", "12-06T23:55", "UTC", "CET-1", 0),
+            ("10-25T00:58", "10-25T01:02", "10-25T00:55",
+             "CET-1CEST,M3.5.0,M10.5.0/3", "CET-1CEST,M3.5.0,M10.5.0/3", 2),
+            ("07-10T12:02", "07-10T12:04", "03-15T04:30",
+             "EST5EDT,M4.1.0,M10.5.0", "EST5EDT,M3.2.0,M11.1.0", None),
+        ):
+            with self.subTest(stamp=stamp, first_zone=first_zone, next_zone=next_zone):
+                start, end, stamp = (datetime.fromisoformat(f"2026-{value}+00:00")
+                                     for value in (start, end, stamp))
+                event = {"type": "event_msg", "timestamp": stamp.isoformat(), "payload": {
+                    "type": "token_count", "info": {"total_token_usage": {"total_tokens": 37}},
+                }}
+                path.write_text(json.dumps(event) + "\n", encoding="utf-8")
+                os.utime(path, (start.timestamp(), start.timestamp()))
+                os.environ["TZ"] = first_zone
+                time.tzset()
+                with patch.object(codex, "datetime", wraps=datetime) as clock:
+                    clock.now.return_value = start
+                    before = codex._with_history({}, None, {})["history"]
+                    os.environ["TZ"] = next_zone
+                    time.tzset()
+                    clock.now.return_value = end
+                    after = codex._with_history({}, None, before)["history"]
+                    cold = codex._with_history({}, None, {})["history"]
+                self.assertEqual(after["daily"], cold["daily"])
+                self.assertEqual(after["today_hourly"], cold["today_hourly"])
+                if hour is not None:
+                    self.assertEqual(after["today_hourly"][hour], 37)
+                if first_zone == next_zone:
+                    self.assertIs(after["local"], before["local"])
+
     def test_missing_sources_do_not_create_a_zero_bucket(self):
         self.allow_history()
         with patch.object(codex, "detect", return_value=True), patch.object(codex, "_exchange", side_effect=OSError):
@@ -136,6 +175,7 @@ class CodexHistoryTests(unittest.TestCase):
         result = codex_local_history(NOW)
         self.assertEqual(result, {
             "computed_at": NOW.astimezone().isoformat(),
+            "timezone_key": local_timezone_key(),
             "daily": [{"date": NOW.astimezone().date().isoformat(), "tokens": 0,
                        "source": "local", "partial": True}],
             "today_hourly": [0] * 24,
