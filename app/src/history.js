@@ -219,17 +219,20 @@ export function quotaSummary(summary, now = new Date(), providerId = '') {
     ['Streak', streakDays(summary.current_streak)],
     ['Best', streakDays(summary.best_streak)]
   ];
+  const measuredDays = count => Number.isInteger(count) && count > 0 && count <= 7
+    ? ` (${count} measured ${count === 1 ? 'day' : 'days'})` : '';
   let change = '';
   if (Number.isFinite(summary.this_week) && Number.isFinite(summary.last_week)) {
     const delta = summary.this_week - summary.last_week;
     const points = +Math.abs(delta).toFixed(1);
     change = points
-      ? ` · <span aria-label="${points} percentage points ${delta > 0 ? 'higher' : 'lower'} than last week">${delta > 0 ? '↑' : '↓'}${points}% vs last week</span>`
+      ? ` · <span aria-label="${points} percentage points ${delta > 0 ? 'higher' : 'lower'} than last week">${delta > 0 ? '↑' : '↓'}${points} pp vs last week</span>`
       : ' · Same as last week';
+    change += measuredDays(summary.last_week_days);
   }
   return `<section class="history-quota" aria-label="Quota usage summary" data-quota-provider="${esc(providerId)}">
     <dl class="history-quota-cards">${cards.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${change}</p>
+    <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${Number.isFinite(summary.this_week) ? measuredDays(summary.this_week_days) : ''}${change}</p>
     <h3>Daily peaks</h3>
     <ul class="history-quota-peaks" aria-label="Daily peaks, oldest first. Use left and right arrows to browse days.">${[...summary.daily_peaks].reverse().map((row, i) => {
       const value = quotaPercent(row.used_percent);

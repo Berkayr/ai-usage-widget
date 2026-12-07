@@ -155,6 +155,7 @@ Codex uses **account-wide** daily totals where available. Enable **Read Codex se
 
 Open **Settings → History** and select **Side panel** to see a provider’s
 14-day average, peak and daily peaks, usage streaks, and week comparison.
+The comparison shows how many measured days contributed to each week. The difference is in percentage points (`pp`), not relative percent change.
 The same summary is available in **Click a card** after two measured days.
 Tab to **Daily peaks** and use Left or Right to show a day's date and value. Home and End jump to the first and last day.
 Use **Export CSV** or **Export JSON** in **Settings → History** and select

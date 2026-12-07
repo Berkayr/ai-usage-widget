@@ -280,8 +280,9 @@ test('quota cards and daily peaks preserve absent days and real zero', () => {
   assert.match(markup, /Best<\/dt><dd>4 days/);
   assert.match(markup, /This week 63%/);
   assert.doesNotMatch(markup, /[↑↓]/);
-  assert.match(quotaSummary({...summary, last_week: 59}, now), /↑4% vs last week/);
-  assert.match(quotaSummary({...summary, last_week: 64}, now), /↓1% vs last week/);
+  assert.match(quotaSummary({...summary, last_week: 59}, now), /↑4 pp vs last week/);
+  assert.match(quotaSummary({...summary, last_week: 64}, now), /↓1 pp vs last week/);
+  assert.doesNotMatch(markup, /measured day|undefined/);
   const peaks = [...markup.matchAll(/<li title="([^"]+)"[^>]*><span class="sr-only">([^<]+)<\/span><i[^>]*style="height:([^%]+)%"/g)];
   assert.equal(peaks.length, summary.daily_peaks.length);
   assert.deepEqual(peaks.map(([, title]) => title), [
@@ -291,4 +292,18 @@ test('quota cards and daily peaks preserve absent days and real zero', () => {
   assert.equal(peaks[2][2], '2026-12-02: No data');
   assert.equal(quotaSummary(undefined, now), '');
   assert.equal(quotaSummary({...summary, as_of: '2026-12-01'}, now), '');
+});
+
+test('weekly quota comparison shows measured days for each week', () => {
+  const now = new Date(2026, 11, 2, 12);
+  const summary = {
+    as_of: '2026-12-02', daily_peaks: [], this_week: 0, this_week_days: 1,
+    last_week: 40, last_week_days: 4, current_streak: 0, best_streak: 1,
+  };
+  const markup = quotaSummary(summary, now);
+  assert.match(markup, /This week 0% \(1 measured day\)/);
+  assert.match(markup, /↓40 pp vs last week<\/span> \(4 measured days\)/);
+  assert.match(markup, /aria-label="40 percentage points lower than last week"/);
+  assert.match(quotaSummary({...summary, this_week: 40}, now), /Same as last week \(4 measured days\)/);
+  assert.doesNotMatch(quotaSummary({...summary, last_week: null, last_week_days: 0}, now), /last week|\(0 measured/);
 });

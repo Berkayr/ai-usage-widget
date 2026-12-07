@@ -132,6 +132,7 @@ def summarize(rows, today):
         "current_streak": current, "best_streak": best,
         "this_week": mean(this_week) if this_week else None,
         "last_week": mean(last_week) if last_week else None,
+        "this_week_days": len(this_week), "last_week_days": len(last_week),
         "daily_peaks": [{"date": day.isoformat(), "used_percent": peaks.get(day)} for day in daily],
     }
 

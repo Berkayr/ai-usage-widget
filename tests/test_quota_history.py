@@ -31,6 +31,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(result["peak"], {"date": sunday.isoformat(), "used_percent": 80})
         self.assertEqual(result["today"], 0)
         self.assertEqual((result["this_week"], result["last_week"]), (0, 80))
+        self.assertEqual((result["this_week_days"], result["last_week_days"]), (1, 1))
         self.assertEqual(len(result["daily_peaks"]), 14)
         self.assertIsNone(result["daily_peaks"][1]["used_percent"])
 
@@ -55,6 +56,7 @@ class SummaryTests(unittest.TestCase):
         result = summarize([row(monday, 62), row(tuesday, 64)], tuesday)
         self.assertEqual(result["this_week"], 63)
         self.assertIsNone(result["last_week"])
+        self.assertEqual((result["this_week_days"], result["last_week_days"]), (2, 0))
 
     @unittest.skipUnless(hasattr(time, "tzset"), "tzset unavailable")
     def test_local_midnight_and_repeated_hour_on_dst_day(self):
