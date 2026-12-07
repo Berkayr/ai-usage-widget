@@ -287,3 +287,29 @@ test('timestamp-only snapshots update SYNC and reschedule staleness without rend
   assert.ok(captured.after.includes(`Stale · captured ${captured.stamp}`));
   assert.equal(captured.current, captured.renders);
 });
+
+test('a forecast expires before its snapshot and returns when its timestamp is refreshed', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await openHistoryWidget(b, 86);
+  const result = await b.call(async () => {
+    const markers = () => document.querySelectorAll('.provider-card :is([data-pace-mark],.meter-pace-mark)').length;
+    const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const initial = markers();
+    window.advanceHistoryClock(10 * 60_000 + 1);
+    await wait();
+    const expired = markers();
+    const stale = document.querySelector('.provider-card').classList.contains('is-stale');
+    window.historyIdle.publish(snapshot => {
+      for (const provider of snapshot.providers) {
+        for (const window of provider.windows) window.forecast.computed_at = new Date().toISOString();
+      }
+    });
+    await wait();
+    return {initial, expired, stale, refreshed: markers()};
+  });
+  assert.ok(result.initial > 0);
+  assert.equal(result.expired, 0);
+  assert.equal(result.stale, false);
+  assert.equal(result.refreshed, result.initial);
+});

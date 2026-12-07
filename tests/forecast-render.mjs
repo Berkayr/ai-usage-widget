@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRenderer } from '../app/src/themes/shared/render.js';
 import { renderRound } from '../app/src/themes/shared/round.js';
+import { forecastExpiresAt } from '../app/src/themes/shared/forecast.js';
+import { sampleWindow } from '../app/src/sample-window.js';
 
 const start = Date.parse('2026-12-02T18:00:00Z');
 const after = minutes => new Date(start + minutes * 60_000).toISOString();
@@ -28,6 +30,41 @@ test('recomputes from exhaustion time, warns below one hour and stops at zero', 
   assert.match(render({now: Date.parse(after(19))}), /class="forecast-line" data-severity="warning"[^>]+>Limit in ~59m/);
   assert.match(render({now: Date.parse(after(79))}), /Limit in ~0m/);
   assert.doesNotMatch(render({now: Date.parse(after(180))}), /forecast-line/);
+});
+
+test('expires the projection and pace marker from the measurement, not the latest provider read', () => {
+  const quota = {captured_at: after(0), forecast: {...projection, computed_at: after(0)}};
+  const boundary = Date.parse(after(10));
+  const provider = {captured_at: after(9)};
+  const redrawAt = forecastExpiresAt(provider, {...window, ...quota}, boundary);
+  assert.equal(redrawAt, boundary + 1);
+  for (const shape of ['portrait', 'circle']) {
+    const marker = shape === 'portrait' ? /meter-pace-mark/ : /ring-pace-mark/;
+    const at = (now, reading = quota) => render({shape, now, quota: reading, provider});
+    assert.match(at(boundary), /forecast-line/);
+    assert.match(at(boundary), marker);
+    assert.doesNotMatch(at(redrawAt), /forecast-line|Limit in ~/);
+    assert.doesNotMatch(at(redrawAt), marker);
+    assert.match(at(redrawAt), /33%/);
+    assert.match(at(redrawAt, {...quota, captured_at: after(9),
+      forecast: {...quota.forecast, computed_at: after(9)}}), /forecast-line/);
+  }
+});
+
+test('legacy forecasts use their available window or provider timestamp', () => {
+  const now = Date.parse(after(11));
+  assert.doesNotMatch(render({now, quota: {captured_at: after(0)}, provider: {captured_at: after(10)}}), /forecast-line/);
+  assert.doesNotMatch(render({now, provider: {last_success_at: after(0)}}), /forecast-line/);
+  assert.match(render({now, provider: {captured_at: after(10)}}), /forecast-line/);
+  assert.match(render({now}), /forecast-line/);
+  assert.match(render({now, quota: sampleWindow({...window, resets_in_minutes: 180,
+    forecast: {...projection, computed_at: after(0)}}, now)}), /forecast-line/);
+});
+
+test('does not trust an invalid or future forecast measurement', () => {
+  for (const computed_at of ['invalid', after(1)]) {
+    assert.doesNotMatch(render({quota: {forecast: {...projection, computed_at}}, provider: {captured_at: after(0)}}), /forecast-line/);
+  }
 });
 
 test('hides absent, invalid, unknown, stale and will-last projections', () => {

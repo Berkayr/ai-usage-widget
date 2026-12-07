@@ -12,6 +12,7 @@ import './quote.css';
 import { providerIndex } from './themes/shared/identity.js';
 import { createRenderer } from './themes/shared/render.js';
 import { renderRound } from './themes/shared/round.js';
+import { forecastExpiresAt, windowForecast } from './themes/shared/forecast.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
 import { repairHistorySeries, repairTextContrast } from './text-contrast.js';
 import { createProviderLoader, nextSnapshotAgeChange, providerClockSkew, snapshotOld, startupFailure, usableSnapshot } from './live-startup.js';
@@ -218,6 +219,8 @@ let clockTimer;
 let usageClockAt = Infinity;
 let redrawAt = Infinity;
 let ageChangeAt = Infinity;
+let forecastChangeAt = Infinity;
+let forecastVisibility = '';
 let recoverSnapshot;
 const ageState = (snapshot, now) => snapshotOld(snapshot, now) ? 'old'
   : providersInSnapshot(snapshot).map(p => Number(providerClockSkew(p, now))).join('');
@@ -228,7 +231,7 @@ function scheduleClock(now, next) {
   if (document.hidden || disposed) return;
   const hour = new Date(now);
   hour.setMinutes(60, 0, 0);
-  const deadline = Math.min(next, redrawAt, ageChangeAt, limitsPanel ? nextMinute(now) : Infinity,
+  const deadline = Math.min(next, redrawAt, ageChangeAt, forecastChangeAt, limitsPanel ? nextMinute(now) : Infinity,
     historyState.days === 1 && document.documentElement.dataset.historyOpen === 'true' ? hour.getTime() : Infinity);
   if (Number.isFinite(deadline)) clockTimer = setTimeout(tickClock, Math.min(2 ** 31 - 1, Math.max(1, deadline - now)));
 }
@@ -236,7 +239,7 @@ function scheduleClock(now, next) {
 function tickClock() {
   if (document.hidden || disposed || drawFrame) return;
   const now = Date.now();
-  if (now >= Math.min(redrawAt, ageChangeAt) || (historyState.days === 1 &&
+  if (now >= Math.min(redrawAt, ageChangeAt, forecastChangeAt) || (historyState.days === 1 &&
       document.documentElement.dataset.historyOpen === 'true' && historyState.panelHour !== new Date(now).getHours())) {
     draw(currentSnapshot, currentNoData);
     return;
@@ -251,15 +254,29 @@ function tickClock() {
   scheduleClock(now, next);
 }
 
-function nextContentChange(providers, now) {
-  const root = $('#providers');
-  let next = Infinity;
-  if (root.querySelector('[data-forecast-at],[data-pace-mark],.meter-pace-mark,.ring-pace-mark,.pace-delta')) {
-    for (const provider of providers) for (const window of provider.windows || []) {
-      const reset = Date.parse(window.resets_at);
-      if (window.forecast && reset > now) next = Math.min(next, reset);
+function updateForecastClock(providers, now) {
+  let visible = '';
+  forecastChangeAt = Infinity;
+  const enabled = settings.showForecast !== false || settings.showPaceMarker !== false || settings.showPaceDelta === true;
+  if (enabled) for (const provider of providers) {
+    if (!Array.isArray(provider.windows)) continue;
+    for (const window of provider.windows) {
+      if (!window?.forecast) continue;
+      const forecast = windowForecast(provider, window, now);
+      visible += forecast ? '1' : '0';
+      if (forecast) {
+        forecastChangeAt = Math.min(forecastChangeAt, Date.parse(window.resets_at), forecastExpiresAt(provider, window, now));
+      }
     }
   }
+  const changed = visible !== forecastVisibility;
+  forecastVisibility = visible;
+  return changed;
+}
+
+function nextContentChange(now) {
+  const root = $('#providers');
+  let next = Infinity;
   for (const badge of root.querySelectorAll('[data-service-until]')) {
     next = Math.min(next, Number(badge.dataset.serviceUntil));
   }
@@ -301,13 +318,14 @@ function updateSyncLabel(snapshot) {
 }
 function updateSnapshotClock(now) {
   if ($('#provider-onboarding').hidden) {
-    if (ageState(currentSnapshot, now) !== lastAgeState) {
+    const providers = snapshotProviders(currentSnapshot, now);
+    if (ageState(currentSnapshot, now) !== lastAgeState || updateForecastClock(providers, now)) {
       draw(currentSnapshot, currentNoData);
       return;
     }
     updateSyncLabel(currentSnapshot);
     ageChangeAt = nextSnapshotAgeChange(currentSnapshot, now);
-    if (limitsTrigger) limitGroups = visibleLimitMeters(orderedProviders(snapshotProviders(currentSnapshot, now), settings), settings);
+    if (limitsTrigger) limitGroups = visibleLimitMeters(orderedProviders(providers, settings), settings);
   }
   tickClock();
 }
@@ -400,8 +418,9 @@ function draw(snapshot, noData = false) {
     repairHistorySeries($('#widget'));
     usageFit.refresh();
     historyState.fittedPanel = historyOpen ? historyState.panel : undefined;
-    redrawAt = Math.min(creditChangeAt, nextContentChange(paged.providers, now));
+    redrawAt = Math.min(creditChangeAt, nextContentChange(now));
     ageChangeAt = nextSnapshotAgeChange(snapshot, now);
+    updateForecastClock(activeProviders, now);
     scheduleClock(now, updateUsageClock($('#providers'), now, false).next);
     if (!isSample) {
       console.debug('snapshot-rendered', snapshot?.generated_at);

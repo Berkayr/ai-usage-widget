@@ -4,12 +4,19 @@ const minute = 60_000;
 const timeOf = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
+export function forecastExpiresAt(provider, window, now) {
+  const timestamp = window.forecast?.computed_at ?? window.captured_at ?? provider.captured_at ?? provider.last_success_at;
+  if (timestamp == null) return Infinity;
+  const measuredAt = timeOf(timestamp);
+  return measuredAt <= now ? measuredAt + 10 * minute + 1 : -Infinity;
+}
+
 export function windowForecast(provider, window, now) {
   const reset = timeOf(window?.resets_at);
   const used = window?.used_percent;
   if (String(provider.state).toUpperCase() !== 'OK' || provider.stale ||
       window?.stale || window?.estimated || !Number.isFinite(used) ||
-      used <= 0 || used >= 100 || !(reset > now)) return null;
+      used <= 0 || used >= 100 || !(reset > now) || now >= forecastExpiresAt(provider, window, now)) return null;
   return window.forecast;
 }
 
