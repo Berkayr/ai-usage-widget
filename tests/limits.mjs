@@ -546,9 +546,9 @@ test('reset-credit card line renders only for Show across card shapes, Hide supp
   // Show: compact bottom line rendered in portrait, landscape, square; skipped in circle/pill.
   for (const shape of ['portrait', 'landscape', 'square']) {
     const claudeShow = render(claude, {shape, limitVisibility: {[resetCreditKey('claude')]: true}});
-    assert.match(claudeShow, /<div class="reset-credit-line">Reset credits 1 · expires in <span data-expiry="warn">9d<\/span><\/div>/, shape);
+    assert.match(claudeShow, /<div class="reset-credit-line">Reset credits 1 · expires in <span data-expiry="warn" data-credit-expiry-at="\d+" data-credit-count="1">9d<\/span><\/div>/, shape);
     const codexShow = render(codex, {shape, limitVisibility: {[resetCreditKey('codex')]: true}});
-    assert.match(codexShow, /<div class="reset-credit-line">Reset credits 2 · expires in <span data-expiry="danger">3d 4h<\/span><\/div>/, shape);
+    assert.match(codexShow, /<div class="reset-credit-line">Reset credits 2 · expires in <span data-expiry="danger" data-credit-expiry-at="\d+" data-credit-count="1">3d 4h<\/span><\/div>/, shape);
   }
   for (const shape of ['circle', 'pill']) {
     const roundShow = render(claude, {shape, limitVisibility: {[resetCreditKey('claude')]: true}});
@@ -574,10 +574,13 @@ test('reset-credit line lists each near expiry with its own colour and groups du
     }],
   };
   const root = {innerHTML: ''};
+  const changes = [];
   createRenderer('system')(root, {providers: [codex]}, {
-    settings: {shape: 'portrait', limitVisibility: {[resetCreditKey('codex')]: true}}, now,
+    settings: {shape: 'portrait', limitVisibility: {[resetCreditKey('codex')]: true}},
+    now, onCreditChange: next => changes.push(next),
   });
-  assert.match(root.innerHTML, /Reset credits 4 · <span data-expiry="danger">2× 2d<\/span> · <span data-expiry="warn">9d<\/span>/);
+  assert.match(root.innerHTML, /Reset credits 4 · <span data-expiry="danger" data-credit-expiry-at="\d+" data-credit-count="2">2× 2d<\/span> · <span data-expiry="warn" data-credit-expiry-at="\d+" data-credit-count="1">9d<\/span>/);
+  assert.deepEqual(changes, [Date.parse(at(2)), Date.parse(at(2)) + 1, Date.parse(at(26)) + 1]);
 });
 
 test('reset-credit badges wake only at their severity boundaries or expiry', () => {

@@ -228,7 +228,11 @@ function tickClock() {
     draw(currentSnapshot, currentNoData);
     return;
   }
-  const {next, resized} = updateUsageClock($('#providers'), now, true);
+  const {next, resized, creditHeightChanged} = updateUsageClock($('#providers'), now, true);
+  if (creditHeightChanged && settings.shape === 'portrait') {
+    draw(currentSnapshot, currentNoData);
+    return;
+  }
   if (resized) usageFit.request();
   refreshLimitsList(now);
   scheduleClock(now, next);
@@ -245,10 +249,6 @@ function nextContentChange(snapshot, providers, now) {
   }
   for (const badge of root.querySelectorAll('[data-service-until]')) {
     next = Math.min(next, Number(badge.dataset.serviceUntil));
-  }
-  if (root.querySelector('.reset-credit-line span') ||
-      [...root.querySelectorAll('.reset-credit-line')].some(line => line.textContent.includes('expires in '))) {
-    next = Math.min(next, nextMinute(now));
   }
   if (settings.quoteEnabled || $('#widget').querySelector('.history-toggle,.history-card-hint,.usage-history')) {
     const midnight = new Date(now);

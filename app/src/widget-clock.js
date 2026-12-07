@@ -1,5 +1,6 @@
 import { countdown } from './themes/dot-matrix/render.js';
 import { forecastClock } from './themes/shared/forecast.js';
+import { expiryCountdown } from './limits.js';
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -14,6 +15,11 @@ function nextLabelAt(at, now, rounded = false) {
   const offset = rounded && unit === minute ? unit / 2 : 0;
   const change = at - Math.floor((remaining + offset) / unit) * unit + offset + 1;
   return Math.min(at, minuteAtOrAfter(change));
+}
+
+export function creditClockLabel(at, count, now) {
+  const label = expiryCountdown(at, now).replace(/^expires in /, '');
+  return count > 1 ? `${count}× ${label}` : label;
 }
 
 export function updateUsageClock(root, now, update) {
@@ -41,5 +47,20 @@ export function updateUsageClock(root, now, update) {
       else delete element.dataset.severity;
     }
   }
-  return { next, resized };
+  const creditHeights = new Map();
+  for (const element of root.querySelectorAll('[data-credit-expiry-at]')) {
+    const at = Number(element.dataset.creditExpiryAt);
+    if (at <= now) continue;
+    next = Math.min(next, nextMinute(now));
+    if (!update) continue;
+    const label = creditClockLabel(at, Number(element.dataset.creditCount), now);
+    const text = element.firstChild;
+    if (text.data === label) continue;
+    const line = element.parentElement;
+    if (!creditHeights.has(line)) creditHeights.set(line, line.getBoundingClientRect().height);
+    text.data = label;
+  }
+  // A wrapped line changes the native portrait height budget.
+  const creditHeightChanged = [...creditHeights].some(([line, height]) => line.getBoundingClientRect().height !== height);
+  return { next, resized, creditHeightChanged };
 }

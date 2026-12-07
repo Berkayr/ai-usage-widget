@@ -6,6 +6,7 @@ import { providerEmptyState, hasMeterData } from './provider-state.js';
 import { escapeHtml as esc, safeState } from './safety.js';
 import { severity, countdown, resetClockAttribute, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
 import { forecastLine, paceDelta, paceDescription, pacePosition, paceSegment, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
+import { creditClockLabel } from '../../widget-clock.js';
 
 function meter(window, type, position) {
   const pct = pctOf(window);
@@ -78,13 +79,16 @@ export function createRenderer(type) {
         const lineExpiresAt = creditMeter && !creditMeter.stale
           ? soonestResetCreditExpiry(creditMeter, now) : creditExpiresAt;
         if (Number.isSafeInteger(lineCount) && lineCount >= 0) {
-          const listed = lineCount > 0 ? resetCreditExpiryList(creditMeter || rawCredit, now) : [];
-          const fallback = listed.length ? '' : (lineCount > 0 ? expiryCountdown(lineExpiresAt, now) : '');
-          const expiryMarkup = listed.map(entry => {
-            const countdown = expiryCountdown(entry.at, now).replace(/^expires in /, '');
-            return `<span${entry.level ? ` data-expiry="${entry.level}"` : ''}>${entry.count > 1 ? `${entry.count}× ` : ''}${esc(countdown)}</span>`;
+          const expiries = lineCount > 0 ? resetCreditExpiryList(creditMeter || rawCredit, now, {includeDistant:true}) : [];
+          if (!expiries.length && lineCount > 0 && expiryCountdown(lineExpiresAt, now))
+            expiries.push({at: lineExpiresAt, count: 1, level: null});
+          for (const {at} of expiries) onCreditChange?.(nextExpiryLevelChange(at, now));
+          const listed = expiries.filter((entry, index) => index === 0 || entry.level !== null);
+          const expiryMarkup = listed.map(({at, count, level}) => {
+            const stamp = new Date(at).getTime();
+            return `<span${level ? ` data-expiry="${level}"` : ''} data-credit-expiry-at="${stamp}" data-credit-count="${count}">${esc(creditClockLabel(stamp, count, now))}</span>`;
           }).join(' · ');
-          const text = `Reset credits ${lineCount.toLocaleString()}${listed.length === 1 ? ` · expires in ${expiryMarkup}` : expiryMarkup ? ` · ${expiryMarkup}` : fallback ? ` · ${fallback}` : ''}`;
+          const text = `Reset credits ${lineCount.toLocaleString()}${listed.length === 1 ? ` · expires in ${expiryMarkup}` : expiryMarkup ? ` · ${expiryMarkup}` : ''}`;
           creditLine = `<div class="reset-credit-line">${text}</div>`;
         }
       }

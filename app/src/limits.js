@@ -75,7 +75,7 @@ export function soonestResetCreditExpiry(meter, now = Date.now()) {
   return soonestIso;
 }
 
-export function resetCreditExpiryList(meter, now = Date.now()) {
+export function resetCreditExpiryList(meter, now = Date.now(), {includeDistant = false} = {}) {
   if (!meter || typeof meter !== 'object') return [];
   const expiries = [];
   const add = value => {
@@ -99,7 +99,7 @@ export function resetCreditExpiryList(meter, now = Date.now()) {
     if (previous && Date.parse(previous.at) === expiry.stamp) previous.count++;
     else grouped.push({at: expiry.at, count: 1, level: expiryLevel(expiry.at, now)});
   }
-  return grouped.filter((entry, index) => index === 0 || expiryLevel(entry.at, now) !== null);
+  return includeDistant ? grouped : grouped.filter((entry, index) => index === 0 || entry.level !== null);
 }
 
 export function poolOf(window, provider) {
