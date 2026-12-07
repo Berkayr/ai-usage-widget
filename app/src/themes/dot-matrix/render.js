@@ -17,6 +17,10 @@ function countdown(value, now = Date.now()) {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
 }
+export function resetClockAttribute(value, now) {
+  const at = new Date(value).getTime();
+  return value && at > now ? ` data-reset-at="${at}"` : '';
+}
 function dots(pct, quotaWindow = {}, count = dotCount(), position = null) {
   if (!Number.isFinite(pct)) return `<div class="dot-bar unknown" aria-label="Usage unknown">${'<i></i>'.repeat(count)}</div>`;
   const active = pct > 0 ? Math.max(1, Math.round(count * pct / 100)) : 0;

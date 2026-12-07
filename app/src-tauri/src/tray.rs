@@ -309,6 +309,8 @@ fn open_popup(app: &tauri::AppHandle, action: Action, point: Option<(i32, i32)>)
             STATE.with_borrow_mut(|state| state.opening = false);
             match result {
                 Ok(window) if STATE.with_borrow(|state| state.available) => {
+                    #[cfg(target_os = "linux")]
+                    crate::linux::configure_webview(&window);
                     if let Err(error) = present(&window) {
                         let _ = window.destroy();
                         eprintln!("Could not show tray popup: {error}");

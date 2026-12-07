@@ -85,3 +85,65 @@ test('live widget explains first-run, missing provider, and configuration failur
     assert.equal(await b.evaluate('document.querySelector("#provider-onboarding").hidden'), true);
   }
 });
+
+test('live startup reads once, preserves identical cards and refreshes the quote after hiding', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+    let callbackId = 0;
+    let reads = 0;
+    let quoteReads = 0;
+    let hidden = false;
+    const NativeDate = Date;
+    let now = new NativeDate(2026, 11, 7, 23, 55).getTime();
+    window.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    };
+    Object.defineProperty(document, 'hidden', {get: () => hidden});
+    const callbacks = new Map();
+    const events = new Map();
+    const snapshot = {generated_at: new Date().toISOString(), providers: [
+      {id: 'claude', state: 'OK', windows: [{kind: 'session', used_percent: 36}]},
+    ]};
+    window.fixture = {
+      reads: () => reads,
+      emit(snapshot) { callbacks.get(events.get('snapshot'))({payload: {snapshot}}); },
+      quoteReads: () => quoteReads,
+      resumeTomorrow() {
+        hidden = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        now += 360_000;
+        hidden = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+      snapshot,
+    };
+    window.__TAURI_INTERNALS__ = {
+      metadata: {currentWindow: {label: 'main'}, currentWebview: {label: 'main'}},
+      transformCallback(callback) { callbacks.set(++callbackId, callback); return callbackId; },
+      async invoke(cmd, args) {
+        switch (cmd) {
+          case 'load_settings': return {theme: 'system', shape: 'portrait', quoteEnabled: true};
+          case 'get_monitor_scale': return 1;
+          case 'get_desktop_info': return {platform:'linux'};
+          case 'get_placement_monitors': return {monitors:[{primary:true,width:1920,height:1080,scale:1}]};
+          case 'get_snapshot': reads++; return {snapshot};
+          case 'get_quote': quoteReads++; return {status: 'offline', cards: []};
+          case 'get_provider_config': return {initialized: true};
+          case 'plugin:event|listen': events.set(args.event, args.handler); return args.handler;
+        }
+      },
+    };
+  })()`});
+  await b.navigate('/?fixture=identical', 'document.querySelector(".provider-card")');
+  const waitFrames = 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))';
+  await b.evaluate(waitFrames);
+  assert.equal(await b.evaluate('fixture.reads()'), 1);
+  await b.evaluate(`window.card = document.querySelector('.provider-card'); fixture.emit(structuredClone(fixture.snapshot)); ${waitFrames}`);
+  assert.ok(await b.evaluate('document.querySelector(".provider-card") === window.card'));
+  await b.evaluate(`const next = structuredClone(fixture.snapshot); next.providers[0].windows[0].used_percent = 55; fixture.emit(next); ${waitFrames}`);
+  assert.match(await b.evaluate('document.querySelector(".provider-card").textContent'), /55%/);
+  assert.equal(await b.evaluate('fixture.quoteReads()'), 1);
+  assert.equal(await b.evaluate('fixture.resumeTomorrow(); fixture.quoteReads()'), 2);
+});

@@ -334,7 +334,10 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   widget.classList.toggle('has-history-panel',Boolean(enabled && settings.historyMode === 'panel' && settings.historyPanelOpen));
   widget.classList.toggle('history-left',panelOnLeft(settings));
   if (!enabled) return false;
-  const combined=tokenProviders.length >= 2 ? aggregateHistory(tokenProviders,settings.historyMode === 'panel' ? maxHistoryDays : 7,now) : null;
+  const showTotals = settings.historyMode === 'panel' ? settings.historyPanelOpen
+    : settings.historyMode === 'under' || state.open;
+  const combined = showTotals && tokenProviders.length >= 2
+    ? aggregateHistory(tokenProviders,settings.historyMode === 'panel' ? maxHistoryDays : 7,now) : null;
   if (settings.historyMode !== 'panel') {
     if (combined && (settings.historyMode === 'under' || state.open)) {
       const line=document.createElement('div');line.innerHTML=combinedLine(combined,now);line.className='history-total';widget.insertBefore(line,root);

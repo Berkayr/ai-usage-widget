@@ -5,14 +5,14 @@ import {normalizeSize} from '../app/src/sizing.js';
 import {runInNewContext} from 'node:vm';
 
 const source = readFileSync(new URL('../app/src/main.js', import.meta.url), 'utf8');
-const identity = source.match(/const widgetId = [^\n]+\nconst storageKey = [^\n]+/)[0];
+const identity = source.match(/const query = [^\n]+\nconst widgetId = [^\n]+\nconst storageKey = [^\n]+/)[0];
 const persist = source.match(/async function settingsOpen\(\) \{[^\n]+/)[0] + '\n' + source.match(/async function persist\(\) \{[^\n]+/)[0];
-const startup = source.slice(source.indexOf('let initialSettingsError = null;'), source.indexOf('const initialOverrides ='));
+const startup = source.slice(source.indexOf('let initialSettingsError = null;'), source.indexOf('\nawait activateTheme(settings.theme,'));
 
 async function session(search, storage, settings, isSample = false) {
   const calls = [];
   const context = {
-    normalizeSize, URLSearchParams, location: {search}, settings, isSample,
+    normalizeSize, URLSearchParams, location: {search}, settings, isSample, docsFixture: null,
     localStorage: {setItem: (key, value) => storage.set(key, value)},
     invoke: async (command, args) => {
       if (command === 'settings_open') return false;

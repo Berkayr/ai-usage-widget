@@ -2,7 +2,7 @@ import { displayProviders, providerDataKey } from '../../display-privacy.js';
 import { serviceBadge } from '../../service-status.js';
 import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
-import { escapeHtml as esc, pctOf, countdown, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
+import { escapeHtml as esc, pctOf, countdown, resetClockAttribute, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
 import { createRenderer } from './render.js';
 import { providerEmptyState } from './provider-state.js';
 import { forecastLine, paceDescription, pacePosition, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
@@ -66,7 +66,8 @@ function center(hero, count, limitAt, now, noData) {
     return `<div class="dial-safe" title="${esc(empty.detail)}"><strong class="dial-number">—</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-reset">${esc(empty.title)}</small></div>`;
   }
   const line = forecastLine(limitAt(hero.p, hero.w));
-  return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset">${esc(countdown(hero.w?.resets_at, now))}</small>${line}</div>`;
+  const reset = hero.w?.resets_at;
+  return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset"${resetClockAttribute(reset, now)}>${esc(countdown(reset, now))}</small>${line}</div>`;
 }
 function quotaTracks(providers, items) {
   if (providers.length !== 1) return items;

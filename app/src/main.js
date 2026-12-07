@@ -14,7 +14,7 @@ import { createRenderer } from './themes/shared/render.js';
 import { renderRound } from './themes/shared/round.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
 import { repairHistorySeries, repairTextContrast } from './text-contrast.js';
-import { createProviderLoader, providerClockSkew, snapshotOld, startupFailure, usableSnapshot } from './live-startup.js';
+import { createProviderLoader, nextSnapshotAgeChange, providerClockSkew, snapshotOld, startupFailure, usableSnapshot } from './live-startup.js';
 import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountProviders } from './themes/shared/providers.js';
@@ -22,12 +22,11 @@ import './themes/shared/chrome.css';
 import { limitsMarkup } from './themes/shared/all-limits.js';
 import { loadTheme, allThemes } from './themes/registry.js';
 import { settingsGear } from './icons/controls.js';
-import defaultSample from './sample-snapshot.json';
 import { sampleWindow } from './sample-window.js';
-import providerSample from './sample-providers-a1.json';
-const widgetId = new URLSearchParams(location.search).get('widget') || 'main';
+import { nextMinute, updateUsageClock } from './widget-clock.js';
+const query = new URLSearchParams(location.search);
+const widgetId = query.get('widget') || 'main';
 const storageKey = key => widgetId === 'main' ? key : `${key}:${widgetId}`;
-const sample = new URLSearchParams(location.search).get('sample') === 'a1' ? providerSample : defaultSample;
 let quoteData = null;
 let quoteKey = null;
 let quoteBusy = false;
@@ -49,7 +48,7 @@ document.head.append(themeStyle);
 // Wayland does not expose layer-bottom occlusion. Avoid continuous animation
 // even if the compositor keeps the document's visibility state as visible.
 const motionStyle = document.createElement('style');
-motionStyle.textContent = ':root:not([data-reactor-motion=true]) *::before,:root:not([data-reactor-motion=true]) *::after,:root:not([data-reactor-motion=true]) *:not(.toast-spinner){animation:none!important} @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}';
+motionStyle.textContent = ':root:not([data-reactor-motion=true]) *::before,:root:not([data-reactor-motion=true]) *::after,:root:not([data-reactor-motion=true]) *:not(.toast-spinner){animation:none!important} :root[data-widget-paused] *, :root[data-widget-paused] *::before, :root[data-widget-paused] *::after{animation-play-state:paused!important;transition:none!important} @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}';
 document.head.append(motionStyle);
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emitTo } from '@tauri-apps/api/event';
@@ -65,7 +64,6 @@ async function subscribe(name, handler) {
   if (disposed) unlisten(); else unlisteners.push(unlisten);
 }
 let pollTimer;
-let forecastTimer;
 function dispose() {
   usageFit.disconnect();
   disposed = true;
@@ -73,15 +71,16 @@ function dispose() {
   refreshFeedback.dispose();
   domEvents.abort();
   unlisteners.splice(0).forEach(stop => stop());
-  clearInterval(pollTimer); clearInterval(forecastTimer); clearTimeout(toastTimer);
-  cancelAnimationFrame(drawFrame);
+  clearInterval(pollTimer); clearTimeout(clockTimer); clearTimeout(toastTimer);
+  cancelAnimationFrame(drawFrame); cancelAnimationFrame(fitFrame);
   fitObserver?.disconnect(); meterObserver?.disconnect(); themeStyle.remove(); motionStyle.remove();
   systemAppearance.removeEventListener('change', appearanceChanged);
 }
 if (import.meta.hot) { import.meta.hot.dispose(dispose); import.meta.hot.accept(() => location.reload()); }
 window.addEventListener('pagehide', dispose, { once: true, signal: domEvents.signal });
 
-const isSample = new URLSearchParams(location.search).has('sample') || !('__TAURI_INTERNALS__' in window);
+const isSample = query.has('sample') || !('__TAURI_INTERNALS__' in window);
+const docsFixture = query.has('sample') ? window.__QUOTA_DOCS_FIXTURE__ : null;
 const defaultTaskbar = { enabled: false, providers: ['claude', 'codex', 'gemini'], window: 'session', showBars: false, offsetX: 0, style: 'transparent', theme: 'auto' };
 const systemAppearance = matchMedia('(prefers-color-scheme: light)');
 const historyState = {};
@@ -206,13 +205,64 @@ function applySettings() {
 
 }
 let drawFrame = 0;
+let needsDraw = false;
 let lastSnapshotKey;
 let lastAgeState;
+let clockTimer;
+let redrawAt = Infinity;
+let recoverSnapshot;
+const ageState = (snapshot, now) => snapshotOld(snapshot, now) ? 'old'
+  : providersInSnapshot(snapshot).map(p => Number(providerClockSkew(p, now))).join('');
+
+function scheduleClock(now, next) {
+  clearTimeout(clockTimer);
+  if (document.hidden || disposed) return;
+  const deadline = Math.min(next, redrawAt, limitsPanel ? nextMinute(now) : Infinity);
+  if (Number.isFinite(deadline)) clockTimer = setTimeout(tickClock, Math.min(2 ** 31 - 1, Math.max(1, deadline - now)));
+}
+
+function tickClock() {
+  if (document.hidden || disposed || drawFrame) return;
+  const now = Date.now();
+  if (now >= redrawAt) {
+    draw(currentSnapshot, currentNoData);
+    return;
+  }
+  const {next, resized} = updateUsageClock($('#providers'), now, true);
+  if (resized) usageFit.request();
+  refreshLimitsList(now);
+  scheduleClock(now, next);
+}
+
+function nextContentChange(snapshot, providers, now) {
+  const root = $('#providers');
+  let next = nextSnapshotAgeChange(snapshot, now);
+  if (root.querySelector('[data-forecast-at],[data-pace-mark],.meter-pace-mark,.ring-pace-mark,.pace-delta')) {
+    for (const provider of providers) for (const window of provider.windows || []) {
+      const reset = Date.parse(window.resets_at);
+      if (window.forecast && reset > now) next = Math.min(next, reset);
+    }
+  }
+  for (const badge of root.querySelectorAll('[data-service-until]')) {
+    next = Math.min(next, Number(badge.dataset.serviceUntil));
+  }
+  if (root.querySelector('.reset-credit-line span') ||
+      [...root.querySelectorAll('.reset-credit-line')].some(line => line.textContent.includes('expires in '))) {
+    next = Math.min(next, nextMinute(now));
+  }
+  if (settings.quoteEnabled || $('#widget').querySelector('.history-toggle,.history-card-hint,.usage-history')) {
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    next = Math.min(next, midnight.getTime());
+  }
+  return next;
+}
+
 function acceptSnapshot(value) {
   $('#runtime-error').hidden = true;
   const snapshot = usableSnapshot(value);
   const key = JSON.stringify(snapshot);
-  const old = snapshotOld(snapshot) ? 'old' : providersInSnapshot(snapshot).map(p => Number(providerClockSkew(p))).join('');
+  const old = ageState(snapshot);
   if (key === lastSnapshotKey && old === lastAgeState) return;
   lastSnapshotKey = key; lastAgeState = old;
   draw(snapshot, !snapshot);
@@ -221,10 +271,12 @@ function draw(snapshot, noData = false) {
   if (disposed) return;
   currentSnapshot = snapshot;
   currentNoData = noData;
+  needsDraw = true;
   if (drawFrame || document.hidden) return;
   drawFrame = requestAnimationFrame(() => {
     drawFrame = 0;
-    if (disposed) return;
+    if (disposed || document.hidden) return;
+    needsDraw = false;
     const onboarding = !$('#provider-onboarding').hidden;
     const snapshot = onboarding ? null : currentSnapshot;
     const noData = !onboarding && currentNoData;
@@ -232,11 +284,12 @@ function draw(snapshot, noData = false) {
     if (settings.providerPreview) providers = providers.filter(p => settings.providerPreview.includes(p.id));
     const now = Date.now();
     const old = snapshotOld(snapshot, now);
+    if (!onboarding) lastAgeState = ageState(snapshot, now);
     providers = providers.map(p => old || providerClockSkew(p, now)
       ? { ...p, stale: true, state: p.state === 'OK' ? 'STALE' : p.state }
       : p);
     const activeProviders = providersWithSetupFallback(providers);
-    updateAllLimits(orderedProviders(activeProviders, settings));
+    updateAllLimits(orderedProviders(activeProviders, settings), now);
     const poolSettings = settings.showExtraWindows === true && !settings.separatePools
       ? {...settings, showExtraWindows: false} : settings;
     const allProviders = orderedProviders(applyLimits(activeProviders, poolSettings), settings);
@@ -267,14 +320,17 @@ function draw(snapshot, noData = false) {
           if (!meter || !Number.isSafeInteger(meter.remaining) || meter.remaining < 0) return [];
           return [[g.provider.id, { remaining: meter.remaining, expiresAt: soonestResetCreditExpiry(meter, now) }]];
         })) : undefined;
+    let creditChangeAt = Infinity;
     if (round) renderRound($('#providers'), paged, { ...settings, showExtraWindows: false }, now, noData);
-    else (settings.shape === 'square' ? createRenderer(settings.theme) : renderSnapshot)($('#providers'), paged, { noData, resetCredits, settings, now });
+    else (settings.shape === 'square' ? createRenderer(settings.theme) : renderSnapshot)($('#providers'), paged, {
+      noData, resetCredits, settings, now, onCreditChange: next => { creditChangeAt = Math.min(creditChangeAt, next); },
+    });
     $('#providers').querySelectorAll('.provider-card').forEach((card,i) => {
       const index=providerIndex(paged.providers[i],i);
       card.style.setProperty('--provider-identity',`var(--provider-${index})`);
       card.dataset.identity=index;
     });
-    const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState, () => draw(currentSnapshot,currentNoData), open => { settings.historyPanelOpen=open; persist(); draw(currentSnapshot,currentNoData); }, undefined, historyProviders);
+    const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState, () => draw(currentSnapshot,currentNoData), open => { settings.historyPanelOpen=open; persist(); draw(currentSnapshot,currentNoData); }, new Date(now), historyProviders);
     document.documentElement.dataset.historyOpen = String(historyOpen);
     arrangeCards($('#providers'), paged.providers || [], settings);
     const updated = typeof snapshot?.generated_at === 'string' ? Date.parse(snapshot.generated_at) : NaN;
@@ -307,6 +363,8 @@ function draw(snapshot, noData = false) {
     repairHistorySeries($('#widget'));
     usageFit.refresh();
     requestFit();
+    redrawAt = Math.min(creditChangeAt, nextContentChange(snapshot, paged.providers, now));
+    scheduleClock(now, updateUsageClock($('#providers'), now, false).next);
     if (!isSample) {
       console.debug('snapshot-rendered', snapshot?.generated_at);
       invoke('snapshot_rendered', { generatedAt: snapshot?.generated_at || 'none' }).catch(() => {});
@@ -316,14 +374,15 @@ function draw(snapshot, noData = false) {
 const usageFit = observeUsageFit($('#providers'), fitHistoryPanel);
 let fitObserver;
 let lastFitHeight = 0;
-let fitPending = false;
-async function requestFit() {
+let fitFrame = 0;
+function requestFit() {
   // Every native window uses the same theme-independent geometry as its shell.
-  if (fitPending || document.hidden) return;
-  fitPending = true;
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  fitPending = false;
-  if (disposed) return;
+  if (fitFrame || document.hidden) return;
+  fitFrame = requestAnimationFrame(() => { fitFrame = requestAnimationFrame(fitWindow); });
+}
+function fitWindow() {
+  fitFrame = 0;
+  if (disposed || document.hidden) return;
   const count = $('#providers').querySelectorAll('.provider-card').length;
   const contentHeight = widgetHeight(renderSettings(),$('#provider-onboarding').hidden ? count : 3) * layoutScale / 100 / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
   const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0) + resetCreditExtra();
@@ -336,7 +395,10 @@ async function requestFit() {
   lastFitHeight = height;
   invoke('fit_window_height', { heightCssPx: height }).catch(() => {});
 }
-function currentSample() {
+async function currentSample() {
+  const {default:sample} = query.get('sample') === 'a1'
+    ? await import('./sample-providers-a1.json')
+    : await import('./sample-snapshot.json');
   const now = Date.now();
   return { ...sample, generated_at: new Date(now).toISOString(), providers: sample.providers.map(provider => ({ ...provider, captured_at: new Date(now).toISOString(), windows: (provider.windows || []).map(window => sampleWindow(window, now)) })) };
 }
@@ -344,32 +406,39 @@ function currentSample() {
 async function settingsOpen() { return !isSample && await invoke('settings_open').catch(() => false) === true; }
 async function persist() { if (await settingsOpen()) return; if (!isSample) try { localStorage.setItem(storageKey('widgetTheme'), settings.theme); localStorage.setItem(storageKey('widgetLook'), JSON.stringify({ colorMode: settings.colorMode, accentEdge: settings.accentEdge, dotCount: settings.dotCount, matchPhysicalSize: settings.matchPhysicalSize })); } catch {} if (!isSample) try { await invoke('save_settings', { settings, widgetId }); } catch (error) { showToast(String(error)); } }
 let toastTimer;
+let toastUntil = 0;
 function showToast(message, duration = 3200) {
   if (disposed) return;
-  clearTimeout(toastTimer);
   const toast = $('#toast');
   toast.title = message;
   $('.toast-spinner').hidden = duration !== 0;
   $('#toast-message').textContent = message;
   toast.hidden = false;
-  if (duration) toastTimer = setTimeout(() => {
+  toastUntil = duration ? Date.now() + duration : 0;
+  scheduleToast();
+}
+function scheduleToast() {
+  clearTimeout(toastTimer);
+  if (!toastUntil || document.hidden) return;
+  toastTimer = setTimeout(() => {
+    toastUntil = 0;
     if (refreshFeedback.isRunning()) showToast(refreshProgress.message, refreshProgress.duration);
     else {
-      toast.hidden = true;
+      $('#toast').hidden = true;
       $('#toast-message').textContent = '';
     }
-  }, duration);
+  }, Math.max(0, toastUntil - Date.now()));
 }
 
 const refreshFeedback = createRefreshFeedback(async () => {
   if (!isSample) return invoke('refresh_now');
   await new Promise(resolve => setTimeout(resolve, 300));
-  const snapshot = currentSample();
+  const snapshot = await currentSample();
   draw(snapshot);
   return snapshot;
 }, ({ message, duration }) => showToast(message, duration));
 
-async function activateTheme(id) {
+async function activateTheme(id, overrides) {
   const request = ++themeRequest;
   const loaded = await loadTheme(id);
   if (disposed || request !== themeRequest) return;
@@ -378,10 +447,9 @@ async function activateTheme(id) {
   themeStyle.textContent = loaded.css;
   document.documentElement.dataset.theme = theme.id;
   if (!paletteChoices(theme, settings)[settings.palette]) settings.palette = Object.keys(theme.palettes)[0];
-  settings.accent = null; settings.background = null;
+  Object.assign(settings, overrides);
   $('.footer span:last-child').textContent = theme.name.toUpperCase();
   applySettings();
-  if (currentSnapshot || currentNoData) draw(currentSnapshot, currentNoData);
   requestFit();
 }
 function appearanceChanged() { if (settings.appearance === 'auto') applySettings(); }
@@ -394,8 +462,9 @@ const menu = $('#context-menu');
 let limitsTrigger, limitsMenu, limitsPanel;
 let limitGroups = [];
 let inlineLimitsOpen = false;
+let lastLimitsMarkup;
 
-function updateAllLimits(providers) {
+function updateAllLimits(providers, now) {
   if (settings.showExtraWindows !== true || !$('#provider-onboarding').hidden) {
     if (limitsPanel) closeAllLimits();
     limitsTrigger?.remove();
@@ -419,15 +488,18 @@ function updateAllLimits(providers) {
     menu.append(limitsMenu);
   }
   limitGroups = visibleLimitMeters(providers, settings);
-  if (limitsPanel) {
-    const list = limitsPanel.querySelector('.all-limits-list');
-    const markup = limitsMarkup(limitGroups);
-    if (list.innerHTML !== markup) {
-      const scroll = list.scrollTop;
-      list.innerHTML = markup;
-      list.scrollTop = scroll;
-    }
-  }
+  refreshLimitsList(now);
+}
+
+function refreshLimitsList(now) {
+  if (!limitsPanel) return;
+  const markup = limitsMarkup(limitGroups, now);
+  if (markup === lastLimitsMarkup) return;
+  const list = limitsPanel.querySelector('.all-limits-list');
+  const scroll = list.scrollTop;
+  list.innerHTML = markup;
+  list.scrollTop = scroll;
+  lastLimitsMarkup = markup;
 }
 
 function openAllLimits(allowInline = false) {
@@ -445,8 +517,9 @@ function openAllLimits(allowInline = false) {
   limitsPanel.className = 'all-limits-panel';
   limitsPanel.id = 'all-limits-panel';
   limitsPanel.setAttribute('aria-labelledby', 'all-limits-title');
+  lastLimitsMarkup = limitsMarkup(limitGroups);
   limitsPanel.innerHTML = `<header><h2 id="all-limits-title">All limits</h2><button type="button">Close</button></header>
-    <div class="all-limits-list" tabindex="0">${limitsMarkup(limitGroups)}</div>`;
+    <div class="all-limits-list" tabindex="0">${lastLimitsMarkup}</div>`;
   limitsPanel.querySelector('button').onclick = closeAllLimits;
   limitsPanel.addEventListener('cancel', event => { event.preventDefault(); closeAllLimits(); });
   $('#widget').append(limitsPanel);
@@ -454,13 +527,17 @@ function openAllLimits(allowInline = false) {
   limitsTrigger.setAttribute('aria-expanded', 'true');
   setMenuFocus(true);
   if (inlineLimitsOpen) draw(currentSnapshot, currentNoData);
-  else limitsPanel.showModal();
+  else {
+    limitsPanel.showModal();
+    tickClock();
+  }
   limitsPanel.querySelector('button').focus();
 }
 
 function closeAllLimits() {
   limitsPanel?.remove();
   limitsPanel = undefined;
+  lastLimitsMarkup = undefined;
   if (inlineLimitsOpen) {
     inlineLimitsOpen = false;
     draw(currentSnapshot, currentNoData);
@@ -528,33 +605,74 @@ window.addEventListener('blur', () => {
   closeMenu();
   if (!limitsPanel && limitsTrigger) setMenuFocus(false);
 }, { signal: domEvents.signal });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) closeMenu();
-  else if (isSample && currentSnapshot) draw(currentSnapshot, currentNoData);
-}, { signal: domEvents.signal });
+let lastTier;
+function measureViewport() {
+  if (document.hidden) return;
+  updateNarrowViewport();
+  const tier = $('#app').clientWidth < 220 * parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+  if (tier === lastTier) return;
+  lastTier = tier;
+  if (currentSnapshot || currentNoData) draw(currentSnapshot, currentNoData);
+}
+function syncVisibility() {
+  const hidden = document.hidden;
+  document.documentElement.toggleAttribute('data-widget-paused', hidden);
+  document.documentElement.dataset.reactorMotion = String(settings.reactorMotion === true && !hidden);
+  clearInterval(pollTimer);
+  if (hidden) {
+    closeMenu();
+    clearTimeout(toastTimer);
+    clearTimeout(clockTimer);
+    cancelAnimationFrame(drawFrame); drawFrame = 0;
+    cancelAnimationFrame(fitFrame); fitFrame = 0;
+    usageFit.cancel();
+    return;
+  }
+  scheduleToast();
+  measureViewport();
+  if (needsDraw) draw(currentSnapshot, currentNoData);
+  else if (currentSnapshot || currentNoData) {
+    tickClock();
+    requestFit();
+    usageFit.request();
+  }
+  if (recoverSnapshot) {
+    recoverSnapshot();
+    updateQuote();
+    startRecovery();
+  }
+}
+function startRecovery() {
+  if (!document.hidden) pollTimer = setInterval(() => { recoverSnapshot(); updateQuote(); }, 300_000);
+}
+document.addEventListener('visibilitychange', syncVisibility, { signal: domEvents.signal });
+syncVisibility();
 
 let initialSettingsError = null;
+if (docsFixture) settings = {...settings, ...normalizeSize(docsFixture.settings)};
 if (!isSample) {
   try { settings = {...settings, ...normalizeSize(await invoke('load_settings', { widgetId }), true)}; }
   catch (error) { initialSettingsError = error; }
 }
-const initialOverrides = {accent:settings.accent, background:settings.background};
-await activateTheme(settings.theme);
-Object.assign(settings, initialOverrides); applySettings();
+await activateTheme(settings.theme, {accent: settings.accent, background: settings.background});
 $('#widget').addEventListener('pointerdown', event => { if (event.button === 0 && settings.lockPosition === false && (['circle','pill'].includes(settings.shape) || event.target.closest('.header')) && !event.target.closest('button, a') && !isSample) getCurrentWindow().startDragging().catch(() => showToast('Use the monitor map to place this widget.')); }, { signal: domEvents.signal });
-let lastTier;
-meterObserver = new ResizeObserver(() => { updateNarrowViewport(); const tier = $('#app').clientWidth < 220 * parseFloat(getComputedStyle(document.documentElement).fontSize) / 16; if (tier !== lastTier) { lastTier = tier; if (currentSnapshot || currentNoData) draw(currentSnapshot,currentNoData); } });
+meterObserver = new ResizeObserver(measureViewport);
 meterObserver.observe($('#app'));
 fitObserver = new ResizeObserver(requestFit); fitObserver.observe($('#widget')); window.addEventListener('keydown', async event => { if (!event.ctrlKey || event.altKey || event.metaKey) return; if (event.key === ',') {event.preventDefault();openSettings();return;} if (!['+','=','-','0'].includes(event.key)) return; event.preventDefault(); if (await settingsOpen()) { showToast('Save or discard settings first'); return; } const key=effectiveSizeMode(settings)==='screen'?'fitFineTune':'fineTune',value=Number(settings[key] ?? 100); if (event.key === '+' || event.key === '=') settings[key] = Math.min(150, value + 5); else if (event.key === '-') settings[key] = Math.max(50, value - 5); else if (event.key === '0') settings[key] = 100; applySettings(); requestFit(); await persist(); }, { signal: domEvents.signal });
-if (isSample) draw(currentSample());
+if (isSample) {
+  if (!docsFixture) draw(await currentSample());
+}
 else {
   try {
     if (initialSettingsError) throw initialSettingsError;
     await subscribe('monitor-scale', event => { const factor = Number(event.payload); if (factor > 0 && factor !== monitorScale) { monitorScale = factor; refreshWorkArea().catch(error=>showToast(String(error))); } });
-    monitorScale = await invoke('get_monitor_scale');
-    desktopInfo = await invoke('get_desktop_info');
-    await refreshWorkArea();
-    await subscribe('monitors-changed',()=>refreshWorkArea().catch(error=>showToast(String(error))));
+    const [factor, info, geometry] = await Promise.all([
+      invoke('get_monitor_scale'), invoke('get_desktop_info'), invoke('get_placement_monitors', { widgetId }),
+    ]);
+    monitorScale = factor;
+    desktopInfo = info;
+    placementMonitors = geometry.monitors;
+    applySettings();
     const onboarding = $('#provider-onboarding');
     const configError = $('#provider-config-error');
     const loadProviders = createProviderLoader({
@@ -566,34 +684,34 @@ else {
       },
       showToast, createElement: tag => document.createElement(tag), isDisposed: () => disposed,
     });
-    await subscribe('provider-config-changed', loadProviders);
-    await subscribe('snapshot', event => acceptSnapshot(event.payload.snapshot));
-    const initial = await invoke('get_snapshot'); acceptSnapshot(initial.snapshot);
+    await Promise.all([
+      subscribe('monitors-changed', () => refreshWorkArea().catch(error => showToast(String(error)))),
+      subscribe('provider-config-changed', loadProviders),
+      subscribe('snapshot', event => acceptSnapshot(event.payload.snapshot)),
+    ]);
+    const snapshotEvent = lastSnapshotKey;
+    const initial = await invoke('get_snapshot');
+    if (lastSnapshotKey === snapshotEvent) acceptSnapshot(initial.snapshot);
     // Events deliver writes immediately; poll only as recovery and age check.
-    const recoverSnapshot = async () => {
-      try { acceptSnapshot((await invoke('get_snapshot')).snapshot); } catch {}
+    recoverSnapshot = async () => {
+      try {
+        const key = lastSnapshotKey;
+        const result = await invoke('get_snapshot');
+        if (!disposed && key === lastSnapshotKey) acceptSnapshot(result.snapshot);
+      } catch { /* The next snapshot event or recovery will retry. */ }
     };
-    const updateVisibility = () => {
-      document.documentElement.dataset.reactorMotion = String(settings.reactorMotion === true && !document.hidden);
-      clearInterval(pollTimer);
-      if (document.hidden) {
-        cancelAnimationFrame(drawFrame); drawFrame = 0;
-      } else {
-        draw(currentSnapshot, currentNoData);
-        recoverSnapshot(); updateQuote();
-        pollTimer = setInterval(()=>{recoverSnapshot();updateQuote();}, 300000);
-      }
-    };
-    document.addEventListener('visibilitychange', updateVisibility, { signal: domEvents.signal });
-    updateVisibility();
-    await subscribe('open-settings', openSettings);
-    await subscribe('open-all-limits', () => openAllLimits());
-    await subscribe('settings-preview', async event => {
-      const next = event.payload; const overrides = { accent: next.accent, background: next.background };
-      settings = { ...settings, ...next }; await activateTheme(settings.theme); Object.assign(settings, overrides); applySettings();
-    });
-    await subscribe('taskbar-settings-changed', event => { settings.taskbar = { ...defaultTaskbar, ...event.payload }; applySettings(); });
-    await subscribe('refresh-error', event => showToast(event.payload));
+    startRecovery();
+    await Promise.all([
+      subscribe('open-settings', openSettings),
+      subscribe('open-all-limits', () => openAllLimits()),
+      subscribe('settings-preview', async event => {
+        const next = event.payload;
+        settings = { ...settings, ...next };
+        await activateTheme(settings.theme, {accent: next.accent, background: next.background});
+      }),
+      subscribe('taskbar-settings-changed', event => { settings.taskbar = { ...defaultTaskbar, ...event.payload }; applySettings(); }),
+      subscribe('refresh-error', event => showToast(event.payload)),
+    ]);
     await loadProviders();
   } catch (error) {
     const failure = startupFailure(error, currentSnapshot);
@@ -606,17 +724,9 @@ else {
   }
 }
 
-forecastTimer = setInterval(() => {
-  if ($('#providers').querySelector('.forecast-line,[data-forecast-tooltip],[data-pace-mark],.meter-pace-mark,.ring-pace-mark,.pace-delta'))
-    draw(currentSnapshot, currentNoData);
-}, 60_000);
-
 // Documentation captures can inject synthetic data only in explicit sample mode.
-if (new URLSearchParams(location.search).has('sample') && window.__QUOTA_DOCS_FIXTURE__) {
-  const fixture = window.__QUOTA_DOCS_FIXTURE__;
-  settings = { ...settings, ...normalizeSize(fixture.settings) };
-  const overrides = { accent: settings.accent, background: settings.background };
-  await activateTheme(settings.theme); Object.assign(settings, overrides); applySettings();
+if (docsFixture) {
+  const fixture = docsFixture;
   draw(fixture.snapshot);
   if (fixture.providerConfig) {
     const config = structuredClone(fixture.providerConfig);
@@ -634,4 +744,4 @@ if (new URLSearchParams(location.search).has('sample') && window.__QUOTA_DOCS_FI
   window.__QUOTA_DOCS_READY__ = true;
 }
 
-if (isSample) window.__AI_USAGE_DEMO__ = { async setWorkArea(monitors,platform='linux') { desktopInfo={...desktopInfo,platform}; placementMonitors=monitors; applySettings(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSnapshot(snapshot, noData = false) { draw(snapshot, noData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSettings(next) { if ('scale' in next && !('sizePreset' in next) && !('fineTune' in next)) next = normalizeSize(next); settings = {...settings,...next}; const overrides={accent:settings.accent,background:settings.background}; await activateTheme(settings.theme); Object.assign(settings,overrides); applySettings(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setQuote(data) { quoteData=data; draw(currentSnapshot,currentNoData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, themes: await allThemes(), getSettings:()=>structuredClone(settings) };
+if (isSample) window.__AI_USAGE_DEMO__ = { async setWorkArea(monitors,platform='linux') { desktopInfo={...desktopInfo,platform}; placementMonitors=monitors; applySettings(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSnapshot(snapshot, noData = false) { draw(snapshot, noData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSettings(next) { if ('scale' in next && !('sizePreset' in next) && !('fineTune' in next)) next = normalizeSize(next); settings = {...settings,...next}; await activateTheme(settings.theme, {accent:settings.accent,background:settings.background}); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setQuote(data) { quoteData=data; draw(currentSnapshot,currentNoData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, themes: await allThemes(), getSettings:()=>structuredClone(settings) };

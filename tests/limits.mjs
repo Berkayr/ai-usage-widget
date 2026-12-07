@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { expiryCountdown, expiryLevel, limitKey, applyLimits, normalizeLimitVisibility, providerPools, resetCreditExpiryList, resetCreditKey, soonestResetCreditExpiry, visibleLimitMeters } from '../app/src/limits.js';
+import { expiryCountdown, expiryLevel, nextExpiryLevelChange, limitKey, applyLimits, normalizeLimitVisibility, providerPools, resetCreditExpiryList, resetCreditKey, soonestResetCreditExpiry, visibleLimitMeters } from '../app/src/limits.js';
 import { orderedProviders, featuredProvider } from '../app/src/provider-layout.js';
 import { widgetProviders } from '../app/src/sizing.js';
 import { providerIndex } from '../app/src/themes/shared/identity.js';
@@ -578,4 +578,14 @@ test('reset-credit line lists each near expiry with its own colour and groups du
     settings: {shape: 'portrait', limitVisibility: {[resetCreditKey('codex')]: true}}, now,
   });
   assert.match(root.innerHTML, /Reset credits 4 · <span data-expiry="danger">2× 2d<\/span> · <span data-expiry="warn">9d<\/span>/);
+});
+
+test('reset-credit badges wake only at their severity boundaries or expiry', () => {
+  const day = 86_400_000;
+  const expires = 30 * day;
+  assert.equal(nextExpiryLevelChange(expires, 0), 16 * day + 1);
+  assert.equal(nextExpiryLevelChange(expires, 16 * day + 1), 23 * day + 1);
+  assert.equal(nextExpiryLevelChange(expires, 23 * day + 1), expires);
+  assert.equal(nextExpiryLevelChange(expires, expires), Infinity);
+  assert.equal(nextExpiryLevelChange(null, 0), Infinity);
 });

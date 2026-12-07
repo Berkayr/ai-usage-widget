@@ -19,6 +19,14 @@ export function timeToLimit(window, forecast, now) {
   const reset = timeOf(window?.resets_at);
   if (forecast?.will_last || !Number.isFinite(minutes) || minutes < 0 ||
       !Number.isFinite(exhausts) || !(exhausts < reset)) return null;
+  return {
+    ...forecastClock(exhausts, now),
+    exhausts,
+    detail: `At this pace the limit is reached around ${clock.format(exhausts)}, before the reset at ${clock.format(reset)}`,
+  };
+}
+
+export function forecastClock(exhausts, now) {
   const remaining = Math.max(0, (exhausts - now) / minute);
   const rounded = Math.round(remaining);
   const hours = Math.floor(rounded / 60);
@@ -26,7 +34,6 @@ export function timeToLimit(window, forecast, now) {
     : hours ? `${hours}h ${rounded % 60}m` : `${rounded}m`;
   return {
     label: `Limit in ~${duration}`,
-    detail: `At this pace the limit is reached around ${clock.format(exhausts)}, before the reset at ${clock.format(reset)}`,
     warning: remaining < 60,
   };
 }
@@ -34,7 +41,7 @@ export function timeToLimit(window, forecast, now) {
 export function forecastLine(limit) {
   if (!limit) return '';
   const detail = escapeHtml(limit.detail);
-  return `<span role="group" class="forecast-line"${limit.warning ? ' data-severity="warning"' : ''} title="${detail}" aria-label="${detail}">${limit.label}</span>`;
+  return `<span role="group" data-forecast-at="${limit.exhausts}" class="forecast-line"${limit.warning ? ' data-severity="warning"' : ''} title="${detail}" aria-label="${detail}">${limit.label}</span>`;
 }
 
 export function pacePosition(forecast, settings) {

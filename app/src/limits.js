@@ -3,6 +3,7 @@ const MAX_KEY_LENGTH = 128;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRY_WARN_MS = 14 * DAY_MS;
 const EXPIRY_DANGER_MS = 7 * DAY_MS;
+const expiryStamp = value => typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
 export const RESET_CREDIT_METER_ID = 'meter/main/reset-credits';
 
 export function resetCreditKey(providerId) {
@@ -17,7 +18,7 @@ export function resetCreditMeter(provider) {
 }
 
 export function expiryLevel(isoDate, now = Date.now()) {
-  const stamp = typeof isoDate === 'number' ? isoDate : typeof isoDate === 'string' ? Date.parse(isoDate) : NaN;
+  const stamp = expiryStamp(isoDate);
   if (!Number.isFinite(stamp) || !Number.isFinite(now)) return null;
   const delta = stamp - now;
   if (delta <= 0) return null;
@@ -26,8 +27,14 @@ export function expiryLevel(isoDate, now = Date.now()) {
   return null;
 }
 
+export function nextExpiryLevelChange(isoDate, now) {
+  const stamp = expiryStamp(isoDate);
+  return [stamp - EXPIRY_WARN_MS + 1, stamp - EXPIRY_DANGER_MS + 1, stamp]
+    .find(time => time > now) ?? Infinity;
+}
+
 export function expiryCountdown(isoDate, now = Date.now()) {
-  const stamp = typeof isoDate === 'number' ? isoDate : typeof isoDate === 'string' ? Date.parse(isoDate) : NaN;
+  const stamp = expiryStamp(isoDate);
   if (!Number.isFinite(stamp) || !Number.isFinite(now)) return '';
   const delta = stamp - now;
   if (delta <= 0) return '';

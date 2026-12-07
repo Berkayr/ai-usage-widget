@@ -113,20 +113,15 @@ pub fn placement_hint(label: &str) -> Option<&'static str> {
     } else { None }
 }
 
-pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str) {
-    let label = window.label();
-    for states in [&LAYER, &CLOSED_LAYER, &SETTINGS_OPEN, &HINT_SHOWN] {
-        states.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
-    }
-    LAST_PLACEMENT.with(|slot| { slot.borrow_mut().remove(label); });
-    PENDING_RESIZE.with(|slot| { slot.borrow_mut().remove(label); });
-    MONITOR_WARNING.with(|slot| { slot.borrow_mut().remove(label); });
-    // Configure each view on GTK's main thread.
-    let _ = window.with_webview(|webview| {
+pub(crate) fn configure_webview(window: &tauri::WebviewWindow) {
+    #[cfg(debug_assertions)]
+    let trace_automation = crate::widgets::id_from_label(window.label()).is_ok()
+        && std::env::var("TAURI_WEBVIEW_AUTOMATION").as_deref() == Ok("true");
+    let _ = window.with_webview(move |webview| {
         use webkit2gtk::{SettingsExt, WebContextExt, WebViewExt};
         let view = webview.inner();
         #[cfg(debug_assertions)]
-        if std::env::var("TAURI_WEBVIEW_AUTOMATION").as_deref() == Ok("true") {
+        if trace_automation {
             eprintln!("native-automation: controlled={} allowed={}", view.is_controlled_by_automation(), view.context().is_some_and(|c| c.is_automation_allowed()));
             view.connect_map(|_| eprintln!("native-automation: webview mapped"));
             view.connect_load_changed(|_, event| eprintln!("native-automation: load {:?}", event));
@@ -148,8 +143,18 @@ pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str
         if let Some(context) = view.context() {
             context.set_cache_model(webkit2gtk::CacheModel::DocumentViewer);
         }
-        // Keep WebKit's sandbox/process isolation for every widget view.
     });
+}
+
+pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str) {
+    let label = window.label();
+    for states in [&LAYER, &CLOSED_LAYER, &SETTINGS_OPEN, &HINT_SHOWN] {
+        states.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+    }
+    LAST_PLACEMENT.with(|slot| { slot.borrow_mut().remove(label); });
+    PENDING_RESIZE.with(|slot| { slot.borrow_mut().remove(label); });
+    MONITOR_WARNING.with(|slot| { slot.borrow_mut().remove(label); });
+    configure_webview(window);
     let Ok(gtk) = window.gtk_window() else { return };
     crate::linux_blur::watch(window, &gtk);
     gtk.set_skip_taskbar_hint(true);

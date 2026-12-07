@@ -174,6 +174,8 @@ fn show_settings(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(debug_assertions)]
     let builder = if let Some((x, y)) = test_position() { builder.position(x, y) } else { builder };
     let window = builder.build().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    linux::configure_webview(&window);
     PREVIEWING.store(true, std::sync::atomic::Ordering::Relaxed);
     #[cfg(debug_assertions)] eprintln!("settings-soak-created");
     let handle = app.clone();

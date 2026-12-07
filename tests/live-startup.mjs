@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProviderLoader, providerClockSkew, snapshotOld, startupFailure, usableSnapshot} from '../app/src/live-startup.js';
+import {createProviderLoader, nextSnapshotAgeChange, providerClockSkew, snapshotOld, startupFailure, usableSnapshot} from '../app/src/live-startup.js';
+
+test('snapshot age only schedules a deadline for a freshness change', () => {
+  const now = Date.parse('2026-12-07T08:00:00Z');
+  const at = offset => new Date(now + offset).toISOString();
+  const fresh = {generated_at: at(0), providers: [{id: 'claude', state: 'OK', captured_at: at(630_000)}]};
+  assert.equal(nextSnapshotAgeChange(fresh, now), now + 30_000);
+  assert.equal(nextSnapshotAgeChange(fresh, now + 30_000), now + 600_001);
+  assert.equal(nextSnapshotAgeChange(fresh, now + 600_001), Infinity);
+  assert.equal(nextSnapshotAgeChange({...fresh, generated_at: at(660_000)}, now), now + 60_000);
+  assert.equal(nextSnapshotAgeChange(null, now), Infinity);
+});
 
 async function injectedFailure(load, snapshot = null) {
   try {

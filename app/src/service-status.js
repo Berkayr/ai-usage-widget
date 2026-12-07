@@ -16,7 +16,7 @@ export function serviceBadge(provider, settings, now, name) {
       !degraded.has(status?.indicator) || !Number.isFinite(status.checked_at)) return '';
   const age = now / 1000 - status.checked_at;
   if (age < 0 || age >= 15 * 60) return '';
-  return `<a class="service-badge" href="${pages[id]}" data-service-status="${id}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(name)}: Service degraded. Open status page">Service degraded</a>`;
+  return `<a class="service-badge" href="${pages[id]}" data-service-status="${id}" data-service-until="${Math.ceil((status.checked_at + 15 * 60) * 1000)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(name)}: Service degraded. Open status page">Service degraded</a>`;
 }
 
 export function openServiceLinks(root, open, onError) {

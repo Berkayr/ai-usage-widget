@@ -6,27 +6,40 @@ const overflows = el => boxOverflows(el) || (el.classList.contains('provider-car
 // Observe content and font changes; Portrait also grows within existing type tiers.
 export function observeUsageFit(root, afterFit) {
   let frame = 0;
+  let width, height;
   let disconnected = false;
+  const cancel = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  };
   const refresh = () => {
+    cancel();
+    if (disconnected || document.hidden) return;
     fitUsage(root);
     afterFit?.(root);
+    ({width, height} = root.getBoundingClientRect());
   };
-  const fit = () => {
-    if (disconnected) return;
-    cancelAnimationFrame(frame);
+  const request = () => {
+    if (frame || disconnected || document.hidden) return;
     frame = requestAnimationFrame(refresh);
   };
-  const observer = new ResizeObserver(fit);
+  const observer = new ResizeObserver(() => {
+    if (document.hidden) return;
+    const size = root.getBoundingClientRect();
+    if (size.width !== width || size.height !== height) request();
+  });
   observer.observe(root);
-  document.fonts.ready.then(fit);
-  document.fonts.addEventListener('loadingdone', fit);
+  document.fonts.ready.then(request);
+  document.fonts.addEventListener('loadingdone', request);
   return {
+    cancel,
     refresh,
+    request,
     disconnect() {
       disconnected = true;
-      cancelAnimationFrame(frame);
+      cancel();
       observer.disconnect();
-      document.fonts.removeEventListener('loadingdone', fit);
+      document.fonts.removeEventListener('loadingdone', request);
     }
   };
 }

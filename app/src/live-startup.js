@@ -1,5 +1,7 @@
 import {providersInSnapshot} from './provider-layout.js';
 
+const maxSnapshotAge = 10 * 60_000;
+
 export function usableSnapshot(snapshot) {
   const rows = snapshot?.providers;
   return Array.isArray(rows) && (rows.length === 0 || providersInSnapshot(snapshot).length > 0) ? snapshot : null;
@@ -8,12 +10,22 @@ export function usableSnapshot(snapshot) {
 export function snapshotOld(snapshot, now = Date.now()) {
   if (!snapshot) return false;
   const time = typeof snapshot.generated_at === 'string' ? Date.parse(snapshot.generated_at) : NaN;
-  return !Number.isFinite(time) || Math.abs(now - time) > 10 * 60 * 1000;
+  return !Number.isFinite(time) || Math.abs(now - time) > maxSnapshotAge;
 }
 
 export function providerClockSkew(provider, now = Date.now()) {
   const timestamp = provider.captured_at ?? provider.last_success_at;
-  return typeof timestamp === 'string' && Date.parse(timestamp) - now > 10 * 60 * 1000;
+  return typeof timestamp === 'string' && Date.parse(timestamp) - now > maxSnapshotAge;
+}
+
+export function nextSnapshotAgeChange(snapshot, now) {
+  const generated = Date.parse(snapshot?.generated_at);
+  if (!Number.isFinite(generated) || now > generated + maxSnapshotAge) return Infinity;
+  const validFrom = generated - maxSnapshotAge;
+  if (now < validFrom) return validFrom;
+  return Math.min(generated + maxSnapshotAge + 1, ...providersInSnapshot(snapshot)
+    .filter(provider => providerClockSkew(provider, now))
+    .map(provider => Date.parse(provider.captured_at ?? provider.last_success_at) - maxSnapshotAge));
 }
 
 export function startupFailure(error, snapshot) {
