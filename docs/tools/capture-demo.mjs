@@ -59,7 +59,7 @@ async function png(name) {
 }
 
 async function scene({theme, title, appearance, subtitle, note = 'Fictional data',
-  data = snapshot, history = false, credits = false, layout = 'wide', width, height}) {
+  data = snapshot, history = false, credits = false, layout = 'wide', width, height, backdrop}) {
   await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
   await b.evaluate(`(async () => {
     const demo = window.__AI_USAGE_DEMO__;
@@ -73,7 +73,8 @@ async function scene({theme, title, appearance, subtitle, note = 'Fictional data
     await demo.setSnapshot(${JSON.stringify(data)});
     const caption = document.querySelector('#showcase-caption');
     document.body.dataset.showcase = ${JSON.stringify(layout)};
-    document.body.dataset.showcaseMode = settings.appearance;
+    // Light themes can sit on the dark backdrop so the README gallery and demo read as one surface.
+    document.body.dataset.showcaseMode = ${JSON.stringify(backdrop ?? appearance)};
     document.body.dataset.showcaseCredits = String(${credits});
     caption.querySelector('h1').textContent = ${JSON.stringify(title)};
     caption.querySelector('p').textContent = ${JSON.stringify(subtitle ?? '')};
@@ -133,6 +134,8 @@ try {
                     linear-gradient(145deg, #c0c6ce, #dce1e6);
         color: #21262d;
       }
+      /* Gallery tiles share one flat backdrop so the montage has no seams. */
+      body[data-showcase=tile][data-showcase-mode=dark] { background: #262c33; }
       body[data-showcase] #app {
         position: absolute; top: 50%; left: 7%; transform: translateY(-50%);
         width: 310px; max-width: none; height: auto; margin: 0; container-type: inline-size;
@@ -170,9 +173,9 @@ try {
 
   const frames = [];
   for (const [theme, title, appearance] of themes) {
-    await scene({...wide, theme, title, appearance, subtitle: 'Quotas and reset times on the desktop'});
+    await scene({...wide, theme, title, appearance, backdrop: 'dark', subtitle: 'Quotas and reset times on the desktop'});
     frames.push(await png(theme));
-    await scene({...tile, theme, title, appearance, note: '', layout: 'tile', data: {...snapshot, providers: [claude]}});
+    await scene({...tile, theme, title, appearance, backdrop: 'dark', note: '', layout: 'tile', data: {...snapshot, providers: [claude]}});
     await png('tile-' + theme);
   }
   await run('magick', ['montage', ...themes.map(([theme]) => resolve(temporary, 'tile-' + theme + '.png')),
