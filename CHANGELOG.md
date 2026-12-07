@@ -2,6 +2,61 @@
 
 Notable changes are recorded here.
 
+## [0.5.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.4.0...v0.5.0) (2026-12-07)
+
+
+### Features
+
+* add optional tray icon with click-to-open usage popup ([debcf99](https://github.com/Berkayr/ai-usage-widget/commit/debcf9948ec936ebded459bf7af842ea0029509e))
+* **claude:** show limit reset grants behind an opt-in setting ([089197d](https://github.com/Berkayr/ai-usage-widget/commit/089197d044192835e2a41e0286b8a04576a7c5b4))
+* forecast time to limit and add statusline and status commands ([38735b6](https://github.com/Berkayr/ai-usage-widget/commit/38735b6fa723f4b58a4595dcbdecb2247e0bb567))
+* **history:** add usage summaries, daily peaks and CSV/JSON export ([69cefa3](https://github.com/Berkayr/ai-usage-widget/commit/69cefa30567ce58ebd21aa0f4b913d952c15cef2))
+* **limits:** list every reset credit expiring within 14 days; read Gemini banked resets ([673cf40](https://github.com/Berkayr/ai-usage-widget/commit/673cf401cb5025f732f18c5fec6be7b7ff0116d2))
+* **limits:** port Claude reset grants, colour by expiry, optional card line ([9310b16](https://github.com/Berkayr/ai-usage-widget/commit/9310b16a8ce2c7c40e63d41c9bf1605c459c1da2))
+* **notify:** add opt-in desktop notifications and webhook delivery ([3e47680](https://github.com/Berkayr/ai-usage-widget/commit/3e47680b4783f9047db00c1eb9b83219eecd53ee))
+* **privacy:** add service status badges and a hide-account-details mode ([1499693](https://github.com/Berkayr/ai-usage-widget/commit/14996935b2508f648b7537765737630dc69fe0e5))
+* **widget:** show quota forecasts and even-pace markers ([9196a0d](https://github.com/Berkayr/ai-usage-widget/commit/9196a0d4588f65cca8704818bf127f3f625e20b1))
+
+
+### Bug Fixes
+
+* **claude:** drop cached reset grants once the setting is off ([d9c0a16](https://github.com/Berkayr/ai-usage-widget/commit/d9c0a163c60f82a1ebd3e3b8d999e874f35bbecc))
+* **crisp:** show usage bars and keep reset text inside the card in landscape ([7692dc9](https://github.com/Berkayr/ai-usage-widget/commit/7692dc92eb714143afd52c5db2ef9c16d2453469))
+* harden first run, provider parsing and snapshot watching ([36d8f89](https://github.com/Berkayr/ai-usage-widget/commit/36d8f89cf37d8351ee49e46362122da3f264a1f0))
+* **history:** draw a visible baseline for a measured 0% daily peak ([e505618](https://github.com/Berkayr/ai-usage-widget/commit/e505618163fea571cf8f600a470c0b43f3c916fe))
+* **history:** give the history panel the same surface as the theme's provider cards ([d4596a8](https://github.com/Berkayr/ai-usage-widget/commit/d4596a86fd9170b2c2acccd12e84438eea10524d))
+* **history:** make the history panel and inline history follow every theme ([9233232](https://github.com/Berkayr/ai-usage-widget/commit/9233232f86c9228dd4f7c723faaf1e7ed0178f49))
+* **history:** refuse to export quota history with malformed lines ([fb7af77](https://github.com/Berkayr/ai-usage-widget/commit/fb7af77097551430de87e6f8713ec19fac5b44af))
+* **history:** show daily quota peaks as a compact bar strip ([c369ac7](https://github.com/Berkayr/ai-usage-widget/commit/c369ac759a7d243e4a8122f0cd74b48aad744e3e))
+* **history:** size history text to match the widget at every scale ([7ea52ab](https://github.com/Berkayr/ai-usage-widget/commit/7ea52ab7bd480290ef6e3ceb0e0bc5458afb6fd8))
+* **pace:** keep --from-file replays out of live pace state and log ([79b9434](https://github.com/Berkayr/ai-usage-widget/commit/79b9434ad61da91411e0b77e990c285bee477405))
+* **pastel:** keep pastel fills and reach bar contrast with a light outlined track ([4951877](https://github.com/Berkayr/ai-usage-widget/commit/49518778683636d7946fc49ff1046afd7a297345))
+* privacy leaks, capture-time sampling, notification delivery and tray staleness found in review ([38ed065](https://github.com/Berkayr/ai-usage-widget/commit/38ed065c67a26b542d582124e09f60d6080ed8a3))
+* **security:** escape theme names in segment markup and resolve CodeQL alerts ([7dbb4c6](https://github.com/Berkayr/ai-usage-widget/commit/7dbb4c6c5a311640bc23543000702491fb4826e2))
+* **theme:** make Clear Glass translucent and readable in dark and light ([8cb9e43](https://github.com/Berkayr/ai-usage-widget/commit/8cb9e43b0068cd59766492e999d198b5380d0131))
+* **themes:** keep Crisp reset credits and Dot Matrix titles inside card padding ([99d91de](https://github.com/Berkayr/ai-usage-widget/commit/99d91de23f4c08725a76cfd0ecdbcacc9a0629a9))
+* **themes:** raise usage bar fill contrast to 3:1 in System, Clear Glass, Pastel, Aurora and Retro LCD ([7a576dd](https://github.com/Berkayr/ai-usage-widget/commit/7a576dda4e50c890736a9dfefa29775e5efd6f0d))
+* **tray:** size the popup to its content and use the settings gear ([fa880ef](https://github.com/Berkayr/ai-usage-widget/commit/fa880ef89eb3f7f6a2f7b879a22d76c5e3b9957a))
+* **tray:** treat old provider readings as cached and skip them in auto choice ([96a4d63](https://github.com/Berkayr/ai-usage-widget/commit/96a4d636be6aeb071be0943daa3b609750c45e89))
+* **widget:** show even-pace markers on continuous bars ([2da22b0](https://github.com/Berkayr/ai-usage-widget/commit/2da22b0b8611cd126d8606fe658cda9be80f184b))
+* **widget:** show missing providers only when nothing else has data ([51ade18](https://github.com/Berkayr/ai-usage-widget/commit/51ade1859bad2bd282a9fa1d5f55d679444a0c15))
+* **widget:** tick reset-credit countdowns in place ([0ed525d](https://github.com/Berkayr/ai-usage-widget/commit/0ed525d620463f23af3c48e2ae0ad53807ed9214))
+
+
+### Performance Improvements
+
+* **contrast:** read each computed color once per repair pass ([6e64bd0](https://github.com/Berkayr/ai-usage-widget/commit/6e64bd00e920b3387c93c075f2785c8db2df202f))
+* **widget:** redraw only what changes and drop idle work ([5373d28](https://github.com/Berkayr/ai-usage-widget/commit/5373d28c464a79a7c916b0ce3bb975daed687f1f))
+
+
+### Documentation
+
+* correct README and repository docs ([76e4a3a](https://github.com/Berkayr/ai-usage-widget/commit/76e4a3ae66ed536d6b2989236df1bdfec2d810e0))
+* put light themes on the dark backdrop in the demo and gallery ([4888514](https://github.com/Berkayr/ai-usage-widget/commit/4888514098e062d6467273ec58bd7bfa53b607de))
+* shorten the README around a demo and refresh screenshots ([4ca8314](https://github.com/Berkayr/ai-usage-widget/commit/4ca8314cc86bf10cccf41e19195463883093adce))
+* show the history panel in Clear Glass in the demo ([57830e9](https://github.com/Berkayr/ai-usage-widget/commit/57830e9a619dc7b7203d54101862f13ee13e6dd6))
+* store-ready screenshots, social preview and a shorter README ([a8feedd](https://github.com/Berkayr/ai-usage-widget/commit/a8feedd717632485a16e5074275c7d1254323ba8))
+
 ## [0.4.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.3.0...v0.4.0) (2026-12-01)
 
 
