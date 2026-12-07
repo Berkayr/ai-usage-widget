@@ -386,8 +386,10 @@ mod tests {
             assert_eq!(EFFECT_MANAGER.event_count, 1);
             assert_eq!(CStr::from_ptr((*EFFECT_MANAGER.events).name), c"capabilities");
             assert_eq!(CStr::from_ptr((*EFFECT_MANAGER.events).signature), c"u");
-            assert!(ptr::eq(*EFFECT_MANAGER_METHODS[1].types, &EFFECT));
-            assert!(ptr::eq(*EFFECT_METHODS[1].types, &wl_region_interface));
+            assert!(ptr::eq(EFFECT_MANAGER_METHODS[1].types, EFFECT_CREATE_TYPES.0.as_ptr()));
+            assert!(ptr::eq(EFFECT_CREATE_TYPES.0[0], &EFFECT));
+            assert!(ptr::eq(EFFECT_METHODS[1].types, REGION_TYPES.0.as_ptr()));
+            assert!(ptr::eq(REGION_TYPES.0[0], &wl_region_interface));
         }
     }
     #[test]

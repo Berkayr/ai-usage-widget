@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
+import { createRenderer } from '../app/src/themes/shared/render.js';
 import { escapeHtml, safeState } from '../app/src/themes/shared/safety.js';
 import { visibleLimitMeters } from '../app/src/limits.js';
 const attack = '\" data-probe=\"injected\"><img src=x onerror=alert(1)>';
@@ -41,6 +42,14 @@ for (const entry of registered) {
 }
 assert.equal(count, registered.length);
 console.log(`${count} theme renderers escape hostile snapshot fields and restrict states`);
+
+test('the segmented meter escapes the theme name inside its class attribute', () => {
+  const root = { innerHTML: '' };
+  createRenderer('preview "quoted" & <label>')(root, {providers: [
+    {id: 'claude', state: 'OK', windows: [{kind: 'session', used_percent: 50}]},
+  ]});
+  assert.match(root.innerHTML, /class="segments preview &quot;quoted&quot; &amp; &lt;label&gt; "/);
+});
 
 const {limitsMarkup} = await import('../app/src/themes/shared/all-limits.js');
 const details = limitsMarkup([{provider: {label: attack, state: attack}, pools: [{

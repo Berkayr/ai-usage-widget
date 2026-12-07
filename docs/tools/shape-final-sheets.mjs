@@ -12,7 +12,15 @@ try{
   const settings=normalizeSize({theme,shape,sizePreset,fineTune:100,sizeMode:'fixed',quoteEnabled:true,appearance:'dark',featuredProvider:'claude',featuredPosition:'top',position:'Top right',linux:{margin:12}});
   const box=fittedGeometry(settings,3,monitor);
   await b.cdp('Emulation.setDeviceMetricsOverride',{width:Math.round(box.width),height:Math.ceil(box.height),deviceScaleFactor:1,mobile:false});
-  await b.evaluate(`(async()=>{const api=window.__AI_USAGE_DEMO__;await api.setWorkArea([${JSON.stringify(monitor)}]);await api.setSettings(${JSON.stringify(settings)});await api.setSnapshot({generated_at:new Date().toISOString(),providers:['claude','codex','gemini'].map((id,i)=>({id,state:'OK',windows:[{kind:'session',used_percent:[21,8,30][i],resets_at:new Date(Date.now()+7200000).toISOString()},{kind:'weekly',used_percent:[33,13,18][i],resets_at:new Date(Date.now()+172800000).toISOString()}]}))});await api.setQuote({status:'ok',cards:[{quote:'Patient work makes room for a clear thought.',author:'Example Author',reason:'Fictional selection'}]});await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()`);
+  await b.call(async (monitor, settings) => {
+   const api = window.__AI_USAGE_DEMO__;
+   await api.setWorkArea([monitor]);
+   await api.setSettings(settings);
+   await api.setSnapshot({generated_at:new Date().toISOString(),providers:['claude','codex','gemini'].map((id,i)=>({id,state:'OK',windows:[{kind:'session',used_percent:[21,8,30][i],resets_at:new Date(Date.now()+7200000).toISOString()},{kind:'weekly',used_percent:[33,13,18][i],resets_at:new Date(Date.now()+172800000).toISOString()}]}))});
+   await api.setQuote({status:'ok',cards:[{quote:'Patient work makes room for a clear thought.',author:'Example Author',reason:'Fictional selection'}]});
+   await document.fonts.ready;
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  }, monitor, settings);
   const png=await b.cdp('Page.captureScreenshot',{format:'png'});await writeFile(`${output}/${shape}-${theme}-${sizePreset}.png`,Buffer.from(png.data,'base64'));
  }
  console.log('Synthetic shape screenshots saved');

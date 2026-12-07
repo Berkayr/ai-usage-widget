@@ -27,7 +27,23 @@ export async function browser({configLoader} = {}) {
     const cdp=(method,params={})=>new Promise((resolve,reject)=>{if(method==='Emulation.setDeviceMetricsOverride')params={screenWidth:1920,screenHeight:1080,...params};/* headless Chrome reports an 800x600 screen unless overridden; widget fitting reads screen.availHeight */const id=++sequence;const timer=setTimeout(()=>{pending.delete(id);reject(Error(`Timeout: ${method}`));},60000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});
     await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
     async function evaluate(expression) {const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;}
+    async function call(callback, ...args) {
+      const { result: { objectId } } = await cdp('Runtime.evaluate', {expression:'globalThis'});
+      try {
+        const response = await cdp('Runtime.callFunctionOn', {
+          objectId,
+          functionDeclaration: callback.toString(),
+          arguments: args.map(value => ({value})),
+          returnByValue: true,
+          awaitPromise: true,
+        });
+        if (response.exceptionDetails) throw Error(JSON.stringify(response.exceptionDetails));
+        return response.result.value;
+      } finally {
+        await cdp('Runtime.releaseObject', {objectId});
+      }
+    }
     async function navigate(path,ready) {await cdp('Page.navigate',{url:base+path});for(let i=0;i<150;i++){if(await evaluate(`Boolean(${ready})`))return;await new Promise(r=>setTimeout(r,50));}throw Error('Preview readiness timed out');}
-    return {cdp,evaluate,navigate,close};
+    return {cdp,evaluate,call,navigate,close};
   }catch(e){await close();throw e;}
 }

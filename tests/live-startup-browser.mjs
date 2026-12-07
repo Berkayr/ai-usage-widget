@@ -2,6 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {browser} from './helpers/browser.mjs';
 
+test('theme settings load registered themes and fall back for unknown names', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample', 'window.__AI_USAGE_DEMO__');
+  const themes = await b.call(async names => {
+    const api = window.__AI_USAGE_DEMO__;
+    const loaded = [];
+    for (const theme of names) {
+      await api.setSettings({theme});
+      loaded.push(document.documentElement.dataset.theme);
+    }
+    return loaded;
+  }, ['terminal', 'constructor', '__proto__', 'unknown "theme" & <label>', 'dot-matrix']);
+  assert.deepEqual(themes, ['terminal', 'system', 'system', 'system', 'dot-matrix']);
+});
+
 test('live widget explains first-run, missing provider, and configuration failures', async t => {
   const b = await browser();
   t.after(() => b.close());

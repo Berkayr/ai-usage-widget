@@ -3,8 +3,8 @@ import { serviceBadge } from '../../service-status.js';
 import { providerLogo } from '../../icons/provider-logos.js';
 import { expiryCountdown, expiryLevel, normalizeLimitVisibility, resetCreditExpiryList, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry } from '../../limits.js';
 import { providerEmptyState, hasMeterData } from './provider-state.js';
-import { safeState } from './safety.js';
-import { escapeHtml as esc, severity, countdown, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
+import { escapeHtml as esc, safeState } from './safety.js';
+import { severity, countdown, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
 import { forecastLine, paceDelta, paceDescription, pacePosition, paceSegment, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
 
 function meter(window, type, position) {
@@ -17,7 +17,7 @@ function meter(window, type, position) {
   const count = dotCount(), active = pct === null ? 0 : Math.round(pct * count / 100);
   const marker = paceSegment(position, count);
   const paceMark = position === null ? '' : ` data-pace-mark style="--pace-position:${position}%"`;
-  return `<div class="segments ${type} ${pct === null ? 'unknown' : ''}" style="${style}" role="img" aria-label="${label}">${Array.from({length: count}, (_,i) => `<i class="${i < active ? `on ${pct >= 50 && i >= Math.floor(count / 2) - 1 ? 'threshold' : ''}` : ''}"${i === marker ? paceMark : ''}></i>`).join('')}</div>`;
+  return `<div class="segments ${esc(type)} ${pct === null ? 'unknown' : ''}" style="${style}" role="img" aria-label="${label}">${Array.from({length: count}, (_,i) => `<i class="${i < active ? `on ${pct >= 50 && i >= Math.floor(count / 2) - 1 ? 'threshold' : ''}` : ''}"${i === marker ? paceMark : ''}></i>`).join('')}</div>`;
 }
 function row(window, type, { separateCard, shape, forecast, now, settings }) {
   const pct = pctOf(window);

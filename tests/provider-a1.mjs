@@ -58,6 +58,6 @@ test('all theme renderers escape empty reasons, retain badges, and omit disabled
     assert.match(root.innerHTML,/AUTH REQUIRED/);
     assert.match(root.innerHTML,/No balance data/);
     assert.match(root.innerHTML,/&lt;script&gt;/);
-    assert.doesNotMatch(root.innerHTML,/<script>/);
+    assert.doesNotMatch(root.innerHTML,/<script\b/i);
   }
 });
