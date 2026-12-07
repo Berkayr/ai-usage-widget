@@ -70,12 +70,14 @@ async function settingsHandlers({write = value => value, configure = async () =>
   let localHistory = {}, savedLocalHistory = {}, draft, selectedWidget = 'main';
   let resetGrants = false, savedResetGrants = false, resetGrantsUnknown = false;
   const sample = false, panel = {}, document = {querySelector:$};
+  const paletteTools = {invalid:false, focused:false,
+   reset() { this.invalid = false; }, focusInvalid() { this.focused = true; }};
   const providerConfig = {initialized:true, providers:{claude:{reset_grants:false}}};
   const historyProviders = {}, localHistoryUnknown = new Set();
   const resetGrantsChanges = () => Number(resetGrants !== savedResetGrants);
   const changed = () => !equalSettings(rootDraft, saved) ||
      !equalSettings(providers, savedProviders) || autostart !== savedAutostart ||
-     resetGrantsChanges() > 0;
+     resetGrantsChanges() > 0 || paletteTools.invalid;
   const mark = () => {}, preview = async () => {};
   const restorePreviews = async () => restored.push(structuredClone(rootDraft));
   const effectiveWidget = value => value;
@@ -85,14 +87,30 @@ async function settingsHandlers({write = value => value, configure = async () =>
   return {
    save: $('#save').onclick,
    revert: $('#revert').onclick,
+   paletteTools,
    edit: value => { rootDraft = value; },
    setResetGrants: value => { resetGrants = value; },
    resetGrants: () => resetGrants,
    state: () => ({providers, autostart, appearance:rootDraft.theme, dirty:changed()}),
   };
- `)(element, invoke, error => errors.push(error), equalSettings, differingKeys, restored);
+ `)(id => {
+  const el = element(id);
+  if (id === '[data-category="colors"]') el.click ??= () => {};
+  return el;
+ }, invoke, error => errors.push(error), equalSettings, differingKeys, restored);
  return {...exercise, disk, providerDisk, errors, calls, invoked, restored, element};
 }
+
+test('invalid palette blocks every settings write before Revert clears the error', async () => {
+ const session = await settingsHandlers();
+ session.paletteTools.invalid = true;
+ assert.equal(await session.save(), false);
+ assert.deepEqual(session.calls, []);
+ assert.equal(session.paletteTools.focused, true);
+ await session.revert();
+ assert.equal(session.paletteTools.invalid, false);
+ assert.equal(session.state().dirty, false);
+});
 
 test('Save verifies the persisted draft and Revert restores it after a later edit', async () => {
  const session = await settingsHandlers({write: value => ({...value, accent:null})});

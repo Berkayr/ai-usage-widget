@@ -1,7 +1,7 @@
 import {paletteTokens, validateUserPalettes, userPalettes, selectedPalette, opaqueColor} from './user-palettes.js';
 import {contrast, rgba} from './text-contrast.js';
 
-export function paletteEditor(getDraft, getTheme, update) {
+export function paletteEditor(getDraft, getTheme, update, validityChanged) {
   const labels = {bgWidget:'Widget background',bgCard:'Card background',bgTrackOff:'Track',textPrimary:'Primary text',textSecondary:'Secondary text',textMuted:'Muted text',border:'Border',accent:'Accent',severityNormal:'Normal status',severityWarning:'Warning',severityDanger:'Danger'};
   const element = document.createElement('div');
   element.id = 'palette-tools';
@@ -20,6 +20,24 @@ export function paletteEditor(getDraft, getTheme, update) {
     target.append(el); return el;
   };
   let expanded = false, editing = false, renderedId = null, deleteId = null;
+  const invalidField = () => editor.querySelector('[aria-invalid="true"]');
+  function reset() {
+    if (invalidField()) message.textContent = '';
+    editor.replaceChildren();
+    renderedId = null;
+  }
+  function editField(field, change) {
+    try { change(); }
+    catch (e) {
+      field.setAttribute('aria-invalid', 'true');
+      message.textContent = e.message;
+      validityChanged();
+      return;
+    }
+    field.removeAttribute('aria-invalid');
+    message.textContent = invalidField() ? 'Correct the marked palette fields.' : '';
+    update();
+  }
   const selected = () => userPalettes(getDraft()).find(p => p.id === getDraft().palette);
   const show = button('Show all', () => { expanded = !expanded; update(); });
   function create() {
@@ -37,7 +55,7 @@ export function paletteEditor(getDraft, getTheme, update) {
   }
   button('New palette', create);
   button('Duplicate', create);
-  const edit = button('Edit palette', () => { editing = !editing; renderedId = null; update(); });
+  const edit = button('Edit palette', () => { editing = !editing; update(); });
   const confirm = document.createElement('div');
   confirm.hidden = true; confirm.textContent = 'Delete this user palette? ';
   const remove = button('Delete', () => { deleteId = getDraft().palette; confirm.hidden = false; });
@@ -60,7 +78,7 @@ export function paletteEditor(getDraft, getTheme, update) {
       for (const p of incoming) merged.set(p.id,p);
       draft.userPalettes = validateUserPalettes([...merged.values()]);
       if (incoming.length) {draft.palette = incoming[0].id; draft.accent = null; draft.background = null;}
-      editing = true; renderedId = null; message.textContent = 'Palettes imported. Save to keep changes.'; update();
+      reset(); editing = true; message.textContent = 'Palettes imported. Save to keep changes.'; update();
     } catch (e) { message.textContent = 'Import rejected: ' + e.message; }
   });
   element.append(actions, confirm, message, editor, transfer);
@@ -79,21 +97,21 @@ export function paletteEditor(getDraft, getTheme, update) {
     show.textContent = expanded ? 'Show fewer' : 'Show all';
     show.setAttribute('aria-expanded', String(expanded));
     const p = selected();
+    if (renderedId !== (p?.id ?? null)) reset();
     if (deleteId !== getDraft().palette) { confirm.hidden = true; deleteId = null; }
     edit.disabled = remove.disabled = !p;
     editor.hidden = !p || !editing;
-    if (!p) { confirm.hidden = true; renderedId = null; return; }
+    if (!p) { confirm.hidden = true; return; }
     if (!editing) return;
     if (renderedId !== p.id) {
-      editor.replaceChildren(); renderedId = p.id;
+      renderedId = p.id;
       const label = document.createElement('label'); label.textContent = 'Palette name';
       const name = document.createElement('input'); name.maxLength = 80; name.dataset.paletteName = '';
-      name.oninput = () => {
+      name.oninput = () => editField(name, () => {
         const draft = getDraft(), list = userPalettes(draft), item = list.find(v => v.id === draft.palette);
         item.name = name.value;
-        try {draft.userPalettes = validateUserPalettes(list); message.textContent = ''; update();}
-        catch (e) {message.textContent = e.message;}
-      };
+        draft.userPalettes = validateUserPalettes(list);
+      });
       label.append(name); editor.append(label);
       for (const mode of ['dark','light']) {
         const group = document.createElement('fieldset');
@@ -103,12 +121,11 @@ export function paletteEditor(getDraft, getTheme, update) {
           const color = document.createElement('input'); color.type = 'color'; color.setAttribute('aria-label', `${mode} ${key} color`);
           const hex = document.createElement('input'); hex.type = 'text'; hex.setAttribute('aria-label', `${mode} ${key} hex`);
           hex.dataset.mode = mode; hex.dataset.token = key;
-          function change(value) {
+          const change = value => editField(hex, () => {
             const draft = getDraft(), list = userPalettes(draft), item = list.find(v => v.id === draft.palette);
             item[mode][key] = value;
-            try {draft.userPalettes = validateUserPalettes(list); message.textContent = ''; hex.removeAttribute('aria-invalid'); update();}
-            catch (e) {hex.setAttribute('aria-invalid','true'); message.textContent = e.message;}
-          }
+            draft.userPalettes = validateUserPalettes(list);
+          });
           color.oninput = () => change(color.value); hex.oninput = () => change(hex.value);
           row.append(color,hex); group.append(row);
         }
@@ -117,13 +134,18 @@ export function paletteEditor(getDraft, getTheme, update) {
       const warning = document.createElement('p'); warning.className = 'palette-warning'; warning.setAttribute('role','status'); editor.append(warning);
     }
     const name = editor.querySelector('[data-palette-name]');
-    if (document.activeElement !== name) name.value = p.name;
+    if (document.activeElement !== name && !name.hasAttribute('aria-invalid')) name.value = p.name;
     for (const hex of editor.querySelectorAll('[data-token]')) {
       const value = p[hex.dataset.mode][hex.dataset.token];
-      if (document.activeElement !== hex) hex.value = value;
+      if (document.activeElement !== hex && !hex.hasAttribute('aria-invalid')) hex.value = value;
       hex.previousElementSibling.value = opaqueColor(value);
     }
     warnings(p);
   }
-  return {element, render, get expanded() {return expanded;}};
+  function focusInvalid() {
+    editing = true;
+    render();
+    invalidField()?.focus();
+  }
+  return {element, render, reset, focusInvalid, get invalid() {return !!invalidField();}, get expanded() {return expanded;}};
 }

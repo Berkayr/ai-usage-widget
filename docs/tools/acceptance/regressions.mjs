@@ -492,7 +492,7 @@ try {
     const native = window.__FAKE_NATIVE__;
     const settle = () => new Promise(r => setTimeout(r, 50));
 
-    $('[data-category="theme"]').click();
+    $('[data-category="colors"]').click();
     const newBtn = [...document.querySelectorAll('#palette-tools button')].find(b => b.textContent === 'New palette');
     newBtn.click();
     await settle();
@@ -504,16 +504,65 @@ try {
     const color=$('#palette-tools input[aria-label="dark accent hex"]');
     color.value='#b85d40';color.dispatchEvent(new Event('input'));await settle();
     if(native.previews.at(-1).userPalettes[0].dark.accent !== '#b85d40') throw new Error('Edited color not previewed');
-    // Save
+    const edit = (field, value) => {
+      field.focus(); field.value = value; field.dispatchEvent(new Event('input'));
+    };
+    const saveCount = native.saves.length;
+    edit(color, '#12');
     $('#save').click();
     await settle();
-    if (native.saves.at(-1)?.userPalettes?.length !== 1) {
-      throw new Error('User palette was not persisted on save');
+    if (!$('#save').disabled || native.saves.length !== saveCount || color.value !== '#12') {
+      throw new Error('Invalid palette text must block Save without losing the text');
+    }
+    $('[data-category="general"]').click();
+    window.dispatchEvent(new KeyboardEvent('keydown', {key:'s', ctrlKey:true}));
+    await settle();
+    if (native.saves.length !== saveCount || document.activeElement !== color) {
+      throw new Error('Ctrl+S must open Colors and focus the invalid field without saving');
+    }
+    await native.close();
+    $('#close-save').click();
+    await settle();
+    if (native.saves.length !== saveCount || $('#close-prompt').hidden || document.activeElement !== color) {
+      throw new Error('Close → Save must keep settings open and focus the invalid palette field');
+    }
+    $('#close-cancel').click();
+    edit(color, '#b85d40');
+    $('#save').click();
+    await settle();
+    if (native.saves.length !== saveCount + 1 || native.saves.at(-1)?.userPalettes?.[0]?.dark.accent !== '#b85d40') {
+      throw new Error('Corrected palette was not persisted exactly once');
+    }
+    const name = $('#palette-tools [data-palette-name]');
+    const savedName = name.value;
+    edit(name, '   ');
+    edit(color, '#12');
+    edit(color, '#b85d40');
+    if (name.getAttribute('aria-invalid') !== 'true' || name.value !== '   ' || !$('#save').disabled || $('#revert').disabled) {
+      throw new Error('Fixing one field must not clear the other invalid field or block Revert');
+    }
+    $('#revert').click();
+    await settle();
+    if ($('#palette-tools [data-palette-name]').value !== savedName || $('#palette-tools [aria-invalid=true]') || native.saves.length !== saveCount + 1) {
+      throw new Error('Revert must restore the saved palette and clear invalid text without saving');
+    }
+
+    const closedCount = native.hidden;
+    edit($('#palette-tools input[aria-label="dark accent hex"]'), '#12');
+    await native.close();
+    if ($('#close-prompt').hidden) throw new Error('Invalid-only edit must still offer Discard');
+    $('#close-discard').click();
+    await settle();
+    if (native.hidden !== closedCount + 1 || native.saves.length !== saveCount + 1) {
+      throw new Error('Discard must close without writing the invalid edit');
     }
 
     // Reload / reopen session
     await native.reopen();
     await settle();
+    if ($('#palette-tools [aria-invalid=true]') || $('#palette-tools input[aria-label="dark accent hex"]').value !== '#b85d40') {
+      throw new Error('Reopen must show the saved color without the discarded error');
+    }
 
     // Export
     const expBtn = [...document.querySelectorAll('#palette-tools button')].find(b => b.textContent === 'Export');
@@ -527,6 +576,15 @@ try {
     textarea.value=JSON.stringify(original);
     [...document.querySelectorAll('#palette-tools button')].find(b=>b.textContent==='Import').click();await settle();
     if(native.previews.at(-1).userPalettes.length!==2)throw new Error('Import did not add palette');
+    edit($('#palette-tools input[aria-label="dark accent hex"]'), '#12');
+    const paletteButton = name => [...document.querySelectorAll('#palette-grid button')]
+      .find(b => b.querySelector('span').textContent === name);
+    [...document.querySelectorAll('#palette-tools button')].find(b=>b.textContent==='Show all').click();
+    paletteButton(savedName).click();
+    if ($('#palette-tools [aria-invalid=true]') || $('#save').disabled) {
+      throw new Error('Switching palettes must clear the old field error');
+    }
+    paletteButton(original[0].name).click();
 
     // Delete
     const delBtn = [...document.querySelectorAll('#palette-tools button')].find(b => b.textContent === 'Delete');
@@ -536,7 +594,6 @@ try {
     confirmBtn.click();
     await settle();
 
-    [...document.querySelectorAll('#palette-tools button')].find(b=>b.textContent==='Show all').click();
     const remainingName=native.previews.at(-1).userPalettes[0].name;
     [...document.querySelectorAll('#palette-grid button')].find(b=>b.querySelector('span').textContent===remainingName).click();await settle();
     delBtn.click();await settle();confirmBtn.click();await settle();
@@ -546,7 +603,7 @@ try {
       throw new Error('Deleted user palette was not removed from saved settings');
     }
 
-    return 'PASS: user-palette-flow (create, edit, preview, save, reload, export, import, delete)';
+    return 'PASS: user-palette-flow (preview, validation, Save, Ctrl+S, Close → Save, correction, Revert, Discard/reopen, export, import, switch, delete)';
   })()`);
   executedRegressions.push({ name: 'user-palette-flow', result: resUserPaletteFlow });
 

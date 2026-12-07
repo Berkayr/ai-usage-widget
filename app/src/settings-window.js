@@ -187,7 +187,7 @@ function changed() {
                      !equalSettings(providers, savedProviders) ||
                      autostart !== savedAutostart || historyChanges() > 0 ||
                      !!$('#webhook-url').value?.trim() || $('#webhook-remove').checked ||
-                     resetGrantsChanges() > 0);
+                     resetGrantsChanges() > 0 || paletteTools.invalid);
 }
 function mark() {
   const count = saved ? widgetChangeCount(rootDraft, saved) +
@@ -195,22 +195,24 @@ function mark() {
       Number(autostart !== savedAutostart) + historyChanges() +
       Number(!!$('#webhook-url').value.trim() || $('#webhook-remove').checked) +
       resetGrantsChanges() : 0;
-  const dirty = count > 0;
+  const invalidPalette = paletteTools.invalid;
+  const dirty = count > 0 || invalidPalette;
   if (dirty)
     saveMessage = '';
   $('#revert').disabled = panel.inert || !dirty;
-  $('#save').disabled = panel.inert || !dirty;
+  $('#save').disabled = panel.inert || !dirty || invalidPalette;
   const status = $('#status');
   status.textContent =
       loadingSession ? 'Loading settings…'
       : saving
           ? 'Saving…'
+          : invalidPalette ? 'Correct the marked palette fields before saving.'
           : saveFailure ||
                 (dirty ? `${count} unsaved changes`
                        : saveMessage || 'Changes preview live on the widget');
   status.dataset.state = loadingSession ? 'loading'
                          : saving      ? 'saving'
-                         : saveFailure ? 'failure'
+                         : saveFailure || invalidPalette ? 'failure'
                          : dirty       ? 'dirty'
                          : saveMessage ? 'success'
                                        : 'clean';
@@ -578,7 +580,7 @@ $('#limits-reset-auto').onclick = () => {
   draft.showExtraWindows = false;
   update();
 };
-const paletteTools = paletteEditor(() => draft, () => themes.find(t => t.id === draft.theme), update);
+const paletteTools = paletteEditor(() => draft, () => themes.find(t => t.id === draft.theme), update, mark);
 sectionBlock(sections.colors, 'Appearance', [ control('appearance') ]);
 control('appearance').firstChild.textContent = 'Appearance';
 sectionBlock(sections.colors, 'Palette', [ paletteGrid, paletteTools.element ]);
@@ -1360,6 +1362,11 @@ function populateMonitors() {
 async function save() {
   if (panel.inert || !changed())
     return false;
+  if (paletteTools.invalid) {
+    $('[data-category="colors"]').click();
+    paletteTools.focusInvalid();
+    return false;
+  }
   if (positionBefore) {
     error('Save or cancel placement first.');
     return false;
@@ -1527,6 +1534,7 @@ $('#revert').onclick = async () => {
   rootDraft = structuredClone(saved);
   if (selectedWidget !== 'main' && !rootDraft.widgets?.some(w => w.id === selectedWidget)) selectedWidget = 'main';
   draft = effectiveWidget(rootDraft, selectedWidget);
+  paletteTools.reset();
   providers = structuredClone(savedProviders);
   autostart = savedAutostart;
   localHistory = {...savedLocalHistory};
@@ -1570,6 +1578,7 @@ $('#close-discard').onclick = async () => {
     $('#webhook-remove').checked = false;
     rootDraft = structuredClone(saved);
     providers = structuredClone(savedProviders);
+    paletteTools.reset();
     await restorePreviews();
     await close();
   } catch (e) {
@@ -1615,6 +1624,7 @@ async function loadSession() {
 }
 async function readSession() {
   $('#close-prompt').hidden = true;
+  paletteTools.reset();
   positionBefore = null;
   drag = null;
   saveMessage = '';
@@ -1744,6 +1754,7 @@ async function readSession() {
 function selectWidget(id) {
   if (panel.inert) return;
   if (positionBefore) cancelPlacement();
+  if (selectedWidget !== id) paletteTools.reset();
   selectedWidget = id;
   positionBefore = null;
   drag = null;
