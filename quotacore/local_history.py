@@ -65,7 +65,8 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
     heatmap = [[0] * 24 for _ in range(7)]
     today_hourly = [0] * 24
     total_cost = 0.0
-    unpriced = 0
+    unpriced_by_day: Counter[str] = Counter()
+
     for stamp, model, machine, inp, out, read, write, five, hour, fast in messages:
         if is_private_model_label(model):
             model = "unknown"
@@ -83,7 +84,7 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
                 cost *= 2
             total_cost += cost
         else:
-            unpriced += tokens
+            unpriced_by_day[key] += tokens
         d = daily[key]
         d[0] += tokens; d[1] += inp; d[2] += out; d[3] += read; d[4] += write
         d[7][machine] += tokens
@@ -103,13 +104,13 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
         "computed_at": now.isoformat(), "prices_as_of": "2026-10-06" if priced else None, "currency": "USD",
         "daily": [{"date": day, "tokens": v[0], "input": v[1], "output": v[2], "cache_read": v[3],
                    "cache_write": v[4], "cost": round(v[5], 2) if v[6] else None,
-                   "by_machine": dict(sorted(v[7].items()))}
+                   "by_machine": dict(sorted(v[7].items())), "unpriced_tokens": unpriced_by_day[day]}
                   for day, v in sorted(daily.items())],
         "models": [{"model": name, "tokens": v[0], "cost": round(v[1], 2) if v[2] else None}
                    for name, v in sorted(models.items(), key=lambda pair: (-pair[1][0], pair[0]))],
         "heatmap": heatmap, "today_hourly": today_hourly,
         "totals": {"tokens": sum(v[0] for v in daily.values()),
-                   "cost": round(total_cost, 2) if priced else None, "unpriced_tokens": unpriced},
+                   "cost": round(total_cost, 2) if priced else None, "unpriced_tokens": sum(unpriced_by_day.values())},
     }
 
 

@@ -393,6 +393,31 @@ test('history price uses only the selected range and preserves a measured zero',
   });
 });
 
+test('history price discloses excluded tokens only in the selected range', () => withFakeDom(() => {
+  const today = {date:'2026-11-24', tokens:100, cost:0, unpriced_tokens:0};
+  const yesterday = {date:'2026-11-23', tokens:40, cost:null, unpriced_tokens:40};
+  const history = {scope:'local', missing_days_unknown:true, daily:[today], totals:{unpriced_tokens:40}};
+  const providers = [{id:'claude',history}];
+  const {widget,root} = buildShell(providers);
+  const priceLine = (days, historyCost = true) => {
+    mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+      historyPanelOpen:true,historyCost},{days},()=>{},()=>{},NOW);
+    return widget.querySelector('.history-body').innerHTML.match(/<p class="history-price"[^>]*>(.*?)<\/p>/)?.[1];
+  };
+  assert.equal(priceLine(1), '≈ $0.00 at API prices');
+  assert.equal(priceLine(7), '≈ $0.00 at API prices');
+  history.daily.unshift(yesterday);
+  assert.equal(priceLine(7), '≈ $0.00 at API prices · priced tokens only');
+  today.unpriced_tokens = 20;
+  assert.equal(priceLine(1), '≈ $0.00 at API prices · priced tokens only');
+  assert.equal(priceLine(1,false), undefined);
+  delete today.unpriced_tokens;
+  assert.equal(priceLine(1), '≈ $0.00 at API prices · coverage unknown');
+  assert.equal(priceLine(7), '≈ $0.00 at API prices · priced tokens only');
+  today.cost = null;
+  assert.equal(priceLine(7), undefined);
+}));
+
 test('usage history keeps daily totals and valid breakdown rows beside malformed data', () => {
   withFakeDom(() => {
     const history = {scope:'local', daily:[{date:'2026-11-24', tokens:100, by_machine:{a:40, b:60}}]};

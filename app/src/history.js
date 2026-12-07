@@ -193,8 +193,13 @@ function bindDayDetails(body, tools, state, active) {
     (button.disabled ? tabStop : button).focus({preventScroll:true});
   }
 }
-function price(value, history) {
-  return `<p class="history-price" title="Estimated API price equivalent, not your actual bill. Prices as of ${esc(history.prices_as_of || 'unknown')}; unpriced tokens may be excluded.">≈ ${formatMoney(value)} at API prices</p>`;
+function price(rows, history) {
+  if (!rows.some(d=>Number.isFinite(d.cost))) return '';
+  const value = rows.reduce((sum,d)=>sum+number(d.cost),0);
+  const coverage = rows.some(d=>number(d.unpriced_tokens)>0) ? ' · priced tokens only'
+    : rows.some(d=>(number(d.tokens)>0 || Number.isFinite(d.cost)) && d.unpriced_tokens !== 0)
+      ? ' · coverage unknown' : '';
+  return `<p class="history-price" title="Estimated API price equivalent, not your actual bill. Prices as of ${esc(history.prices_as_of || 'unknown')}; unpriced tokens may be excluded.">≈ ${formatMoney(value)} at API prices${coverage}</p>`;
 }
 // Gemini history has no price table (cost is null), so only the source label differs from Claude's.
 const localLabel = history => ({
@@ -331,7 +336,7 @@ function details(history, settings, days, panel, now) {
     return `<span style="--history-series:${color(providerIndex(p,i))}">${label} · ${value}</span>`;
   }).join('')}</div>`;
   const selectedRows = rows.slice(-days);
-  if (settings.historyCost && history.scope === 'local' && selectedRows.some(d=>Number.isFinite(d.cost))) html += price(selectedRows.reduce((s,d)=>s+number(d.cost),0),history);
+  if (settings.historyCost && history.scope === 'local') html += price(selectedRows,history);
   const machines = visibleMachines(history,settings.historyMachines);
   if (machineChart && machines.length) {
     html += `<p class="history-note">Recorded tokens in chart range</p><div class="history-legend">${machines.map((m,i)=>{

@@ -66,6 +66,21 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.assertEqual(result["totals"]["unpriced_tokens"], 7)
         self.assertIsNone(next(m["cost"] for m in result["models"] if m["model"] == "unknown-model"))
 
+    def test_daily_price_coverage_includes_only_that_days_unpriced_tokens(self):
+        now = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        path = self.add("a.jsonl", [
+            self.row(usage={"input_tokens": 1_000_000}),
+            self.row("u", "u", model="unknown-model", usage={"input_tokens": 7}),
+            self.row("v", "v", stamp="2026-11-08T10:00:00Z", model="unknown-model",
+                     usage={"output_tokens": 11}),
+            self.row("w", "w", stamp="2026-11-07T10:00:00Z", usage={"input_tokens": 1}),
+        ])
+        os.utime(path, (now.timestamp(), now.timestamp()))
+        result = claude_history(now, self.root)
+        self.assertEqual([(row["cost"], row.get("unpriced_tokens")) for row in result["daily"]],
+                         [(0.0, 0), (None, 11), (4.0, 7)])
+        self.assertEqual(result["totals"]["unpriced_tokens"], 18)
+
     def test_inconsistent_cache_breakdown_does_not_replace_valid_streaming_row(self):
         valid = self.row(usage={"output_tokens": 20, "cache_creation_input_tokens": 100_000})
         invalid = self.row(usage={
