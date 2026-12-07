@@ -955,3 +955,29 @@ test('Usage history browser behavior', async t => {
   for(const p of previews){assert.ok(p.text.trim() && p.width>0 && p.height>0,p.id);if(p.id==='aurora')assert.notEqual(p.gradient,'none');}
   await capture('theme-previews');console.log('PASS: seven theme previews; Aurora gradient preserved');
 });
+
+test('History panel keeps keyboard focus across redraws', async t => {
+  const sample=JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json',import.meta.url)));
+  const b=await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
+  await b.cdp('Page.bringToFront');
+  await b.evaluate(`(async () => {
+    await __AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)});
+    await __AI_USAGE_DEMO__.setSettings({historyEnabled:true,historyMode:'panel',historyPanelLayout:'single',historyPanelOpen:true});
+  })()`);
+  const range = label => `[...document.querySelectorAll('.history-controls button')].find(button=>button.title===${JSON.stringify(label)})`;
+  await b.evaluate(`${range('30 days')}.click(); ${range('7 days')}.focus()`);
+  await b.cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',text:'\r',code:'Enter',windowsVirtualKeyCode:13});
+  await b.cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  assert.ok(await b.evaluate(`document.activeElement===${range('7 days')} && document.activeElement.getAttribute('aria-pressed')==='true'`), 'Keyboard range change keeps focus on its button');
+  await b.evaluate(`(() => {
+    const select=document.querySelector('.history-controls select');
+    select.focus(); select.value='claude'; select.dispatchEvent(new Event('change'));
+  })()`);
+  assert.ok(await b.evaluate(`document.activeElement===document.querySelector('.history-controls select') && document.activeElement.value==='claude'`), 'Provider change keeps focus on its select');
+  await b.evaluate(`__AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)})`);
+  assert.ok(await b.evaluate(`document.activeElement===document.querySelector('.history-controls select')`), 'Snapshot redraw keeps focus on the select');
+  await b.evaluate(`(document.querySelector('#gear').focus(), __AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)}))`);
+  assert.ok(await b.evaluate(`document.activeElement===document.querySelector('#gear')`), 'Panel redraw leaves outside focus alone');
+});

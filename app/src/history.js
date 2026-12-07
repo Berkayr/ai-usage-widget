@@ -453,7 +453,9 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
   const combined = tokenProviders.length >= 2 ? aggregateHistory(tokenProviders,maxHistoryDays,now) : null;
   const oldChart = oldPanel?.querySelector('.history-day-chart');
   const oldBody = oldPanel?.querySelector('.history-body');
-  const active = oldChart && oldBody.contains(document.activeElement) ? document.activeElement : null;
+  const focused = document.activeElement;
+  const activeControl = oldPanel?.querySelector('.history-controls')?.contains(focused) ? focused : null;
+  const active = oldChart && oldBody.contains(focused) ? focused : null;
   const panel=document.createElement('aside'); panel.className='history-panel'; panel.setAttribute('aria-label','Usage history');
   const controls=document.createElement('div'); controls.className='history-controls';
   const stacked=settings.historyPanelLayout !== 'single';
@@ -498,6 +500,11 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
   oldPanel?.remove();
   widget.append(panel);
   bindDayDetails(body, allHistory?.tools, state, active);
+  if (activeControl) {
+    const nextControl = activeControl.matches('select') ? controls.querySelector('select')
+      : [...controls.querySelectorAll('button')].find(button => button.title === activeControl.title);
+    nextControl?.focus({preventScroll:true});
+  }
   if (scrollTop) body.scrollTop = scrollTop;
   return panel;
 }
