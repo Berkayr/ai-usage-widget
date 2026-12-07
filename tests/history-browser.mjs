@@ -565,6 +565,47 @@ test('Usage history browser behavior', async t => {
     assert.equal(state.open,key===' ',JSON.stringify(state));assert.equal(state.focus,'history-toggle');assert.equal(state.label,key===' '?'Close usage history':'Open usage history');
   }
   console.log('PASS: 17 themes at both edges, open/closed button insets, target size, no overlaps; stacked sections and hidden selector');
+  console.log(await b.evaluate(`(async()=>{
+    const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const saved=__AI_USAGE_DEMO__.getSettings();
+    const snapshot=${JSON.stringify(sample)};
+    const history=snapshot.providers.find(p=>p.id==='claude').history;
+    const dateKey=offset=>{
+      const day=new Date();day.setDate(day.getDate()-offset);
+      return [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+    };
+    history.machines=[{id:'Windows fixture',tokens:90},{id:'Linux fixture',tokens:10}];
+    history.daily=[{date:dateKey(16),tokens:90,by_machine:{'Windows fixture':90}},
+      {date:dateKey(0),tokens:10,by_machine:{'Linux fixture':10}}];
+    history.today_hourly=[10,...Array(23).fill(0)];
+    delete history.computed_at;
+    await __AI_USAGE_DEMO__.setSnapshot(snapshot);
+    const range=async label=>{
+      [...document.querySelectorAll('.history-controls button')].find(b=>b.title===label).click();await wait();
+    };
+    for (const historyPanelLayout of ['stacked','single']) {
+      await __AI_USAGE_DEMO__.setSettings({historyPanelLayout,historyMode:'panel',historyPanelOpen:true,historyMachines:true});await wait();
+      const scope=()=>document.querySelector(historyPanelLayout==='stacked'?'.history-section[data-history-provider=claude]':'.history-body');
+      if (historyPanelLayout==='single') {
+        const select=document.querySelector('.history-controls select');
+        select.value='claude';select.dispatchEvent(new Event('change'));await wait();
+      }
+      const legend=()=>[...scope().querySelectorAll('.history-legend span')].map(e=>e.textContent).filter(text=>text.includes(' fixture ·')).join(' | ');
+      await range('30 days');
+      if (legend()!=='Windows fixture · 90 | Linux fixture · 10') throw Error('Computer key must include the plotted older day');
+      await range('7 days');
+      if (legend()!=='Windows fixture · 0 | Linux fixture · 10') throw Error('Computer key must use the selected chart range');
+      const totals=[...scope().querySelectorAll('h3')].find(h=>h.textContent==='Computers · all available history');
+      if (totals?.nextElementSibling?.textContent!=='Windows fixture · 90') throw Error('All-history computer total changed');
+      await range('Today');
+      if (legend() || !scope().querySelector('[aria-label="Today by local hour"]')) throw Error('Hourly chart must not have a computer key');
+      if (historyPanelLayout==='stacked' && !document.querySelector('[data-history-provider=all] .history-legend span')) throw Error('All tools must retain its provider key');
+    }
+    await __AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)});
+    await __AI_USAGE_DEMO__.setSettings({historyPanelLayout:saved.historyPanelLayout,historyMachines:saved.historyMachines});await wait();
+    await range('7 days');
+    return 'PASS: computer key matches 30-day and 7-day charts and is omitted for hourly charts';
+  })()`));
   // Use a sparse synthetic history to check that gaps and long ranges survive the real UI.
   const checkCodexRange=async (label,days)=>b.evaluate(`(async()=>{
     const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));

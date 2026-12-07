@@ -250,13 +250,16 @@ function details(history, settings, days, panel, now) {
   const rangeTotals=[['7d',rows.slice(-7)],['30d',rows.slice(-30)]];
   if (days > 30) rangeTotals.push([historyRanges.get(days)?.[0],rows]);
   const selectable = panel && days > 1 && Boolean(history.tools);
-  let chart;
+  let chart, machineChart = false;
   if (days === 1 && history.tools && todayHourly(history,now)) chart=allHourlyBars(history,now);
   else if (days === 1 && todayHourly(history,now)) chart=hourlyBars(history,now);
   else if (days === 1 && (history.local || history.scope === 'account')) {
     chart=`<p class="history-today">${today[0].tokens == null ? dayTotal : formatTokens(sum(today))+' tokens today'}</p>`;
   } else if (days === 1 && history.scope === 'local') chart=hourlyBars(history,now);
-  else chart=bars(history,days,settings.historyMachines,now,selectable);
+  else {
+    chart=bars(history,days,settings.historyMachines,now,selectable);
+    machineChart = !history.tools;
+  }
   if (selectable) chart += `<div class="history-day-details" hidden>
     <div class="history-day-summary" aria-live="polite"></div>
     <div class="history-day-nav">
@@ -278,7 +281,12 @@ function details(history, settings, days, panel, now) {
   const selectedRows = rows.slice(-days);
   if (settings.historyCost && history.scope === 'local' && selectedRows.some(d=>Number.isFinite(d.cost))) html += price(selectedRows.reduce((s,d)=>s+number(d.cost),0),history);
   const machines = visibleMachines(history,settings.historyMachines);
-  if (machines.length) html += `<div class="history-legend">${machines.map((m,i)=>`<span style="--history-series:${color(i)}">${esc(m.id)} · ${formatTokens(m.tokens)}</span>`).join('')}</div>`;
+  if (machineChart && machines.length) {
+    html += `<p class="history-note">Recorded tokens in chart range</p><div class="history-legend">${machines.map((m,i)=>{
+      const tokens = selectedRows.reduce((total,row)=>total + (row.tokens == null ? 0 : number(row.by_machine?.[m.id])),0);
+      return `<span style="--history-series:${color(i)}">${esc(m.id)} · ${formatTokens(tokens)}</span>`;
+    }).join('')}</div>`;
+  }
   const models = settings.historyModels ? namedRows(history.models, 'model') : [];
   if (models.length) {
     const total = Math.max(1,sum(models));
