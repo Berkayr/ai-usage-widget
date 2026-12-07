@@ -452,7 +452,8 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
   select.value = [...choices].find(([, p]) => p === provider)[0];
   select.onchange = () => { state.provider = choices.get(select.value)?.id; redraw(); };
   if (!stacked) controls.append(select);
-  if (tokenProviders.length) for (const [rangeDays, [label, compactLabel]] of historyRanges) {
+  const hasTokenChart = stacked ? tokenProviders.length > 0 : provider.id === 'all' || hasHistory(provider);
+  if (hasTokenChart) for (const [rangeDays, [label, compactLabel]] of historyRanges) {
     const button = document.createElement('button');
     button.textContent = button.title = label;
     button.dataset.compactLabel = compactLabel;

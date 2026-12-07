@@ -807,6 +807,42 @@ test('Usage history browser behavior', async t => {
   }
   console.log(`PASS: quota-only history panel across ${themes.length * 2} theme/appearance combinations`);
 
+  await b.evaluate(`(async () => {
+    const snapshot = ${JSON.stringify(sample)};
+    const day = ${JSON.stringify(sampleDay)};
+    const claude = snapshot.providers.find(provider => provider.id === 'claude');
+    const codex = snapshot.providers.find(provider => provider.id === 'codex');
+    claude.quota_history = {as_of: day, daily_peaks: [{date: day, used_percent: 67}]};
+    delete claude.history;
+    codex.quota_history = claude.quota_history;
+    snapshot.providers = [claude, codex];
+    await __AI_USAGE_DEMO__.setSnapshot(snapshot);
+    const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const choose = async id => {
+      const selector = document.querySelector('.history-controls select');
+      selector.value = id;
+      if (selector.value !== id) throw Error('Missing history provider: ' + id);
+      selector.dispatchEvent(new Event('change', {bubbles:true}));
+      await wait();
+    };
+    const range = title => [...document.querySelectorAll('.history-controls button')].find(button => button.title === title);
+    const bars = () => document.querySelectorAll('.history-body .history-bar').length;
+    await choose('codex');
+    range('30 days').click();
+    await wait();
+    await choose('claude');
+    if (!document.querySelector('.history-body .history-quota') || range('7 days') || bars()) {
+      throw Error('A fixed quota summary must not offer token ranges');
+    }
+    await choose('codex');
+    if (bars() !== 30 || !document.querySelector('.history-body .history-quota')) {
+      throw Error('Switching through quota history must preserve the token range and mixed provider summary');
+    }
+    range('7 days').click();
+    await wait();
+    if (bars() !== 7) throw Error('Token range must still change the token chart');
+  })()`);
+
   await b.navigate('/?sample=a1','window.__AI_USAGE_DEMO__');
   await b.evaluate(`(async () => {
     const snapshot = ${JSON.stringify(sample)};
