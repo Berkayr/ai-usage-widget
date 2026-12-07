@@ -74,7 +74,7 @@ checksum validation until reviewed release artifacts exist. Before publication:
 
 1. Obtain the intended source archive / AppImage from the reviewed release and verify its provenance.
 2. Calculate `sha256sum <artifact>` and replace each placeholder with that exact 64-digit digest; review source filenames and versions too.
-3. Run `python3 packaging/check-release.py`; it must exit 0. It currently exits 1 for unpublished drafts, by design.
+3. Run `python3 packaging/check-release.py` from the repository root. It checks both top-level drafts and `aur/ai-usage-widget-bin/PKGBUILD`. Missing recipes or invalid checksums block publication.
 4. Run `makepkg --verifysource` for each recipe against the actual artifacts, then perform a clean package build.
 
 CI warns if `SKIP` is reintroduced. Do not replace a placeholder with `SKIP` or

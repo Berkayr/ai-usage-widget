@@ -447,6 +447,37 @@ class WindowsAclTests(unittest.TestCase):
                 kernel.LocalFree(descriptor)
 
 class PackagingGateTests(unittest.TestCase):
+    def test_default_gate_checks_nested_binary_recipe(self):
+        import shutil
+        import subprocess
+
+        gate = Path(__file__).resolve().parents[1] / "packaging" / "check-release.py"
+        with tempfile.TemporaryDirectory() as root:
+            staging = Path(root) / "packaging"
+            binary = staging / "aur" / "ai-usage-widget-bin" / "PKGBUILD"
+            binary.parent.mkdir(parents=True)
+            shutil.copyfile(gate, staging / gate.name)
+            valid = "sha256sums=('" + "a" * 64 + "')\n"
+            for name in ("PKGBUILD", "PKGBUILD-bin"):
+                (staging / "aur" / name).write_text(valid, encoding="utf-8")
+
+            for content, expected in (("sha256sums=('SKIP')\n", 1), (None, 1), (valid, 0)):
+                with self.subTest(content=content):
+                    if content is None:
+                        binary.unlink(missing_ok=True)
+                    else:
+                        binary.write_text(content, encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, "packaging/check-release.py"], cwd=root,
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    if expected:
+                        self.assertIn("ai-usage-widget-bin", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                    else:
+                        self.assertEqual(result.stderr, "")
+
     def test_rejects_skip_and_placeholder_but_accepts_verified_shape(self):
         import subprocess
         gate = Path(__file__).resolve().parents[1]/"packaging"/"check-release.py"
