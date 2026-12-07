@@ -177,7 +177,8 @@
 @media (forced-colors:active){
   #widget .history-controls [aria-pressed=true]{border-color:Highlight}
   .history-quota-peaks li:focus-visible{outline-color:Highlight;forced-color-adjust:none}
-  .history-bar i,.history-model-bar i,.history-heat i,.history-legend span::before,.history-quota-peaks i:not(.history-quota-peak-empty){
+  .history-bar i,.history-model-bar i,.history-heat i,.history-legend span::before,
+  .history-quota-peaks i:not(.history-quota-peak-empty),.history-day-chart [aria-pressed=true]::after{
     background:CanvasText;forced-color-adjust:none;
   }
 }

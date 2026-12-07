@@ -168,6 +168,50 @@ function historyAppearance(panel, root, {contrast, rgba, surface}) {
   };
 }
 
+function dayMarkerAppearance({contrast, rgba, surface}) {
+  const panel = document.querySelector('.history-panel');
+  const days = [...panel.querySelectorAll('.history-day-chart [data-day]')].slice(-2).reverse();
+  const highlight = document.createElement('span');
+  highlight.style.cssText = 'background:Highlight;forced-color-adjust:none';
+  document.body.append(highlight);
+  const highlightColor = getComputedStyle(highlight).backgroundColor;
+  highlight.remove();
+  const range = panel.querySelector('.history-controls button[aria-pressed=true]');
+  return {
+    forced: matchMedia('(forced-colors: active)').matches,
+    rangeHighlighted: getComputedStyle(range).borderTopColor === highlightColor,
+    days: days.map((day, i) => {
+      day.click();
+      const marker = getComputedStyle(day, '::after');
+      const ground = surface(day);
+      const paint = rgba(marker.backgroundColor);
+      const ink = ground.map((v, j) => paint[j] * paint[3] + v * (1 - paint[3]));
+      return {
+        date: day.dataset.day,
+        pressed: panel.querySelector('.history-day-chart [aria-pressed=true]')?.dataset.day,
+        detail: panel.querySelector('.history-day-details time')?.dateTime,
+        height: parseFloat(marker.height),
+        previousMarker: getComputedStyle(days[1 - i], '::after').content,
+        ratio: contrast(ink, ground),
+      };
+    }),
+  };
+}
+
+function checkDayMarkerAppearance(result, forced, scene) {
+  assert.equal(result.forced, forced, scene);
+  if (forced) assert.ok(result.rangeHighlighted, `${scene}: selected range uses Highlight`);
+  assert.equal(result.days.length, 2, scene);
+  assert.notEqual(result.days[0].date, result.days[1].date, scene);
+  for (const {date, pressed, detail, height, previousMarker, ratio} of result.days) {
+    assert.equal(pressed, date, scene);
+    assert.equal(detail, date, scene);
+    assert.ok(height >= 3, `${scene}/${date}: selection marker has visible height`);
+    assert.equal(previousMarker, 'none', `${scene}: the other day must not have a marker`);
+    assert.ok(ratio >= 3, `${scene}/${date}: selection marker contrast ${ratio.toFixed(2)}:1 < 3:1`);
+  }
+}
+
 function checkHistoryAppearance(result, scene, solid = false) {
   if (result.panelAlpha !== null) {
     if (solid) {
@@ -429,8 +473,23 @@ test('Usage history browser behavior', async t => {
       checkHistoryAppearance(result, `liquid-glass/${appearance}/${feature.name}`, true);
     }
   }
-  await b.evaluate("__AI_USAGE_DEMO__.setSettings({colorMode:'calm'}); document.body.style.background = ''");
   console.log('PASS: 8 Clear Glass fallback scenes in light and dark');
+  for (const forced of [false, true]) {
+    await b.cdp('Emulation.setEmulatedMedia',{features:forced ? [{name:'forced-colors',value:'active'}] : []});
+    for (const appearance of ['light','dark']) {
+      const result = await b.evaluate(`(async () => {
+        await __AI_USAGE_DEMO__.setSettings({theme:'liquid-glass',appearance:${JSON.stringify(appearance)},
+          colorMode:'calm',historyPanelLayout:'single',historyPanelOpen:true});
+        return (${dayMarkerAppearance.toString()})(await import(${JSON.stringify(contrastModule)}));
+      })()`);
+      checkDayMarkerAppearance(result, forced, `liquid-glass/${appearance}/${forced ? 'forced' : 'normal'}`);
+    }
+  }
+  await b.cdp('Emulation.setEmulatedMedia',{features:[]});
+  await b.evaluate(`(async () => {
+    await __AI_USAGE_DEMO__.setSettings({appearance:'dark',historyPanelLayout:'stacked'});
+    document.body.style.background = '';
+  })()`);
   console.log(await b.evaluate(`(async()=>{
     const snapshot=${JSON.stringify(sample)};snapshot.providers=snapshot.providers.slice(0,2);
     await __AI_USAGE_DEMO__.setSnapshot(snapshot);
