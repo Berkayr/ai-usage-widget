@@ -31,6 +31,8 @@ carry optional ``credit_expiries`` (sorted future UTC ISO 8601 dates),
 ``expires_at`` (earliest upcoming expiry), and an additive ``grants`` list of
 ``{"label": str, "left": int, "total": int, "ends_at": str, "usable_now": bool}``
 entries when reported by opt-in provider endpoints such as Claude reset grants.
+Claude entries also carry ``paused`` (boolean, absent in older snapshots); a
+paused grant is excluded from the available count and summary expiries.
 """
 from __future__ import annotations
 

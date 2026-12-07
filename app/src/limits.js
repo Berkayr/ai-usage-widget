@@ -48,6 +48,11 @@ export function expiryCountdown(isoDate, now = Date.now()) {
   return `expires in ${Math.max(1, minutes)}m`;
 }
 
+function hasActiveGrantCredits(grant) {
+  return grant && typeof grant === 'object' && grant.paused !== true
+    && Number.isSafeInteger(grant.left) && grant.left > 0;
+}
+
 export function soonestResetCreditExpiry(meter, now = Date.now()) {
   if (!meter || typeof meter !== 'object') return null;
   let soonestStamp = Infinity;
@@ -62,9 +67,7 @@ export function soonestResetCreditExpiry(meter, now = Date.now()) {
   };
   if (Array.isArray(meter.grants) && meter.grants.length) {
     for (const grant of meter.grants) {
-      if (!grant || typeof grant !== 'object') continue;
-      if (!Number.isSafeInteger(grant.left) || grant.left <= 0) continue;
-      consider(grant.ends_at);
+      if (hasActiveGrantCredits(grant)) consider(grant.ends_at);
     }
     return soonestIso;
   }
@@ -78,14 +81,14 @@ export function soonestResetCreditExpiry(meter, now = Date.now()) {
 export function resetCreditExpiryList(meter, now = Date.now(), {includeDistant = false} = {}) {
   if (!meter || typeof meter !== 'object') return [];
   const expiries = [];
-  const add = value => {
+  const add = (value, count = 1) => {
     if (typeof value !== 'string') return;
     const stamp = Date.parse(value);
-    if (Number.isFinite(stamp) && stamp > now) expiries.push({at: value, stamp});
+    if (Number.isFinite(stamp) && stamp > now) expiries.push({at: value, stamp, count});
   };
   if (Array.isArray(meter.grants) && meter.grants.length) {
     for (const grant of meter.grants) {
-      if (grant && Number.isSafeInteger(grant.left) && grant.left > 0) add(grant.ends_at);
+      if (hasActiveGrantCredits(grant)) add(grant.ends_at, grant.left);
     }
   } else {
     if (Array.isArray(meter.credit_expiries) && meter.credit_expiries.length) {
@@ -96,8 +99,8 @@ export function resetCreditExpiryList(meter, now = Date.now(), {includeDistant =
   const grouped = [];
   for (const expiry of expiries) {
     const previous = grouped[grouped.length - 1];
-    if (previous && Date.parse(previous.at) === expiry.stamp) previous.count++;
-    else grouped.push({at: expiry.at, count: 1, level: expiryLevel(expiry.at, now)});
+    if (previous && Date.parse(previous.at) === expiry.stamp) previous.count += expiry.count;
+    else grouped.push({at: expiry.at, count: expiry.count, level: expiryLevel(expiry.at, now)});
   }
   return includeDistant ? grouped : grouped.filter((entry, index) => index === 0 || entry.level !== null);
 }

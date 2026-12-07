@@ -434,6 +434,28 @@ test('resetCreditExpiryList groups equal grants and lists only the nearest plus 
   assert.deepEqual(resetCreditExpiryList(meter([at(-1), at(0)]), now), []);
 });
 
+test('reset credit expiries sum active rights sharing an instant', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const at = '2026-12-11T00:00:00Z';
+  const meter = {grants: [
+    {left: 2, ends_at: at, paused: false, usable_now: false},
+    {left: 1, ends_at: '2026-12-11T01:00:00+01:00', paused: false},
+    {left: 0, ends_at: at, paused: false},
+  ]};
+  assert.deepEqual(resetCreditExpiryList(meter, now), [{at, count: 3, level: 'danger'}]);
+});
+
+test('paused grants do not set the earliest expiry or add to grouped counts', () => {
+  const now = Date.parse('2026-12-06T00:00:00Z');
+  const active = {left: 1, ends_at: '2026-12-15T00:00:00Z', usable_now: false};
+  const paused = {left: 2, ends_at: '2026-12-08T00:00:00Z', paused: true};
+  const meter = {grants: [paused, active, {...paused, ends_at: active.ends_at}]};
+  assert.equal(soonestResetCreditExpiry(meter, now), active.ends_at);
+  assert.deepEqual(resetCreditExpiryList(meter, now), [{at: active.ends_at, count: 1, level: 'warn'}]);
+  assert.equal(soonestResetCreditExpiry({grants: [paused]}, now), null);
+  assert.deepEqual(resetCreditExpiryList({grants: [paused]}, now), []);
+});
+
 test('render.js badge carries data-expiry for 5-day (danger) and 10-day (warn) grants', () => {
   const now = Date.parse('2026-12-06T00:00:00Z');
   const day = 24 * 3600 * 1000;

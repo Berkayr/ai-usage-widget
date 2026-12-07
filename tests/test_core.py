@@ -251,6 +251,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(meter["remaining"], 2)
         self.assertEqual(meter["credit_expiries"], ["2027-01-15T00:00:00+00:00"])
         self.assertEqual(len(meter["grants"]), 3)
+        self.assertEqual([grant["paused"] for grant in meter["grants"]], [True, False, False])
         self.assertEqual(len(meter["grants"][-1]["label"]), 120)
 
     def test_cli_reset_grants_on_off_and_provider_config(self):

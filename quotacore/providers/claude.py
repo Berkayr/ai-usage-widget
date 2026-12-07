@@ -162,6 +162,7 @@ def reset_grant_meter(payload: Any, captured_at: str) -> dict[str, Any] | None:
             "left": left,
             "total": total,
             "ends_at": ends_at,
+            "paused": paused,
             "usable_now": usable_now,
         })
         if not paused and datetime.fromisoformat(ends_at) > now_dt:
