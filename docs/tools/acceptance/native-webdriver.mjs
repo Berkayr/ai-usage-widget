@@ -302,8 +302,8 @@ try {
     // The tray keeps the app alive after its windows close, so quit the old instance
     // like a user would; it must release its WebView2 profile before EdgeDriver relaunches it.
     execFileSync('powershell.exe',['-NoProfile','-Command',
-      "$p = Get-Process -Name ai-usage -ErrorAction SilentlyContinue | Where-Object Path -eq $env:AI_USAGE_NATIVE_EXE; if ($p) { $p | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue; $p | Stop-Process -Force -ErrorAction SilentlyContinue; $p | Wait-Process -Timeout 10 -ErrorAction Stop }"],
-      {env:{...process.env, AI_USAGE_NATIVE_EXE:binary},timeout:20000});
+      "$start = Get-Date; while ($true) { $p = @(Get-Process -Name ai-usage -ErrorAction SilentlyContinue | Where-Object Path -eq $env:AI_USAGE_NATIVE_EXE); if ($p.Count -eq 0) { exit 0 }; $age = ((Get-Date) - $start).TotalSeconds; if ($age -gt 20) { [Console]::Error.WriteLine('ai-usage still running: ' + ($p.Id -join ',')); exit 1 }; if ($age -gt 5) { $p | Stop-Process -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 250 }"],
+      {env:{...process.env, AI_USAGE_NATIVE_EXE:binary},timeout:30000});
   }
   // Restart persistence uses an initialized, idle collector. The periodic refresh
   // otherwise re-reads the enabled providers and replaces the geometry fixture.
