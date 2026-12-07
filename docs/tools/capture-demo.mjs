@@ -179,10 +179,10 @@ try {
     '-tile', '3x2', '-geometry', '+0+0', resolve(temporary, 'themes.png')]);
   generated.push('themes.png');
 
-  const panel = {...wide, theme: 'crisp', title: 'Usage history', layout: 'panel', history: true};
+  const panel = {...wide, theme: 'liquid-glass', title: 'Usage history', layout: 'panel', history: true};
   await still('history', {...panel, appearance: 'dark'});
   await still('history-light', {...panel, appearance: 'light'});
-  frames.push(resolve(temporary, 'history-light.png'));
+  frames.push(resolve(temporary, 'history.png'));
 
   await still('reset-credits', {...wide, theme: 'crisp', title: 'Reset credits', appearance: 'dark',
     credits: true, data: creditSnapshot, subtitle: 'See when each credit expires'});
