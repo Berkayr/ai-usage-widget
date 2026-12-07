@@ -3,7 +3,7 @@
     "Id": "io.github.aiusage.panel",
     "Name": "AI Usage",
     "Description": "AI subscription quotas from the shared quotacore snapshot",
-    "Version": "0.1.0",
+    "Version": "0.2.0",
     "Icon": "office-chart-bar"
   },
   "KPackageStructure": "Plasma/Applet",

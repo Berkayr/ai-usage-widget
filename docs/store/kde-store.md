@@ -20,6 +20,10 @@ The companion AI Usage desktop app for Windows and Linux includes a themed widge
 
 ## Changelog
 
+0.2.0
+
+- The popup grows to show every provider card without scrolling, up to a cap on small screens.
+
 0.1.0
 
 - Compact session and weekly quota display and an expandable view with reset countdowns.
@@ -28,11 +32,12 @@ The companion AI Usage desktop app for Windows and Linux includes a themed widge
 
 ## Screenshot order
 
-1. [Desktop integration](desktop-integration.png) — The companion app’s tray popup above an illustrated Plasma 6 panel.
-2. [Hero](hero.png) — Companion desktop widget with three providers beside an editor.
-3. [Themes](themes.png) — Companion widget in four themes.
-4. [History](history.png) — Companion app token history and quota peaks.
-5. [Reset credits](reset-credits.png) — Companion app Codex expiry countdowns.
-6. [Settings](settings.png) — Companion app Settings in dark appearance.
+1. [Plasma widget](plasma-widget.png) — The panel widget's popup rendered by Plasma 6 with sample data.
+2. [Desktop integration](desktop-integration.png) — The companion app’s tray popup above an illustrated Plasma 6 panel.
+3. [Hero](hero.png) — Companion desktop widget with three providers beside an editor.
+4. [Themes](themes.png) — Companion widget in four themes.
+5. [History](history.png) — Companion app token history and quota peaks.
+6. [Reset credits](reset-credits.png) — Companion app Codex expiry countdowns.
+7. [Settings](settings.png) — Companion app Settings in dark appearance.
 
-Use the descriptions above as screenshot captions to distinguish the Plasma widget from its companion app. [Plasmoid requirements and installation](../../integrations/kde-plasmoid/README.md)
+Upload `integrations/kde-plasmoid` as a `.plasmoid` archive: `cd integrations/kde-plasmoid && zip -r ../../ai-usage-panel-0.2.0.plasmoid metadata.json contents`. Use the descriptions above as screenshot captions to distinguish the Plasma widget from its companion app. [Plasmoid requirements and installation](../../integrations/kde-plasmoid/README.md)

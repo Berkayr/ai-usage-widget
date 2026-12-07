@@ -141,11 +141,9 @@ PlasmoidItem {
     }
     fullRepresentation: ColumnLayout {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 22
-        Layout.minimumHeight: Kirigami.Units.gridUnit * 27
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 16
         Layout.preferredWidth: Kirigami.Units.gridUnit * 22
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 27
-        implicitWidth: Kirigami.Units.gridUnit * 22
-        implicitHeight: Kirigami.Units.gridUnit * 27
+        Layout.preferredHeight: implicitHeight
         spacing: 10
         Controls.Label { text: "AI USAGE  /  USAGE"; font.family: "monospace"; font.bold: true; Layout.margins: 12 }
         Controls.Label {
@@ -157,8 +155,11 @@ PlasmoidItem {
         Controls.ScrollView {
             id: scroll
             Layout.fillWidth: true; Layout.fillHeight: true
+            // Show every provider card without scrolling, capped for small screens.
+            Layout.preferredHeight: Math.min(cards.implicitHeight + topPadding + bottomPadding, Kirigami.Units.gridUnit * 36)
             contentWidth: availableWidth
             ColumnLayout {
+                id: cards
                 width: scroll.availableWidth
                 spacing: 10
                 Repeater {
