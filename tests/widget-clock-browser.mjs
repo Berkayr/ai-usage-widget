@@ -88,14 +88,18 @@ test('the widget clock updates labels in place and sleeps while hidden', async t
   assert.ok(await b.evaluate(reactorActive));
 });
 
-test('reset-credit ticks leave the open Clear Glass history panel in place', async t => {
-  const b = await browser();
-  t.after(() => b.close());
+async function openHistoryWidget(b, creditMinutes) {
   await b.cdp('Emulation.setDeviceMetricsOverride', {
     width: 680, height: 1254, deviceScaleFactor: 1.25, mobile: false,
   });
   await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
-    let now = Date.parse('2026-12-07T08:00:10Z');
+    let now = new Date(2026, 11, 7, 8, 0, 10).getTime();
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', {get: () => hidden});
+    window.setHistoryHidden = value => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
     let timerId = 0;
     const timers = new Map();
     const NativeDate = Date;
@@ -108,14 +112,20 @@ test('reset-credit ticks leave the open Clear Glass history panel in place', asy
       return timerId;
     };
     window.clearTimeout = id => timers.delete(id);
-    window.advanceCreditClock = ms => {
+    window.advanceHistoryClock = ms => {
       now += ms;
       for (const [id, timer] of [...timers])
         if (timer.at <= now && timers.delete(id)) timer.run();
     };
-    (${installHistoryIdleFixture})({creditMinutes: 6});
+    (${installHistoryIdleFixture})({creditMinutes: ${creditMinutes}});
   })()`});
   await b.navigate('/?fixture=history-idle', 'window.historyIdle?.state().quote && historyIdle.counts().render >= 2');
+}
+
+test('reset-credit ticks leave the open Clear Glass history panel in place', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await openHistoryWidget(b, 6);
   const {viewport, history, partial, series, peaks, models, cost, range, credits} = await b.evaluate('historyIdle.state()');
   assert.deepEqual(viewport, [680, 1254, 1.25]);
   assert.ok(history[0] > history[1], 'The history body must scroll');
@@ -133,7 +143,7 @@ test('reset-credit ticks leave the open Clear Glass history panel in place', asy
     return window.historyIdle.counts();
   });
   const tick = ms => b.call(async ms => {
-    window.advanceCreditClock(ms);
+    window.advanceHistoryClock(ms);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return window.historyIdle.counts();
   }, ms);
@@ -151,8 +161,129 @@ test('reset-credit ticks leave the open Clear Glass history panel in place', asy
   assert.equal(await b.evaluate('historyIdle.counts().mountHistory'), baseline.mountHistory);
 
   const expired = await tick(190_000);
-  assert.equal(expired.mountHistory, baseline.mountHistory + 1);
+  assert.equal(expired.render, baseline.render + 1);
+  assert.equal(expired.mountHistory, baseline.mountHistory);
   const remaining = await b.evaluate('historyIdle.state().credits');
   assert.equal(remaining[0], 'Reset credits 3');
   assert.match(remaining[1], /expires in 7m$/);
+});
+
+test('live snapshots preserve the history panel until its inputs change', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await openHistoryWidget(b, 86);
+  const baseline = await b.call(async () => {
+    const panel = document.querySelector('.history-panel');
+    const body = panel.querySelector('.history-body');
+    const selected = panel.querySelectorAll('.history-day-chart button')[28];
+    selected.click();
+    selected.focus({preventScroll: true});
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    body.scrollTop = 42;
+    window.before = {panel, body, selected, day: selected.dataset.day};
+    return {...window.historyIdle.counts(), scrollTop: body.scrollTop};
+  });
+  for (const used of [43, 61]) {
+    const result = await b.call(async used => {
+      window.historyIdle.publish(snapshot => { snapshot.providers[0].windows[0].used_percent = used; });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const {panel, body, selected} = window.before;
+      return {
+        counts: window.historyIdle.counts(),
+        samePanel: panel === document.querySelector('.history-panel'),
+        scrollTop: body.scrollTop, focus: selected === document.activeElement,
+        selected: selected.getAttribute('aria-pressed'),
+        usage: document.querySelector('[data-provider=claude] [data-kind=session] .window-top b').textContent,
+      };
+    }, used);
+    assert.equal(result.usage, `${used}%`);
+    assert.equal(result.counts.mountHistory, baseline.mountHistory);
+    assert.ok(result.samePanel && result.focus);
+    assert.equal(result.scrollTop, baseline.scrollTop);
+    assert.equal(result.selected, 'true');
+  }
+  const changed = await b.call(async () => {
+    window.historyIdle.publish(snapshot => {
+      snapshot.providers[0].history.daily.find(row => row.date === window.before.day).tokens = 9_000_000;
+    });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      counts: window.historyIdle.counts(),
+      replaced: !window.before.panel.isConnected,
+      day: document.querySelector('.history-day-chart [aria-pressed=true]').dataset.day,
+      previousDay: window.before.day,
+      details: document.querySelector('.history-day-summary').textContent,
+    };
+  });
+  assert.ok(changed.replaced);
+  assert.equal(changed.counts.mountHistory, baseline.mountHistory + 1);
+  assert.equal(changed.day, changed.previousDay);
+  assert.match(changed.details, /9,000,000 tokens/);
+});
+
+test('timestamp-only snapshots update SYNC and reschedule staleness without rendering', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await openHistoryWidget(b, 86);
+  const result = await b.call(async () => {
+    const card = document.querySelector('.provider-card');
+    const count = window.historyIdle.counts().render;
+    const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const publish = () => window.historyIdle.publish(snapshot => {
+      snapshot.generated_at = new Date().toISOString();
+      for (const provider of snapshot.providers) {
+        provider.captured_at = snapshot.generated_at;
+        provider.windows[0].captured_at = snapshot.generated_at;
+        provider.windows[0].forecast.computed_at = snapshot.generated_at;
+        provider.history.computed_at = snapshot.generated_at;
+      }
+    });
+    publish();
+    await wait();
+    const initial = window.historyIdle.counts().render;
+    window.advanceHistoryClock(5 * 60_000);
+    publish();
+    await wait();
+    const sync = document.querySelector('#updated').textContent;
+    const refresh = window.historyIdle.counts().render;
+    window.advanceHistoryClock(6 * 60_000 + 1);
+    await wait();
+    const stillFresh = card.isConnected && !card.classList.contains('is-stale');
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => command === 'get_snapshot'
+      ? Promise.reject(new Error('Synthetic snapshot read failure')) : invoke(command, args);
+    window.setHistoryHidden(true);
+    window.advanceHistoryClock(4 * 60_000);
+    window.setHistoryHidden(false);
+    await wait();
+    const stale = document.querySelector('.provider-card').classList.contains('is-stale');
+    publish();
+    await wait();
+    return {count, initial, refresh, sync, stillFresh, stale,
+      recovered: !document.querySelector('.provider-card').classList.contains('is-stale')};
+  });
+  assert.equal(result.initial, result.count);
+  assert.equal(result.refresh, result.count);
+  assert.equal(result.sync, 'SYNC 08:05');
+  assert.ok(result.stillFresh, 'The previous freshness deadline should be replaced');
+  assert.ok(result.stale, 'The refreshed snapshot should expire at the new deadline');
+  assert.ok(result.recovered, 'A fresh timestamp should clear stale styling');
+
+  const captured = await b.call(async () => {
+    window.historyIdle.publish(snapshot => { snapshot.providers[0].windows[0].stale = true; });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    document.querySelector('.all-limits-trigger').click();
+    const list = document.querySelector('.all-limits-list');
+    const before = list.textContent;
+    const renders = window.historyIdle.counts().render;
+    const now = new Date(Date.now() - 60_000);
+    window.historyIdle.publish(snapshot => { snapshot.providers[0].windows[0].captured_at = now.toISOString(); });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {before, after: list.textContent, stamp: now.toLocaleString(), renders,
+      current: window.historyIdle.counts().render};
+  });
+  assert.match(captured.before, /Stale · captured/);
+  assert.notEqual(captured.after, captured.before);
+  assert.ok(captured.after.includes(`Stale · captured ${captured.stamp}`));
+  assert.equal(captured.current, captured.renders);
 });

@@ -1,6 +1,6 @@
 import { displayProviders } from './display-privacy.js';
 import { openServiceLinks } from './service-status.js';
-import {historyDefaults, mountHistory, historyGeometry, fitHistoryPanel} from './history.js';
+import {historyDefaults, historyRenderData, mountHistory, historyGeometry, fitHistoryPanel} from './history.js';
 import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
@@ -206,10 +206,12 @@ function applySettings() {
 }
 let drawFrame = 0;
 let needsDraw = false;
-let lastSnapshotKey;
+let snapshotVersion = 0;
+let lastContentKey;
 let lastAgeState;
 let clockTimer;
 let redrawAt = Infinity;
+let ageChangeAt = Infinity;
 let recoverSnapshot;
 const ageState = (snapshot, now) => snapshotOld(snapshot, now) ? 'old'
   : providersInSnapshot(snapshot).map(p => Number(providerClockSkew(p, now))).join('');
@@ -217,14 +219,14 @@ const ageState = (snapshot, now) => snapshotOld(snapshot, now) ? 'old'
 function scheduleClock(now, next) {
   clearTimeout(clockTimer);
   if (document.hidden || disposed) return;
-  const deadline = Math.min(next, redrawAt, limitsPanel ? nextMinute(now) : Infinity);
+  const deadline = Math.min(next, redrawAt, ageChangeAt, limitsPanel ? nextMinute(now) : Infinity);
   if (Number.isFinite(deadline)) clockTimer = setTimeout(tickClock, Math.min(2 ** 31 - 1, Math.max(1, deadline - now)));
 }
 
 function tickClock() {
   if (document.hidden || disposed || drawFrame) return;
   const now = Date.now();
-  if (now >= redrawAt) {
+  if (now >= Math.min(redrawAt, ageChangeAt)) {
     draw(currentSnapshot, currentNoData);
     return;
   }
@@ -238,9 +240,9 @@ function tickClock() {
   scheduleClock(now, next);
 }
 
-function nextContentChange(snapshot, providers, now) {
+function nextContentChange(providers, now) {
   const root = $('#providers');
-  let next = nextSnapshotAgeChange(snapshot, now);
+  let next = Infinity;
   if (root.querySelector('[data-forecast-at],[data-pace-mark],.meter-pace-mark,.ring-pace-mark,.pace-delta')) {
     for (const provider of providers) for (const window of provider.windows || []) {
       const reset = Date.parse(window.resets_at);
@@ -255,17 +257,66 @@ function nextContentChange(snapshot, providers, now) {
     midnight.setHours(24, 0, 0, 0);
     next = Math.min(next, midnight.getTime());
   }
+  if (historyState.days === 1 && $('#widget').querySelector('.history-panel')) {
+    const hour = new Date(now);
+    hour.setMinutes(60, 0, 0);
+    next = Math.min(next, hour.getTime());
+  }
   return next;
 }
 
+function quotaRowsForRender(rows) {
+  return Array.isArray(rows) ? rows.map(row => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const forecast = row.forecast?.computed_at ? {...row.forecast, computed_at: undefined} : row.forecast;
+    return {...row, captured_at: undefined, forecast};
+  }) : rows;
+}
+function snapshotContentKey(snapshot) {
+  if (!snapshot) return 'null';
+  return JSON.stringify({...snapshot, generated_at: undefined, providers: providersInSnapshot(snapshot).map(p => ({
+    ...p, captured_at: undefined, last_success_at: undefined, history: historyRenderData(p.history),
+    windows: quotaRowsForRender(p.windows), meters: quotaRowsForRender(p.meters), limit_meters: quotaRowsForRender(p.limit_meters),
+  }))});
+}
+function snapshotProviders(snapshot, now) {
+  let providers = displayProviders(providersInSnapshot(snapshot), settings);
+  if (settings.providerPreview) providers = providers.filter(p => settings.providerPreview.includes(p.id));
+  const old = snapshotOld(snapshot, now);
+  return providersWithSetupFallback(providers.map(p => old || providerClockSkew(p, now)
+    ? { ...p, stale: true, state: p.state === 'OK' ? 'STALE' : p.state }
+    : p));
+}
+function updateSyncLabel(snapshot) {
+  const updated = typeof snapshot?.generated_at === 'string' ? Date.parse(snapshot.generated_at) : NaN;
+  const label = Number.isFinite(updated) ? `SYNC ${new Date(updated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : 'NO DATA YET';
+  const element = $('#updated');
+  if (element.textContent !== label) element.textContent = label;
+}
+function updateSnapshotClock(now) {
+  if ($('#provider-onboarding').hidden) {
+    if (ageState(currentSnapshot, now) !== lastAgeState) {
+      draw(currentSnapshot, currentNoData);
+      return;
+    }
+    updateSyncLabel(currentSnapshot);
+    ageChangeAt = nextSnapshotAgeChange(currentSnapshot, now);
+    if (limitsTrigger) limitGroups = visibleLimitMeters(orderedProviders(snapshotProviders(currentSnapshot, now), settings), settings);
+  }
+  tickClock();
+}
 function acceptSnapshot(value) {
   $('#runtime-error').hidden = true;
+  snapshotVersion++;
   const snapshot = usableSnapshot(value);
-  const key = JSON.stringify(snapshot);
-  const old = ageState(snapshot);
-  if (key === lastSnapshotKey && old === lastAgeState) return;
-  lastSnapshotKey = key; lastAgeState = old;
-  draw(snapshot, !snapshot);
+  const key = snapshotContentKey(snapshot);
+  if (key !== lastContentKey) {
+    lastContentKey = key;
+    draw(snapshot, !snapshot);
+    return;
+  }
+  currentSnapshot = snapshot;
+  if (!document.hidden && !needsDraw) updateSnapshotClock(Date.now());
 }
 function draw(snapshot, noData = false) {
   if (disposed) return;
@@ -280,15 +331,9 @@ function draw(snapshot, noData = false) {
     const onboarding = !$('#provider-onboarding').hidden;
     const snapshot = onboarding ? null : currentSnapshot;
     const noData = !onboarding && currentNoData;
-    let providers = displayProviders(providersInSnapshot(snapshot), settings);
-    if (settings.providerPreview) providers = providers.filter(p => settings.providerPreview.includes(p.id));
     const now = Date.now();
-    const old = snapshotOld(snapshot, now);
-    if (!onboarding) lastAgeState = ageState(snapshot, now);
-    providers = providers.map(p => old || providerClockSkew(p, now)
-      ? { ...p, stale: true, state: p.state === 'OK' ? 'STALE' : p.state }
-      : p);
-    const activeProviders = providersWithSetupFallback(providers);
+    lastAgeState = ageState(currentSnapshot, now);
+    const activeProviders = snapshotProviders(snapshot, now);
     updateAllLimits(orderedProviders(activeProviders, settings), now);
     const poolSettings = settings.showExtraWindows === true && !settings.separatePools
       ? {...settings, showExtraWindows: false} : settings;
@@ -330,11 +375,12 @@ function draw(snapshot, noData = false) {
       card.style.setProperty('--provider-identity',`var(--provider-${index})`);
       card.dataset.identity=index;
     });
-    const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState, () => draw(currentSnapshot,currentNoData), open => { settings.historyPanelOpen=open; persist(); draw(currentSnapshot,currentNoData); }, new Date(now), historyProviders);
+    const layout = availableLayout();
+    const panelLayout = [document.documentElement.dataset.mode, monitorScale, layout.width, layout.height, innerWidth, innerHeight, devicePixelRatio];
+    const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState, () => draw(currentSnapshot,currentNoData), open => { settings.historyPanelOpen=open; persist(); draw(currentSnapshot,currentNoData); }, new Date(now), historyProviders, panelLayout);
     document.documentElement.dataset.historyOpen = String(historyOpen);
     arrangeCards($('#providers'), paged.providers || [], settings);
-    const updated = typeof snapshot?.generated_at === 'string' ? Date.parse(snapshot.generated_at) : NaN;
-    $('#updated').textContent = Number.isFinite(updated) ? `SYNC ${new Date(updated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : 'NO DATA YET';
+    updateSyncLabel(snapshot);
     const count = round ? selectedProviders.length : $('#providers').querySelectorAll('.provider-card').length;
     $('#widget').style.setProperty('--provider-count', Math.max(1,count));
     document.documentElement.dataset.denseShape = String(settings.shape !== 'portrait' && (settings.shape === 'square' ? count > 1 : count > 3));
@@ -342,7 +388,7 @@ function draw(snapshot, noData = false) {
     $('#widget').style.setProperty('--shape-rows', settings.shape === 'square' ? (count > 2 ? 2 : 1) : (count > 3 ? 2 : 1));
     updateLayoutScale(count);
     const baseWidth = widgetWidth(renderSettings(),count) * layoutScale / 100 / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
-    const availableWidth = availableLayout().width;
+    const availableWidth = layout.width;
     const geometry = historyOpen ? historyGeometry(baseWidth,availableWidth,layoutScale) : {panel:0,width:baseWidth};
     const panelWidth = geometry.panel;
     const width = geometry.width;
@@ -363,7 +409,8 @@ function draw(snapshot, noData = false) {
     repairHistorySeries($('#widget'));
     usageFit.refresh();
     requestFit();
-    redrawAt = Math.min(creditChangeAt, nextContentChange(snapshot, paged.providers, now));
+    redrawAt = Math.min(creditChangeAt, nextContentChange(paged.providers, now));
+    ageChangeAt = nextSnapshotAgeChange(snapshot, now);
     scheduleClock(now, updateUsageClock($('#providers'), now, false).next);
     if (!isSample) {
       console.debug('snapshot-rendered', snapshot?.generated_at);
@@ -632,7 +679,7 @@ function syncVisibility() {
   measureViewport();
   if (needsDraw) draw(currentSnapshot, currentNoData);
   else if (currentSnapshot || currentNoData) {
-    tickClock();
+    updateSnapshotClock(Date.now());
     requestFit();
     usageFit.request();
   }
@@ -689,15 +736,15 @@ else {
       subscribe('provider-config-changed', loadProviders),
       subscribe('snapshot', event => acceptSnapshot(event.payload.snapshot)),
     ]);
-    const snapshotEvent = lastSnapshotKey;
+    const snapshotEvent = snapshotVersion;
     const initial = await invoke('get_snapshot');
-    if (lastSnapshotKey === snapshotEvent) acceptSnapshot(initial.snapshot);
+    if (snapshotVersion === snapshotEvent) acceptSnapshot(initial.snapshot);
     // Events deliver writes immediately; poll only as recovery and age check.
     recoverSnapshot = async () => {
       try {
-        const key = lastSnapshotKey;
+        const version = snapshotVersion;
         const result = await invoke('get_snapshot');
-        if (!disposed && key === lastSnapshotKey) acceptSnapshot(result.snapshot);
+        if (!disposed && version === snapshotVersion) acceptSnapshot(result.snapshot);
       } catch { /* The next snapshot event or recovery will retry. */ }
     };
     startRecovery();

@@ -14,6 +14,11 @@ export function formatTokens(value) {
 export const formatMoney = value => `$${number(value).toFixed(number(value) >= 100 ? 0 : 2)}`;
 export const hasHistory = provider => ['local','account'].includes(provider?.history?.scope) && Array.isArray(provider.history.daily);
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+export function historyRenderData(history) {
+  if (!history?.computed_at) return history;
+  // The hourly chart uses the local date of the calculation.
+  return {...history, computed_at: Array.isArray(history.today_hourly) ? dayKey(new Date(history.computed_at)) : undefined};
+}
 // A cached snapshot computed yesterday must not show its hours under today.
 function todayHourly(history, now = new Date()) {
   if (!Array.isArray(history?.today_hourly)) return null;
@@ -312,18 +317,13 @@ export function fitHistoryPanel(root) {
   }
   const controls = panel.querySelector('.history-controls');
   const buttons = controls.querySelectorAll('button');
-  buttons.forEach(button => { button.textContent = button.title; });
+  buttons.forEach(button => { if (button.textContent !== button.title) button.textContent = button.title; });
   if (controls.scrollWidth > controls.clientWidth) {
     buttons.forEach(button => { button.textContent = button.dataset.compactLabel; });
   }
 }
-export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers) {
+export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers, panelLayout) {
   const settings = {...historyDefaults,...value};
-  const oldChart = widget.querySelector('.history-day-chart');
-  const oldBody = widget.querySelector('.history-body');
-  const active = oldChart?.closest('.history-body')?.contains(document.activeElement) ? document.activeElement : null;
-  const scrollTop = oldBody?.scrollTop ?? 0;
-  widget.querySelectorAll('.history-panel, .history-toggle, :scope > .history-total').forEach(el=>el.remove());
   // Panel and aggregate totals use the unpaged list while card mapping uses the current page.
   const today = dayKey(now);
   const canShowHistory = p => hasHistory(p) ||
@@ -331,7 +331,21 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   const available = (scopeProviders ?? providers).filter(canShowHistory);
   const tokenProviders = available.filter(hasHistory);
   const enabled = settings.historyEnabled && available.length > 0;
-  widget.classList.toggle('has-history-panel',Boolean(enabled && settings.historyMode === 'panel' && settings.historyPanelOpen));
+  const panelOpen = Boolean(enabled && settings.historyMode === 'panel' && settings.historyPanelOpen);
+  const days = state.days || 30;
+  // Day selection already updates the chart in place. Only data and layout can invalidate that DOM.
+  const panelKey = panelOpen ? JSON.stringify([settings, panelLayout, today, days === 1 ? now.getHours() : null,
+    days, state.provider, available.map(p => [p.id, p.baseId, p.label, historyRenderData(p.history), p.quota_history]),
+  ]) : undefined;
+  const oldPanel = widget.querySelector('.history-panel');
+  if (oldPanel && panelOpen && state.panelKey === panelKey) return true;
+  state.panelKey = panelKey;
+  const oldChart = oldPanel?.querySelector('.history-day-chart');
+  const oldBody = oldPanel?.querySelector('.history-body');
+  const active = oldChart && oldBody.contains(document.activeElement) ? document.activeElement : null;
+  const scrollTop = oldBody?.scrollTop ?? 0;
+  widget.querySelectorAll('.history-panel, .history-toggle, :scope > .history-total').forEach(el=>el.remove());
+  widget.classList.toggle('has-history-panel',panelOpen);
   widget.classList.toggle('history-left',panelOnLeft(settings));
   if (!enabled) return false;
   const showTotals = settings.historyMode === 'panel' ? settings.historyPanelOpen
@@ -384,17 +398,16 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   select.value = [...choices].find(([, p]) => p === provider)[0];
   select.onchange = () => { state.provider = choices.get(select.value)?.id; redraw(); };
   if (!stacked) controls.append(select);
-  if (tokenProviders.length) for (const [days, [label, compactLabel]] of historyRanges) {
+  if (tokenProviders.length) for (const [rangeDays, [label, compactLabel]] of historyRanges) {
     const button = document.createElement('button');
     button.textContent = button.title = label;
     button.dataset.compactLabel = compactLabel;
-    button.setAttribute('aria-pressed', String((state.days || 30) === days));
-    button.onclick = () => { state.days = days; redraw(); };
+    button.setAttribute('aria-pressed', String(days === rangeDays));
+    button.onclick = () => { state.days = rangeDays; redraw(); };
     controls.append(button);
   }
   panel.append(controls);
   const body=document.createElement('div'); body.className='history-body';
-  const days = state.days || 30;
   const allHistory = stacked && tokenProviders.length ? (combined || aggregateHistory(tokenProviders,maxHistoryDays,now)) : combined;
   if (stacked) {
     const sections=allHistory ? [{id:'all',label:'All tools',history:allHistory},...available] : available;

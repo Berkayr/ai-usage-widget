@@ -48,7 +48,7 @@
 .history-heat{color:var(--textSecondary);display:grid;grid-template-columns:2rem repeat(24,minmax(0,1fr));gap:2px;font-size:.55rem}.history-heat i{height:.5rem;border-radius:1px}.history-hours{grid-column:2/-1;white-space:pre;overflow:hidden}
 #widget.has-history-panel{clip-path:none;min-height:0}
 :root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel{border-radius:1rem}
-.history-body{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--textMuted) transparent}
+.history-body{min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--textMuted) transparent}
 .history-total{flex:none;color:var(--textSecondary);font-size:.625rem;line-height:1.5;margin-bottom:.3rem}
 :root #widget.widget .provider-card>.usage-history{min-height:0;max-height:var(--history-extra-height,12rem);flex:0 1 auto;overflow:auto;overscroll-behavior:contain}
 :root #widget.widget .provider-card:has(>.usage-history){min-height:0;overflow:hidden}

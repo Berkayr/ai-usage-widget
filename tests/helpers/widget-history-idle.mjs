@@ -15,7 +15,7 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
     showExtraWindows: true, quoteEnabled: true, quotePosition: 'top',
     limitVisibility: Object.fromEntries(providers.map(id => [id + '/reset-credits', true])),
   };
-  const snapshot = {generated_at: at(1), providers: providers.map((id, i) => ({
+  let snapshot = {generated_at: at(1), providers: providers.map((id, i) => ({
     id, label: ['Claude Code', 'Codex', 'Gemini'][i], state: 'OK', captured_at: at(0),
     history: {
       scope: i === 1 ? 'account' : 'local', missing_days_unknown: true,
@@ -47,9 +47,14 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
   const counts = {render: 0, mountHistory: 0, resize: 0, raf: 0, timeout: 0, interval: 0,
     styleReads: 0, resizeWidget: 0, fitWindow: 0, snapshotReads: 0, timeoutFired: 0};
   let callbackId = 0;
+  const callbacks = new Map();
+  const listeners = new Map();
   window.__TAURI_INTERNALS__ = {
     metadata: {currentWindow: {label: 'main'}, currentWebview: {label: 'main'}},
-    transformCallback: () => ++callbackId,
+    transformCallback(callback) {
+      callbacks.set(++callbackId, callback);
+      return callbackId;
+    },
     async invoke(cmd, args) {
       switch (cmd) {
         case 'load_settings': return settings;
@@ -62,7 +67,10 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
         case 'snapshot_rendered': counts.render++; break;
         case 'resize_widget': counts.resizeWidget++; break;
         case 'fit_window_height': counts.fitWindow++; break;
-        case 'plugin:event|listen': return args.handler;
+        case 'plugin:event|listen':
+          listeners.set(args.event, callbacks.get(args.handler));
+          callbacks.delete(args.handler);
+          return args.handler;
       }
     },
   };
@@ -96,6 +104,11 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
 
   window.historyIdle = {
     counts: () => ({...counts}),
+    publish(change) {
+      snapshot = structuredClone(snapshot);
+      change(snapshot);
+      listeners.get('snapshot')({event: 'snapshot', payload: {snapshot: structuredClone(snapshot)}});
+    },
     state() {
       const panel = document.querySelector('.history-panel');
       const body = panel?.querySelector('.history-body');
