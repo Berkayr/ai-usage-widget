@@ -7,7 +7,8 @@ const controls = JSON.parse(await readFile(controlsUrl, 'utf8'));
 // Native-only effects and unreachable legacy controls.
 // Every control in controls.json must have a test case or a written exemption here.
 export const EXEMPTIONS = {
-  'provider-consent-save': 'Onboarding screen only; hidden in main settings window and superseded by Save footer button',
+  'provider-consent-save': 'First-run persistence is exercised by inventory-check.mjs; Settings uses the footer Save button',
+  'provider-config-retry': 'Live provider configuration recovery is exercised by inventory-check.mjs',
   'size-mode': 'Hidden legacy select element; superseded by size preset and fit screen segmented buttons',
   'palette-select': 'Hidden legacy select element; superseded by palette grid buttons',
   'position-select': 'Hidden legacy select element; superseded by monitor placement map and preset buttons',
@@ -158,6 +159,7 @@ try {
             };
           }
           if (cmd === 'get_autostart') return bus.autostart || false;
+          if (cmd === 'open_project_page') { bus.projectPage = args.page; return; }
           if (cmd === 'set_autostart') { bus.autostart = args.enabled; return; }
           if (cmd === 'get_desktop_info') return { platform: 'linux', layerShell: true, monitors: [] };
           if (cmd === 'get_placement_monitors') {
@@ -330,6 +332,14 @@ try {
       }
       if (cat === 'quote' && sec?.querySelector('label input')?.id !== 'quote-enabled')
         recordFailure(id, 'all', 'Quote enable control is not first', 'Show daily quote is the first Quote control');
+      results.testedCount++;
+    }
+
+    for (const page of ['home', 'issues']) {
+      const id = 'project-page-' + page;
+      $s(controlsList.find(item => item.id === id).selector)?.click();
+      await settle();
+      expect(bus.projectPage === page, id, 'Opened the requested GitHub page through native IPC');
       results.testedCount++;
     }
 

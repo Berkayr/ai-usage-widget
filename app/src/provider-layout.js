@@ -1,10 +1,22 @@
 import {providerDataKey} from './display-privacy.js';
-import { pctOf } from './themes/dot-matrix/render.js';
+import { hiddenStates, pctOf } from './themes/dot-matrix/render.js';
+import { hasMeterData } from './themes/shared/provider-state.js';
+import { resetCreditMeter } from './limits.js';
 
 export function providersInSnapshot(snapshot) {
   const providers = snapshot?.providers;
   return Array.isArray(providers) ? providers.filter(provider =>
     typeof provider?.id === 'string' && provider.id.trim() && typeof provider.state === 'string') : [];
+}
+
+export function providersWithSetupFallback(providers) {
+  const enabled = providers.filter(p => p.enabled !== false && !hiddenStates.has(String(p.state).toUpperCase()));
+  const installed = enabled.filter(p => String(p.state).toUpperCase() !== 'NOT_INSTALLED');
+  const hasData = installed.some(p =>
+    (Array.isArray(p.windows) && p.windows.some(window => pctOf(window) !== null)) ||
+    (Array.isArray(p.meters) && p.meters.some(hasMeterData)) ||
+    resetCreditMeter(p));
+  return hasData ? installed : enabled;
 }
 
 export function orderedProviders(providers, settings) {

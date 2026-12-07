@@ -1,9 +1,9 @@
 import {providerDataKey} from './display-privacy.js';
 import {providerLogo} from './icons/provider-logos.js';
 import {applyLimits} from './limits.js';
-import {orderedProviders, featuredProvider} from './provider-layout.js';
+import {orderedProviders, featuredProvider, providersWithSetupFallback} from './provider-layout.js';
 import {widgetProviders} from './sizing.js';
-import {hiddenStates, providerNames} from './themes/dot-matrix/render.js';
+import {providerNames} from './themes/dot-matrix/render.js';
 
 export function layoutControls(root, getDraft, getProviders, update, getSnapshot = () => []) {
   const field = document.createElement('fieldset');
@@ -102,7 +102,7 @@ export function layoutControls(root, getDraft, getProviders, update, getSnapshot
   }
   return () => {
     const draft = getDraft(), ids = currentOrder();
-    const active = getSnapshot().filter(p => ids.includes(p.id) && !hiddenStates.has(String(p.state).toUpperCase()));
+    const active = providersWithSetupFallback(getSnapshot().filter(p => ids.includes(p.id)));
     const visible = orderedProviders(applyLimits(active, draft), draft);
     const derivedChoices = draft.separatePools
         ? visible.filter(p => p.baseId).map(p => [p.id, `${providerNames[p.baseId] || p.baseId} · ${p.label || p.id}`])

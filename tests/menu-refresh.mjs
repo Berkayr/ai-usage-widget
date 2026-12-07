@@ -31,6 +31,9 @@ test('formats completion in local 24-hour time and ignores hidden providers', ()
     { message: 'Refresh failed · no fresh provider data', duration: 8000 });
   assert.deepEqual(formatRefreshResult({ providers: [{id: 'codex', state: 'NOT_INSTALLED'}] }, completed),
     { message: 'Refresh failed · Codex: setup needed', duration: 8000 });
+  assert.deepEqual(formatRefreshResult({ providers: [
+    { ...fresh, windows: [{used_percent: 0}] }, {id: 'claude', state: 'NOT_INSTALLED'}
+  ] }, completed), { message: 'Updated 07:05', duration: 3200 });
 });
 
 test('formats valid refresh results alongside malformed provider rows', () => {

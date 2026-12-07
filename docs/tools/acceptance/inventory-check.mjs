@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { browser } from '../browser-harness.mjs';
 
@@ -202,6 +203,51 @@ try {
   })()`);
   await new Promise(r => setTimeout(r, 50));
   await scanScope('widget:placement-bar');
+
+  // Live-only controls need a synthetic native startup, with no local configuration.
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    let failed = false, initialized = false, callback = 0;
+    window.__TAURI_INTERNALS__ = {
+      metadata: {currentWindow: {label: 'main'}, currentWebview: {label: 'main'}},
+      transformCallback: () => ++callback,
+      invoke: async (cmd, args = {}) => {
+        switch (cmd) {
+          case 'load_settings': return {quoteEnabled: false};
+          case 'get_monitor_scale': return 1;
+          case 'get_desktop_info': return {platform: 'linux'};
+          case 'get_placement_monitors': return {monitors: []};
+          case 'get_snapshot': return {snapshot: {generated_at: new Date().toISOString(), providers: []}};
+          case 'get_provider_config':
+            if (!failed) {
+              failed = true;
+              throw new Error('Synthetic provider configuration failure');
+            }
+            return {initialized, providers: {codex: {enabled: initialized}},
+              disclosures: {codex: 'Reads local quota.'}, detected: {}};
+          case 'configure_providers':
+            if (args.providers.length !== 1 || args.providers[0] !== 'codex') throw new Error('Unexpected consent');
+            initialized = true;
+            return;
+          case 'plugin:event|listen': return args.handler;
+        }
+      }
+    };
+  })()` });
+  await b.navigate('/', "document.querySelector('#provider-config-error button') && !document.querySelector('#provider-config-error').hidden");
+  await scanScope('widget:provider-config-error');
+  await b.evaluate("document.querySelector('#provider-config-error button').click()");
+  const consent = await b.evaluate(`(() => ({
+    onboarding: !document.querySelector('#provider-onboarding').hidden,
+    error: !document.querySelector('#provider-config-error').hidden,
+    checked: document.querySelector('#provider-onboarding input')?.checked
+  }))()`);
+  assert.deepEqual(consent, {onboarding: true, error: false, checked: false}, 'Retry must recover to first-run consent');
+  await scanScope('widget:first-run');
+  await b.evaluate(`(() => {
+    document.querySelector('#provider-onboarding input').click();
+    document.querySelector('#provider-onboarding .provider-consent-actions button').click();
+  })()`);
+  assert.equal(await b.evaluate("document.querySelector('#provider-onboarding').hidden"), true, 'Start must save the selected provider and close onboarding');
 
   // Validate unmapped live controls
   let hasFailure = false;

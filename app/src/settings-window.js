@@ -9,7 +9,7 @@ import {getCurrentWindow} from '@tauri-apps/api/window';
 
 import sampleSnapshot from './sample-snapshot.json';
 import {applyLimits, expiryCountdown, normalizeLimitVisibility, providerPools, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry} from './limits.js';
-import {orderedProviders, providersInSnapshot} from './provider-layout.js';
+import {orderedProviders, providersInSnapshot, providersWithSetupFallback} from './provider-layout.js';
 import {quotePrivacy} from './quote.js';
 import {differingKeys, equalSettings} from './settings-compare.js';
 import {layoutControls} from './settings-layout.js';
@@ -31,7 +31,7 @@ import {
   workAreaMonitor
 } from './sizing.js';
 import {contrast, luminance, rgba} from './text-contrast.js';
-import {hiddenStates, pctOf, providerNames, shortWindowLabel} from './themes/dot-matrix/render.js';
+import {pctOf, providerNames, shortWindowLabel} from './themes/dot-matrix/render.js';
 import {allThemes} from './themes/registry.js';
 import {paletteChoices, selectedPalette, userPalettes, appearancePalette} from './user-palettes.js';
 import {paletteEditor} from './palette-editor.js';
@@ -861,7 +861,7 @@ function renderControls() {
   note.textContent =
       'Choose up to 3. By default the first 3 enabled providers are shown.';
   widgetChoices.append(note);
-  const activeSnap = displayProviders(snapshotProviders || [], draft).filter(p => (providers || []).includes(p.id) && !hiddenStates.has(String(p.state).toUpperCase()));
+  const activeSnap = providersWithSetupFallback(displayProviders(snapshotProviders || [], draft).filter(p => (providers || []).includes(p.id)));
   const derivedChoices = draft.separatePools
       ? orderedProviders(applyLimits(activeSnap, draft), draft).map(p => [p.id, providerNames[p.id] || p.label || p.id])
       : [];
@@ -1174,8 +1174,7 @@ let geometry = {
 };
 function visibleProviderCount() {
   const available = snapshotProviders ?? (providers || []).map(id => ({id}));
-  const active = available.filter(p => (providers || []).includes(p.id) &&
-                                       !hiddenStates.has(String(p.state).toUpperCase()));
+  const active = providersWithSetupFallback(available.filter(p => (providers || []).includes(p.id)));
   const visible = orderedProviders(applyLimits(active, draft), draft);
   const selected = [ 'circle', 'pill' ].includes(draft.shape)
                        ? widgetProviders(visible, draft.widgetProviders)

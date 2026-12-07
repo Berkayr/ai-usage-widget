@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { validateProviderSvg, providerLogo } from '../app/src/icons/provider-logos.js';
 import { providerEmptyState, hasMeterData } from '../app/src/themes/shared/provider-state.js';
-import { hiddenStates } from '../app/src/themes/dot-matrix/render.js';
+import { providersWithSetupFallback } from '../app/src/provider-layout.js';
 import { createRenderer } from '../app/src/themes/shared/render.js';
 
 test('all shipped logos pass validation; active SVG is rejected', () => {
@@ -19,15 +19,26 @@ test('all shipped logos pass validation; active SVG is rejected', () => {
   assert.equal(providerLogo('__proto__'), '');
 });
 test('selected providers stay visible and get documented setup or empty balance explanations', () => {
-  assert.equal(hiddenStates.has('NO_SUBSCRIPTION'), false);
-  assert.equal(hiddenStates.has('DISABLED'), true);
-  assert.equal(hiddenStates.has('NOT_INSTALLED'), false);
   assert.match(providerEmptyState({id:'copilot',state:'NO_SUBSCRIPTION'},false).detail,/gh auth login --hostname github\.com/);
   assert.match(providerEmptyState({id:'deepseek',state:'AUTH_REQUIRED'},false).detail,/DEEPSEEK_API_KEY/);
   assert.deepEqual(providerEmptyState({id:'openrouter',state:'OK',detail:'Endpoint empty'},false),{title:'No balance data',detail:'Endpoint empty'});
   assert.equal(providerEmptyState({id:'openrouter',state:'OK'},true), null);
   assert.equal(hasMeterData({remaining:0}),true);
   assert.equal(hasMeterData({used:null,remaining:null}),false);
+});
+test('setup cards remain visible until an enabled provider has usable data', () => {
+  const missing = {id:'codex',state:'NOT_INSTALLED'};
+  const unsigned = {id:'gemini',state:'NO_SUBSCRIPTION'};
+  const quota = {id:'claude',state:'STALE',windows:[{used_percent:0}]};
+  const balance = {id:'openrouter',state:'OK',meters:[{remaining:0}]};
+  const resetCredits = {id:'claude',state:'OK',limit_meters:[{id:'meter/main/reset-credits',remaining:0}]};
+  const unknown = {...quota,state:'OK',windows:[null,{used_percent:null}],meters:[{remaining:null}]};
+  const disabled = [{...quota,state:'DISABLED'}, {...balance,enabled:false}];
+  assert.deepEqual(providersWithSetupFallback([missing, unsigned, ...disabled]), [missing, unsigned]);
+  assert.deepEqual(providersWithSetupFallback([missing, unknown]), [missing, unknown]);
+  for (const usable of [quota, balance, resetCredits]) {
+    assert.deepEqual(providersWithSetupFallback([missing, unsigned, usable]), [unsigned, usable]);
+  }
 });
 test('known zero and limit-only meters remain visible', () => {
   const root={innerHTML:''};

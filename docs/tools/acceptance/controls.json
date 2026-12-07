@@ -177,8 +177,17 @@
     "setting": null,
     "effect": "Saves chosen provider consents on onboarding screen",
     "modes": "all",
-    "disabledWhen": "Hidden in Settings window (superseded by footer Save button)",
+    "disabledWhen": "Disabled while saving; hidden in Settings where footer Save owns persistence",
     "selector": ".provider-consent-actions button"
+  },
+  {
+    "id": "provider-config-retry",
+    "where": "widget",
+    "setting": null,
+    "effect": "Retries loading provider configuration and opens first-run setup when consent is needed",
+    "modes": "all",
+    "disabledWhen": "Hidden unless loading or applying provider configuration failed",
+    "selector": "#provider-config-error > button"
   },
   {
     "id": "claude-reset-grants",
@@ -1153,6 +1162,24 @@
     "modes": "linux",
     "disabledWhen": "Hidden on Windows or when layer-shell is unavailable on Linux",
     "selector": "select#linux-monitor"
+  },
+  {
+    "id": "project-page-home",
+    "where": "about",
+    "setting": null,
+    "effect": "Opens the project repository on GitHub in the browser",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "button[data-project-page=\"home\"]"
+  },
+  {
+    "id": "project-page-issues",
+    "where": "about",
+    "setting": null,
+    "effect": "Opens the GitHub new issue template chooser in the browser",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "button[data-project-page=\"issues\"]"
   },
   {
     "id": "start-at-login",

@@ -15,21 +15,24 @@ test('live widget explains first-run, missing provider, and configuration failur
         captured_at:new Date(Date.now() + 3600000).toISOString()},
     };
     const provider = records[scenario] || {id:'codex', state:'NOT_INSTALLED', windows:[]};
+    const providers = scenario === 'mixed'
+      ? [provider, {id:'claude', state:'OK', windows:[{kind:'session', used_percent:42}]}]
+      : [provider];
     window.__TAURI_INTERNALS__ = {
       metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
       transformCallback:() => ++callbacks,
       invoke: async (cmd, args = {}) => {
         switch (cmd) {
-          case 'load_settings': return {theme:'system', shape: query.get('shape') || 'portrait', widgetProviders:['codex']};
+          case 'load_settings': return {theme:'system', shape: query.get('shape') || 'portrait', widgetProviders:['codex','claude']};
           case 'get_monitor_scale': return 1;
           case 'get_desktop_info': return {platform:'linux'};
           case 'get_placement_monitors': return {monitors:[{primary:true,width:1920,height:1080,scale:1}]};
           case 'get_snapshot': return {snapshot: scenario === 'corrupt' || scenario === 'python'
-            ? {providers:null} : {generated_at: new Date().toISOString(), providers:[provider]}};
+            ? {providers:null} : {generated_at: new Date().toISOString(), providers}};
           case 'get_provider_config':
             if (scenario === 'python') throw 'Python 3.10+ was not found. Install python3 and restart the widget.';
             if (scenario === 'config') throw 'Unable to read provider settings. Check config.json and its permissions.';
-            return {initialized:scenario !== 'clean', providers:{codex:{enabled:false}},
+            return {initialized:scenario !== 'clean', providers:{codex:{enabled:scenario !== 'clean'},claude:{enabled:scenario === 'mixed'}},
               disclosures:{codex:'Reads quota through the Codex CLI.'}, detected:{}};
           case 'plugin:event|listen': return args.handler;
         }
@@ -44,6 +47,10 @@ test('live widget explains first-run, missing provider, and configuration failur
   for (const shape of ['portrait', 'circle', 'pill']) {
     await b.navigate(`/?fixture=missing&shape=${shape}`, 'document.querySelector("#providers")?.childElementCount');
     assert.match(await b.evaluate('document.querySelector("#providers").textContent'), /Setup required/, shape);
+    await b.navigate(`/?fixture=mixed&shape=${shape}`, 'document.querySelector("#providers")?.childElementCount');
+    const text = await b.evaluate('document.querySelector("#providers").textContent');
+    assert.match(text, /Claude.*42%|42%.*Claude/s, shape);
+    assert.doesNotMatch(text, /Codex|Setup required/, shape);
   }
   await b.navigate('/?fixture=signed-out', 'document.querySelector("#providers")?.childElementCount');
   assert.match(await b.evaluate('document.querySelector("#providers").textContent'), /Sign-in required/);

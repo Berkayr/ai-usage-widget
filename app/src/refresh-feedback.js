@@ -1,5 +1,5 @@
-import { hiddenStates, providerNames } from './themes/dot-matrix/render.js';
-import { providersInSnapshot } from './provider-layout.js';
+import { providerNames } from './themes/dot-matrix/render.js';
+import { providersInSnapshot, providersWithSetupFallback } from './provider-layout.js';
 
 export const refreshProgress = { message: 'Refreshing…', duration: 0 };
 const reasonByState = new Map([
@@ -16,9 +16,8 @@ export function formatRefreshResult(snapshot, completed = new Date(), started = 
   const problems = [];
   const notes = [];
   let fresh = false;
-  for (const provider of providersInSnapshot(snapshot)) {
+  for (const provider of providersWithSetupFallback(providersInSnapshot(snapshot))) {
     const state = provider.state.toUpperCase();
-    if (hiddenStates.has(state) || provider.enabled === false) continue;
     const label = typeof provider.label === 'string' && provider.label;
     const name = Object.hasOwn(providerNames, provider.id) ? providerNames[provider.id] : label || provider.id;
     if (state === 'OK' && provider.stale !== true) {

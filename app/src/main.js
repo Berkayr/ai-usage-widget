@@ -6,14 +6,13 @@ import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
 import { applyAppearance } from './appearance.js';
 import { applyLimits, normalizeLimitVisibility, RESET_CREDIT_METER_ID, soonestResetCreditExpiry, visibleLimitMeters } from './limits.js';
-import { orderedProviders, arrangeCards, providersInSnapshot } from './provider-layout.js';
+import { orderedProviders, arrangeCards, providersInSnapshot, providersWithSetupFallback } from './provider-layout.js';
 import { loadQuote, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
 import { providerIndex } from './themes/shared/identity.js';
 import { createRenderer } from './themes/shared/render.js';
 import { renderRound } from './themes/shared/round.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
-import { hiddenStates } from './themes/dot-matrix/render.js';
 import { repairHistorySeries, repairTextContrast } from './text-contrast.js';
 import { createProviderLoader, providerClockSkew, snapshotOld, startupFailure, usableSnapshot } from './live-startup.js';
 import { createRefreshFeedback, refreshProgress } from './refresh-feedback.js';
@@ -236,7 +235,7 @@ function draw(snapshot, noData = false) {
     providers = providers.map(p => old || providerClockSkew(p, now)
       ? { ...p, stale: true, state: p.state === 'OK' ? 'STALE' : p.state }
       : p);
-    const activeProviders = providers.filter(p => !hiddenStates.has(p.state.toUpperCase()));
+    const activeProviders = providersWithSetupFallback(providers);
     updateAllLimits(orderedProviders(activeProviders, settings));
     const poolSettings = settings.showExtraWindows === true && !settings.separatePools
       ? {...settings, showExtraWindows: false} : settings;

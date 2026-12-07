@@ -105,6 +105,7 @@ export function fitUsage(root) {
       const height = Math.max(...cards.map(card => card.getBoundingClientRect().height));
       cards.forEach(card => { card.style.minHeight = `${height}px`; });
     }
+    cards.forEach(settleCardRounding);
   }
   // Fractional rem budgets can round scrollHeight up while clientHeight rounds down.
   // Remove that rounding debt from trailing space, preserving every card's height.
@@ -244,7 +245,7 @@ function fitHeader(widget) {
 }
 
 function settleCardRounding(card) {
-  const debt=card.scrollHeight-card.clientHeight;
-  const padding=parseFloat(getComputedStyle(card).paddingBottom);
-  if (debt>0 && debt<=1 && debt<=padding) card.style.paddingBottom=`${padding-debt}px`;
+  const debt = card.scrollHeight - card.clientHeight;
+  const padding = parseFloat(getComputedStyle(card).paddingBottom);
+  if (debt === 1 && padding > 0) card.style.paddingBottom = `${Math.max(0, padding - debt)}px`;
 }

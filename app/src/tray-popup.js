@@ -2,8 +2,8 @@ import { displayProviders, providerDataKey } from './display-privacy.js';
 import { openServiceLinks, serviceBadge } from './service-status.js';
 import { dailySeries, hasHistory } from './history.js';
 import { applyLimits, limitKey, visibleLimitMeters } from './limits.js';
-import { orderedProviders, providersInSnapshot } from './provider-layout.js';
-import { countdown, escapeHtml as esc, hiddenStates, pctOf, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
+import { orderedProviders, providersInSnapshot, providersWithSetupFallback } from './provider-layout.js';
+import { countdown, escapeHtml as esc, pctOf, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
 import { timeToLimit } from './themes/shared/forecast.js';
 import { safeState } from './themes/shared/safety.js';
 import { providerLogo } from './icons/provider-logos.js';
@@ -63,9 +63,9 @@ function reading(provider, window, snapshot, now) {
 
 function providersForTray(snapshot, settings) {
   const hidden = settings.hiddenProviders || [];
-  const visible = orderedProviders(displayProviders(providersInSnapshot(snapshot), settings).filter(provider =>
-    provider.enabled !== false && !hiddenStates.has(provider.state.toUpperCase()) &&
-    (!settings.providerPreview || settings.providerPreview.includes(provider.id))), settings);
+  const candidates = displayProviders(providersInSnapshot(snapshot), settings).filter(provider =>
+    !settings.providerPreview || settings.providerPreview.includes(provider.id));
+  const visible = orderedProviders(providersWithSetupFallback(candidates), settings);
   return applyLimits(visible, {...settings, separatePools: false}).map(provider => ({
     ...provider, windows: provider.windows.filter(window =>
       !hidden.includes(`${provider.id}~${pool(window)}`))

@@ -128,7 +128,9 @@ try {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:(_,id)=>events.delete(id)};
     window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'settings'},currentWebview:{label:'settings'}},transformCallback:callback=>{const id=++next;callbacks.set(id,callback);return id;},invoke:async(cmd,args={})=>{
       if(state.fail===cmd)throw Error('Synthetic serialization failure: '+cmd);
-      if(cmd==='get_snapshot')return {snapshot:{providers:['claude','codex','gemini','copilot'].map(id=>({id,state:id==='copilot'?'NOT_INSTALLED':'OK'}))}};
+      if(cmd==='get_snapshot')return {snapshot:{providers:['claude','codex','gemini','copilot'].map(id=>id==='copilot'
+        ? {id,state:'NOT_INSTALLED',windows:[]}
+        : {id,state:'OK',windows:[{kind:'session',used_percent:42}]})}};
       if(cmd==='load_settings')return structuredClone(disk);
       if(cmd==='get_provider_config')return {initialized:true,providers:Object.fromEntries(['claude','codex','gemini','copilot'].map(id=>[id,{enabled:true}])),disclosures:Object.fromEntries(['claude','codex','gemini','copilot'].map(id=>[id,'Synthetic provider'])),detected:{}};
       if(cmd==='get_autostart')return false;
