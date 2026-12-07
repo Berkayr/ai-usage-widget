@@ -76,9 +76,11 @@ jobs:
           root = pathlib.Path('app/src-tauri/target/release/bundle')
           out = pathlib.Path('release-artifacts')
           out.mkdir()
-          files = [p for p in root.rglob('*') if p.is_file() and p.suffix.lower() in {'.exe', '.msi', '.appimage', '.deb', '.rpm'}]
+          # Only bundle/<format>/<installer>: tauri 2.13 keeps its linuxdeploy AppImages in bundle/appimage/tools/.
+          files = [p for p in root.glob('*/*') if p.is_file() and p.suffix.lower() in {'.exe', '.msi', '.appimage', '.deb', '.rpm'}]
           expected = {'.exe', '.msi'} if os.environ['BUNDLE_PLATFORM'].startswith('windows') else {'.appimage', '.deb', '.rpm'}
           assert expected <= {p.suffix.lower() for p in files}, 'Missing installer format'
+          assert len(files) == len(expected), f'Unexpected installer set: {[p.name for p in files]}'
           for path in files:
               shutil.copy2(path, out / (os.environ['BUNDLE_PLATFORM'] + '-' + path.name))
           PY
