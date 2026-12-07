@@ -549,6 +549,12 @@ unsafe fn fullscreen(shell: HWND, strip: HWND) -> bool {
         })
         .unwrap_or(false)
 }
+fn dib_layout(width: i32, height: i32) -> Option<(usize, usize)> {
+    let stride = usize::try_from(width).ok()?.checked_mul(4)?;
+    let bytes = stride.checked_mul(usize::try_from(height).ok()?)?;
+    (bytes > 0 && bytes <= isize::MAX as usize).then_some((stride, bytes))
+}
+
 impl Strip {
     unsafe fn refresh(&mut self, hwnd: HWND, force: bool) {
         if let Ok(m) = MODEL.get().unwrap().lock() {
@@ -703,6 +709,9 @@ impl Strip {
     unsafe fn paint(&self, hwnd: HWND) {
         let width = self.bounds.right - self.bounds.left;
         let height = self.bounds.bottom - self.bounds.top;
+        let Some((stride, bytes)) = dib_layout(width, height) else {
+            return;
+        };
         let mut bi = BITMAPINFO::default();
         bi.bmiHeader = BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -716,7 +725,7 @@ impl Strip {
         let dc = CreateCompatibleDC(null_mut());
         let mut bits = null_mut();
         let dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if dc.is_null() || dib.is_null() {
+        if dc.is_null() || dib.is_null() || bits.is_null() {
             if !dib.is_null() {
                 DeleteObject(dib);
             }
@@ -726,7 +735,8 @@ impl Strip {
             return;
         }
         // A fresh DIB has unspecified contents. Never publish uninitialized alpha.
-        std::ptr::write_bytes(bits as *mut u8, 0, (width * height * 4) as usize);
+        let bits = bits.cast::<u8>();
+        std::ptr::write_bytes(bits, 0, bytes);
         let old = SelectObject(dc, dib);
         let mut bitmap = null_mut();
         let mut graphics = null_mut();
@@ -852,7 +862,7 @@ impl Strip {
         if copied {
             for y in 0..height as usize {
                 std::ptr::copy_nonoverlapping((pixels.Scan0 as *const u8).offset(y as isize * pixels.Stride as isize),
-                    (bits as *mut u8).add(y * width as usize * 4), width as usize * 4);
+                    bits.add(y * stride), stride);
             }
             GdipBitmapUnlockBits(bitmap, &mut pixels);
             UpdateLayeredWindow(
@@ -1181,6 +1191,14 @@ fn spawn_strip(app: tauri::AppHandle) -> std::thread::JoinHandle<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn dib_layout_rejects_empty_negative_and_oversized_surfaces() {
+        assert_eq!(dib_layout(156, 38), Some((624, 23_712)));
+        for (width, height) in [(0, 38), (156, 0), (-1, 38), (156, -1), (i32::MAX, i32::MAX)] {
+            assert_eq!(dib_layout(width, height), None);
+        }
+    }
+
     fn model(window: &str) -> Model {
         Model {
             settings: TaskbarSettings {
