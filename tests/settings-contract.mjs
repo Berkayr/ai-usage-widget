@@ -35,7 +35,9 @@ test('size settings repair malformed shapes and clamp fine tuning to the support
  }
 });
 
-async function settingsHandlers({write = value => value, configure = async () => {}} = {}) {
+async function settingsHandlers({write = value => value, configure = async () => {},
+ resetGrants = false, writeResetGrants = value => value, localHistory = false,
+ readConfig = value => value} = {}) {
  const source = await readFile(new URL('../app/src/settings-window.js', import.meta.url), 'utf8');
  const handlers = source.slice(source.indexOf('async function save()'), source.indexOf('async function close()'));
  const elements = new Map();
@@ -44,7 +46,7 @@ async function settingsHandlers({write = value => value, configure = async () =>
   return elements.get(id);
  };
  const disk = {providers:['claude'], autostart:false, settings:{theme:'system'}};
- const providerDisk = {claude:{reset_grants:false}};
+ const providerDisk = {claude:{reset_grants:resetGrants, local_history:false}};
  const errors = [], calls = [], invoked = [], restored = [];
  const invoke = async (command, args) => {
   calls.push(command);
@@ -53,8 +55,10 @@ async function settingsHandlers({write = value => value, configure = async () =>
    await configure();
    disk.providers = args.providers;
   }
-  else if (command === 'set_reset_grants') providerDisk.claude.reset_grants = args.enabled;
-  else if (command === 'get_provider_config') return {providers: structuredClone(providerDisk)};
+  else if (command === 'set_reset_grants') providerDisk.claude.reset_grants = writeResetGrants(args.enabled);
+  else if (command === 'set_local_history') providerDisk[args.provider].local_history = args.enabled;
+  else if (command === 'get_provider_config') return {providers: readConfig(structuredClone(providerDisk))};
+  else if (command === 'save_webhook_url') return {saved: Boolean(args.url)};
   else if (command === 'set_autostart') disk.autostart = args.enabled;
   else if (command === 'save_settings') disk.settings = structuredClone(write(args.settings));
   else if (command === 'load_settings') return structuredClone(disk.settings);
@@ -62,18 +66,18 @@ async function settingsHandlers({write = value => value, configure = async () =>
   else throw new Error('Unexpected command: ' + command);
  };
  const placementHelpers = source.slice(source.indexOf('function normalizePlacement('), source.indexOf('export const defaults'));
- const exercise = Function('$', 'settingsInvoke', 'error', 'equalSettings', 'differingKeys', 'restored', `
+ const exercise = Function('$', 'settingsInvoke', 'error', 'equalSettings', 'differingKeys', 'restored', 'initial', `
   let saving = false, positionBefore = null, saveFailure = '';
   let rootDraft = {theme:'terminal'}, saved = {theme:'system'};
   let providers = ['codex'], savedProviders = ['claude'];
   let autostart = true, savedAutostart = false;
-  let localHistory = {}, savedLocalHistory = {}, draft, selectedWidget = 'main';
-  let resetGrants = false, savedResetGrants = false, resetGrantsUnknown = false;
+  let localHistory = {claude:initial.localHistory}, savedLocalHistory = {claude:false}, draft, selectedWidget = 'main';
+  let resetGrants = initial.resetGrants, savedResetGrants = initial.resetGrants, resetGrantsUnknown = false;
   const sample = false, panel = {}, document = {querySelector:$};
   const paletteTools = {invalid:false, focused:false,
    reset() { this.invalid = false; }, focusInvalid() { this.focused = true; }};
   const providerConfig = {initialized:true, providers:{claude:{reset_grants:false}}};
-  const historyProviders = {}, localHistoryUnknown = new Set();
+  const historyProviders = {claude:'claude-local-history'}, localHistoryUnknown = new Set();
   const resetGrantsChanges = () => Number(resetGrants !== savedResetGrants);
   const changed = () => !equalSettings(rootDraft, saved) ||
      !equalSettings(providers, savedProviders) || autostart !== savedAutostart ||
@@ -97,7 +101,7 @@ async function settingsHandlers({write = value => value, configure = async () =>
   const el = element(id);
   if (id === '[data-category="colors"]') el.click ??= () => {};
   return el;
- }, invoke, error => errors.push(error), equalSettings, differingKeys, restored);
+ }, invoke, error => errors.push(error), equalSettings, differingKeys, restored, {resetGrants, localHistory});
  return {...exercise, disk, providerDisk, errors, calls, invoked, restored, element};
 }
 
@@ -232,6 +236,59 @@ test('toggling reset grants saves via set_reset_grants and Revert restores the s
  assert.equal(session.state().dirty, false);
  assert.equal(session.element('#claude-reset-grants').indeterminate, false);
  assert.deepEqual(session.errors, []);
+});
+
+for (const initial of [false, true]) {
+ test(`Save reports rejected reset grants change when persistence remains ${initial}`, async () => {
+  const session = await settingsHandlers({resetGrants: initial, writeResetGrants: () => initial});
+  session.setResetGrants(!initial);
+  assert.equal(await session.save(), false);
+  assert.ok(session.errors.at(-1).includes(`Reset grants not saved as requested (currently ${initial ? 'enabled' : 'disabled'})`), session.errors.at(-1));
+  assert.doesNotMatch(session.errors.at(-1), /permission saved|Reset grants saved/);
+  assert.equal(session.providerDisk.claude.reset_grants, initial);
+  assert.equal(session.calls.filter(command => command === 'refresh_now').length, 1);
+  assert.equal(session.state().dirty, true);
+  await session.revert();
+  assert.equal(session.resetGrants(), initial);
+  assert.equal(session.element('#claude-reset-grants').indeterminate, false);
+ });
+}
+
+test('Save reports verified local history separately from a rejected reset grants change', async () => {
+ const session = await settingsHandlers({localHistory: true, writeResetGrants: () => false});
+ session.setResetGrants(true);
+ assert.equal(await session.save(), false);
+ assert.match(session.errors.at(-1), /Provider permission saved \(local history: claude\)/);
+ assert.match(session.errors.at(-1), /Reset grants not saved as requested \(currently disabled\)/);
+ assert.equal(session.providerDisk.claude.local_history, true);
+});
+
+test('Save does not claim that a mismatched local history permission was saved', async () => {
+ const session = await settingsHandlers({localHistory: true, readConfig: () => ({claude:{local_history:false}})});
+ assert.equal(await session.save(), false);
+ assert.match(session.errors.at(-1), /Local history permission not saved as requested \(claude\)/);
+ assert.doesNotMatch(session.errors.at(-1), /Provider permission saved/);
+});
+
+test('Save retains verified reset grants and webhook results after an appearance failure', async () => {
+ const session = await settingsHandlers({write: () => { throw new Error('Synthetic appearance failure'); }});
+ session.setResetGrants(true);
+ session.element('#webhook-remove').checked = true;
+ assert.equal(await session.save(), false);
+ assert.match(session.errors.at(-1), /Webhook URL change saved/);
+ assert.match(session.errors.at(-1), /Reset grants saved/);
+ assert.match(session.errors.at(-1), /Synthetic appearance failure/);
+ await session.revert();
+ assert.equal(session.resetGrants(), true);
+});
+
+test('Save keeps an absent reset grants readback unverified', async () => {
+ const session = await settingsHandlers({readConfig: () => ({claude:{}})});
+ session.setResetGrants(true);
+ assert.equal(await session.save(), false);
+ assert.match(session.errors.at(-1), /permission status could not be verified/);
+ assert.doesNotMatch(session.errors.at(-1), /Reset grants saved|currently/);
+ assert.equal(session.element('#claude-reset-grants').indeterminate, true);
 });
 
 test('renderLimitPools adds a Reset credits row only when the meter exists and round-trips Show/Hide/Automatic', async () => {

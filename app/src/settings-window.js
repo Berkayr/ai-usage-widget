@@ -1457,8 +1457,9 @@ async function save() {
                             [], {hour : '2-digit', minute : '2-digit'});
     return true;
   } catch (e) {
-    let message = appliedWebhook ? `Webhook URL change saved; other settings failed: ${e}` : `Unable to save: ${e}`;
+    const outcomes = appliedWebhook ? ['Webhook URL change saved'] : [];
     if (appliedHistory.length || appliedResetGrants) {
+      const permissions = [];
       try {
         const config = await settingsInvoke('get_provider_config');
         for (const id of appliedHistory) {
@@ -1466,16 +1467,20 @@ async function save() {
           if (typeof actual !== 'boolean') throw new Error('Local history permission status was not returned');
           savedLocalHistory[id] = actual;
           localHistoryUnknown.delete(id);
+          permissions.push(actual === readLogs[id]
+            ? `Provider permission saved (local history: ${id})`
+            : `Local history permission not saved as requested (${id})`);
         }
         if (appliedResetGrants) {
           const actual = config.providers?.claude?.reset_grants;
           if (typeof actual !== 'boolean') throw new Error('Reset grants setting status was not returned');
           savedResetGrants = actual;
           resetGrantsUnknown = false;
+          permissions.push(actual === claudeResetGrants
+            ? 'Reset grants saved'
+            : `Reset grants not saved as requested (currently ${actual ? 'enabled' : 'disabled'})`);
         }
-        message = appliedWebhook
-          ? `Webhook URL change and provider permission saved; other settings failed: ${e}`
-          : `Provider permission saved; other settings failed: ${e}`;
+        outcomes.push(...permissions);
       } catch (readError) {
         for (const id of appliedHistory) {
           localHistoryUnknown.add(id);
@@ -1485,10 +1490,10 @@ async function save() {
           resetGrantsUnknown = true;
           $('#claude-reset-grants').indeterminate = true;
         }
-        message = `Provider permission status could not be verified; other settings failed: ${e}; ${readError}`;
+        outcomes.push(`Provider permission status could not be verified (${readError})`);
       }
     }
-    error(message);
+    error(outcomes.length ? `${outcomes.join('; ')}. Save failed: ${e}` : `Unable to save: ${e}`);
     mark();
     return false;
   } finally {
