@@ -43,6 +43,13 @@
 :root[data-theme=crisp][data-dense-shape=true]:not([data-shape=pill]):not([data-shape=square]) .widget .quota-window {padding:4px 8px}
 :root[data-theme=crisp] .widget .provider-card[data-usage-compact=true] .quota-window {padding:4px 8px;min-height:28px}
 :root[data-theme=crisp]:not([data-shape=pill]) .widget :is(.balance-row,.empty-window) {padding:6px 10px;border-top:1px solid color-mix(in srgb,var(--border) 45%,transparent)}
+:root[data-theme=crisp] .widget .reset-credit-line {margin-top:0;padding:4px 10px;border-top:1px solid color-mix(in srgb,var(--border) 45%,transparent)}
+:root[data-theme=crisp][data-dense-shape=true] .widget .reset-credit-line {padding-inline:8px}
+:root[data-theme=crisp] .widget .provider-card[data-usage-compact=true] .reset-credit-line,
+:root[data-theme=crisp][data-shape=square] .widget .reset-credit-line {margin-top:0;padding:2px 0}
+
+/* Reserve space for the credit row before distributing height among quota rows. */
+:root[data-theme=crisp][data-shape=portrait] #widget.widget .provider-card:has(>.reset-credit-line):not([data-usage-compact=true]) .windows {flex:1 1 0}
 :root[data-theme=crisp]:not([data-shape=pill]):not([data-shape=circle]) .widget .footer {border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
 :root[data-theme=crisp] .widget button:focus-visible {outline:1px solid var(--accent);outline-offset:1px}
 :root[data-theme=crisp][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}

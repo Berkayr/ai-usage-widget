@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import {RESET_CREDIT_METER_ID} from '../app/src/limits.js';
+import {browser} from './helpers/browser.mjs';
+
+const sample = JSON.parse(await readFile(new URL('../docs/tools/fixtures/quotas.json', import.meta.url)));
+const sampleTime = Date.parse(sample.generated_at);
+
+test('Crisp keeps reset credit text within the padded card interior', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `Date.now = () => ${sampleTime}`});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  const {plan, ...codex} = sample.providers.find(provider => provider.id === 'codex');
+  const snapshot = {...sample, providers: [{...codex, limit_meters: [{
+    id: RESET_CREDIT_METER_ID, label: 'Reset credits', unit: 'credits', primary: false, remaining: 2,
+    credit_expiries: [3, 10].map(days => new Date(sampleTime + days * 86_400_000).toISOString()),
+  }]}]};
+  for (const [shape, width, height] of [
+    ['portrait', 340, 760], ['portrait', 145, 700], ['landscape', 700, 380],
+    ['square', 340, 350], ['strip', 920, 330], ['circle', 300, 300], ['pill', 460, 110],
+  ]) {
+    await t.test(`${shape} at ${width}px`, async () => {
+      await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+      const layout = await b.call(async function (shape, snapshot) {
+        const api = window.__AI_USAGE_DEMO__;
+        await api.setSettings({theme: 'crisp', shape, sizeMode: 'fixed', scale: 100,
+          quoteEnabled: false, limitVisibility: {'codex/reset-credits': true}});
+        await api.setSnapshot(snapshot);
+        const line = document.querySelector('.reset-credit-line');
+        if (!line) return null;
+        const card = line.closest('.provider-card');
+        const bounds = card.getBoundingClientRect();
+        const style = getComputedStyle(card);
+        const range = document.createRange();
+        range.selectNodeContents(line);
+        const ink = range.getBoundingClientRect();
+        return {text: line.textContent, left: ink.left - bounds.left, right: bounds.right - ink.right,
+          inset: parseFloat(style.borderLeftWidth) + Math.max(4, parseFloat(style.paddingLeft))};
+      }, shape, snapshot);
+      if (shape === 'circle' || shape === 'pill') {
+        assert.equal(layout, null);
+        return;
+      }
+      assert.equal(layout?.text, 'Reset credits 2 · 3d · 10d');
+      assert.ok(layout.left >= layout.inset - 0.5 && layout.right >= layout.inset - 0.5, JSON.stringify(layout));
+    });
+  }
+});
+
+test('Dot Matrix keeps the sample provider titles inside the card at default and store scales', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  for (const [scale, width, height] of [[100, 340, 900], [90, 340, 760]]) {
+    await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    const titles = await b.call(async function (scale) {
+      await window.__AI_USAGE_DEMO__.setSettings({theme: 'dot-matrix', shape: 'portrait',
+        sizeMode: 'fixed', scale, fitHeight: true, quoteEnabled: false});
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return [...document.querySelectorAll('.provider-name')].map(name => {
+        const card = name.closest('.provider-card');
+        const gap = name.getBoundingClientRect().top - card.getBoundingClientRect().top;
+        return {name: name.textContent, gap, border: parseFloat(getComputedStyle(card).borderTopWidth)};
+      });
+    }, scale);
+    assert.deepEqual(titles.slice(0, 3).map(title => title.name), ['Claude', 'Codex', 'Gemini']);
+    for (const {name, gap, border} of titles) {
+      assert.ok(gap - border >= 4 * scale / 100 - 0.25, `${name} at ${scale}%: ${gap}px from outer border`);
+    }
+  }
+});
