@@ -1,5 +1,5 @@
 pkgname=ai-usage-widget-bin
-pkgver=0.2.1
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Desktop widget for AI coding quotas and reset times'
 arch=('x86_64')
@@ -17,7 +17,7 @@ source=("$url/releases/download/v$pkgver/$_image"
         "LICENSE-$pkgver::$_raw/LICENSE"
         "ai-usage-$pkgver.desktop::$_raw/packaging/ai-usage.desktop"
         "ai-usage-$pkgver.png::$_raw/app/src-tauri/icons/128x128.png")
-sha256sums=('12de1df6e9d661da6c83f2712b12f66c98a944fc7b4ef0eeac7dd9fa53156640'
+sha256sums=('06b7004c363dec5ede7b4ef2a43c6b5800479d5d1c0ce9e02da2989cac9e7394'
             '0edc8b7a6fc68721050854243d647cb7c83d2b96696da38e1a0419c9c87c0bf1'
             '62ddbd3abd029bd2cd6484bce266aadc1baf8913f5e71ef891fc15c606eddff3'
             '9460b7474a6dcdf75e3dc309d0ad8517b97e599375bb0c7ed78c9d03b3f38597')
