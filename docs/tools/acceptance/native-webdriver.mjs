@@ -299,9 +299,10 @@ try {
   }
   await command('DELETE','');session=undefined;
   if (windows) {
-    // Let the old instance release its WebView2 profile before EdgeDriver relaunches it.
+    // The tray keeps the app alive after its windows close, so quit the old instance
+    // like a user would; it must release its WebView2 profile before EdgeDriver relaunches it.
     execFileSync('powershell.exe',['-NoProfile','-Command',
-      "$ErrorActionPreference='Stop'; Get-Process -Name ai-usage -ErrorAction SilentlyContinue | Where-Object Path -eq $env:AI_USAGE_NATIVE_EXE | Wait-Process -Timeout 15"],
+      "$p = Get-Process -Name ai-usage -ErrorAction SilentlyContinue | Where-Object Path -eq $env:AI_USAGE_NATIVE_EXE; if ($p) { $p | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue; $p | Stop-Process -Force -ErrorAction SilentlyContinue; $p | Wait-Process -Timeout 10 -ErrorAction Stop }"],
       {env:{...process.env, AI_USAGE_NATIVE_EXE:binary},timeout:20000});
   }
   // Restart persistence uses an initialized, idle collector. The periodic refresh
