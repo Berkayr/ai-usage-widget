@@ -282,7 +282,7 @@ test('quota cards and daily peaks preserve absent days and real zero', () => {
   assert.doesNotMatch(markup, /[↑↓]/);
   assert.match(quotaSummary({...summary, last_week: 59}, now), /↑4% vs last week/);
   assert.match(quotaSummary({...summary, last_week: 64}, now), /↓1% vs last week/);
-  const peaks = [...markup.matchAll(/<li title="([^"]+)"><span class="sr-only">([^<]+)<\/span><i[^>]*style="height:([^%]+)%"/g)];
+  const peaks = [...markup.matchAll(/<li title="([^"]+)"[^>]*><span class="sr-only">([^<]+)<\/span><i[^>]*style="height:([^%]+)%"/g)];
   assert.equal(peaks.length, summary.daily_peaks.length);
   assert.deepEqual(peaks.map(([, title]) => title), [
     '2026-11-30: 0%', '2026-12-01: 66%', '2026-12-02: No data'

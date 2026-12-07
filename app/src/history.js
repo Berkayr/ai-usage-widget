@@ -204,7 +204,7 @@ const localLabel = history => ({
 const quotaPercent = value => Number.isFinite(value) ? `${+value.toFixed(1)}%` : 'No data';
 const streakDays = days => `${days} ${days === 1 ? 'day' : 'days'}`;
 
-export function quotaSummary(summary, now = new Date()) {
+export function quotaSummary(summary, now = new Date(), providerId = '') {
   if (summary?.as_of !== dayKey(now) || !Array.isArray(summary.daily_peaks)) return '';
   const peak = summary.peak;
   const cards = [
@@ -222,24 +222,60 @@ export function quotaSummary(summary, now = new Date()) {
       ? ` · <span aria-label="${points} percentage points ${delta > 0 ? 'higher' : 'lower'} than last week">${delta > 0 ? '↑' : '↓'}${points}% vs last week</span>`
       : ' · Same as last week';
   }
-  return `<section class="history-quota" aria-label="Quota usage summary">
+  return `<section class="history-quota" aria-label="Quota usage summary" data-quota-provider="${esc(providerId)}">
     <dl class="history-quota-cards">${cards.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
     <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${change}</p>
     <h3>Daily peaks</h3>
-    <ul class="history-quota-peaks" aria-label="Daily peaks, oldest first">${[...summary.daily_peaks].reverse().map(row => {
+    <ul class="history-quota-peaks" aria-label="Daily peaks, oldest first. Use left and right arrows to browse days.">${[...summary.daily_peaks].reverse().map((row, i) => {
       const value = quotaPercent(row.used_percent);
       const height = Number.isFinite(row.used_percent) ? Math.max(0, Math.min(100, row.used_percent)) : 0;
       const label = `${row.date}: ${value}`;
       const marker = value === 'No data' ? 'history-quota-peak-empty' : row.used_percent === 0 ? 'history-quota-peak-zero' : '';
-      return `<li title="${esc(label)}"><span class="sr-only">${esc(label)}</span><i aria-hidden="true"${marker ? ` class="${marker}"` : ''} style="height:${height}%"></i></li>`;
+      return `<li title="${esc(label)}" data-quota-day="${esc(row.date)}" tabindex="${i === summary.daily_peaks.length - 1 ? 0 : -1}"><span class="sr-only">${esc(label)}</span><i aria-hidden="true"${marker ? ` class="${marker}"` : ''} style="height:${height}%"></i></li>`;
     }).join('')}</ul>
     <div class="history-quota-axis"><span>${esc(summary.daily_peaks.at(-1)?.date || '')}</span><span>${esc(summary.daily_peaks[0]?.date || '')}</span></div>
+    <p class="history-quota-selection" aria-hidden="true"></p>
   </section>`;
+}
+
+export function focusedQuotaPeak(widget) {
+  const peak = document.activeElement?.closest('[data-quota-day]');
+  if (!peak || !widget.contains(peak)) return null;
+  return {provider:peak.closest('.history-quota').dataset.quotaProvider, day:peak.dataset.quotaDay};
+}
+
+function bindQuotaPeaks(container, focused) {
+  for (const section of container.querySelectorAll('.history-quota')) {
+    const list = section.querySelector('.history-quota-peaks');
+    const label = section.querySelector('.history-quota-selection');
+    const days = [...list.children];
+    if (!days.length) continue;
+    let active = days.at(-1);
+    list.addEventListener('focusin', event => {
+      if (!days.includes(event.target)) return;
+      active.tabIndex = -1;
+      active = event.target;
+      active.tabIndex = 0;
+      label.textContent = active.title;
+    });
+    list.onkeydown = event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const current = days.indexOf(event.target);
+      if (current < 0) return;
+      const next = {ArrowLeft:current - 1, ArrowRight:current + 1, Home:0, End:days.length - 1}[event.key];
+      if (!Number.isInteger(next)) return;
+      event.preventDefault();
+      days[Math.max(0, Math.min(next, days.length - 1))].focus();
+    };
+    if (focused && focused.provider === section.dataset.quotaProvider) {
+      (days.find(day => day.dataset.quotaDay === focused.day) || active).focus({preventScroll:true});
+    }
+  }
 }
 
 function providerDetails(provider, settings, days, panel, now) {
   const tokenHistory = hasHistory(provider) || provider.history?.scope === 'all';
-  return quotaSummary(provider.quota_history, now) +
+  return quotaSummary(provider.quota_history, now, provider.id) +
     (tokenHistory ? details(provider.history, settings, days, panel, now) : '');
 }
 
@@ -347,7 +383,7 @@ export function fitHistoryPanel(root) {
     buttons.forEach(button => { button.textContent = button.dataset.compactLabel; });
   }
 }
-export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers, panelLayout) {
+export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers, panelLayout, quotaFocus = focusedQuotaPeak(widget)) {
   const settings = {...historyDefaults,...value};
   // Panel and aggregate totals use the unpaged list while card mapping uses the current page.
   const today = dayKey(now);
@@ -430,13 +466,14 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
       const key = providerDataKey(provider.id, i, settings);
       card.dataset.historyProvider=key;
       const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===key)?.focus());};
-      card.onclick=e=>{if (!e.target.closest('button,a,input,select')) toggle();};
+      card.onclick=e=>{if (!e.target.closest('button,a,input,select,[data-quota-day]')) toggle();};
       card.onkeydown=e=>{if(e.target===card && ['Enter',' '].includes(e.key)){e.preventDefault();toggle();}};
       if (!open) return;
       section.innerHTML=providerDetails(provider,settings,30,false,now);
     }
     card.append(section);
   });
+  bindQuotaPeaks(root, quotaFocus);
   return false;
 }
 
@@ -454,8 +491,9 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
   const oldChart = oldPanel?.querySelector('.history-day-chart');
   const oldBody = oldPanel?.querySelector('.history-body');
   const focused = document.activeElement;
-  const activeControl = oldPanel?.querySelector('.history-controls')?.contains(focused) ? focused : null;
+  const activeControl = focused && oldPanel?.querySelector('.history-controls')?.contains(focused) ? focused : null;
   const active = oldChart && oldBody.contains(focused) ? focused : null;
+  const quotaFocus = focused && oldPanel?.contains(focused) ? focusedQuotaPeak(widget) : null;
   const panel=document.createElement('aside'); panel.className='history-panel'; panel.setAttribute('aria-label','Usage history');
   const controls=document.createElement('div'); controls.className='history-controls';
   const stacked=settings.historyPanelLayout !== 'single';
@@ -499,6 +537,7 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
   const scrollTop = oldBody && (!oldChart || (oldChart.children.length === days && body.querySelector('.history-day-chart'))) ? oldBody.scrollTop : 0;
   oldPanel?.remove();
   widget.append(panel);
+  bindQuotaPeaks(body, quotaFocus);
   bindDayDetails(body, allHistory?.tools, state, active);
   if (activeControl) {
     const nextControl = activeControl.matches('select') ? controls.querySelector('select')

@@ -1,6 +1,6 @@
 import { displayProviders } from './display-privacy.js';
 import { openServiceLinks } from './service-status.js';
-import {historyDefaults, historyRenderData, mountHistory, historyGeometry, fitHistoryPanel, updateHistoryToggle} from './history.js';
+import {historyDefaults, historyRenderData, mountHistory, historyGeometry, fitHistoryPanel, focusedQuotaPeak, updateHistoryToggle} from './history.js';
 import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
@@ -390,6 +390,7 @@ function draw(snapshot, noData = false) {
           return [[g.provider.id, { remaining: meter.remaining, expiresAt: soonestResetCreditExpiry(meter, now) }]];
         })) : undefined;
     let creditChangeAt = Infinity;
+    const quotaFocus = focusedQuotaPeak($('#widget'));
     if (round) renderRound($('#providers'), paged, { ...settings, showExtraWindows: false }, now, noData);
     else (settings.shape === 'square' ? createRenderer(settings.theme) : renderSnapshot)($('#providers'), paged, {
       noData, resetCredits, settings, now, onCreditChange: next => { creditChangeAt = Math.min(creditChangeAt, next); },
@@ -402,7 +403,7 @@ function draw(snapshot, noData = false) {
     const layout = availableLayout();
     const panelLayout = [document.documentElement.dataset.mode, monitorScale, layout.width, layout.height, devicePixelRatio];
     const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState,
-      () => draw(currentSnapshot,currentNoData), changeHistoryOpen, new Date(now), historyProviders, panelLayout);
+      () => draw(currentSnapshot,currentNoData), changeHistoryOpen, new Date(now), historyProviders, panelLayout, quotaFocus);
     arrangeCards($('#providers'), paged.providers || [], settings);
     updateSyncLabel(snapshot);
     const count = round ? selectedProviders.length : $('#providers').querySelectorAll('.provider-card').length;

@@ -164,6 +164,9 @@
 .history-quota-peaks .history-quota-peak-empty{min-height:2px;width:45%;margin-inline:auto;background:var(--history-border,var(--border))}
 .history-quota-axis{display:flex;justify-content:space-between;color:var(--textSecondary);font-size:.5625rem;line-height:1.2}
 .history-quota h3{margin:.35rem 0 .2rem}
+.history-quota-peaks li:focus-visible{outline:2px solid var(--history-focus,var(--textPrimary));outline-offset:-2px}
+.history-quota-selection{display:none;margin:.25rem 0 0;color:var(--textPrimary);overflow-wrap:anywhere}
+.history-quota-peaks:focus-within ~ .history-quota-selection{display:block}
 
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
   #widget.widget{--history-control-surface:var(--history-solid-surface)}
@@ -172,6 +175,7 @@
 :root[data-color-mode=mono] :is(.history-panel,.usage-history){background:var(--bgCard)}
 @media (forced-colors:active){
   #widget .history-controls [aria-pressed=true]{border-color:Highlight}
+  .history-quota-peaks li:focus-visible{outline-color:Highlight;forced-color-adjust:none}
   .history-bar i,.history-model-bar i,.history-heat i,.history-legend span::before,.history-quota-peaks i:not(.history-quota-peak-empty){
     background:CanvasText;forced-color-adjust:none;
   }
