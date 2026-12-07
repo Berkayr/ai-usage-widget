@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+PackageIdentifier: Berkayr.AIUsage
+PackageVersion: 0.5.0
+InstallerType: nullsoft
+Scope: user
+UpgradeBehavior: install
+ReleaseDate: 2026-12-07
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Berkayr/ai-usage-widget/releases/download/v0.5.0/windows-x86_64-with-python-AI.Usage_0.5.0_x64-setup.exe
+    InstallerSha256: C269D9037D5A8C93138C1D505D661B8D7D1F84B919A5E04C6289F7AB05419881
+ManifestType: installer
+ManifestVersion: 1.9.0

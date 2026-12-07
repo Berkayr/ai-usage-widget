@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: Berkayr.AIUsage
+PackageVersion: 0.5.0
+PackageLocale: en-US
+Publisher: Berkayr
+PublisherUrl: https://github.com/Berkayr
+PublisherSupportUrl: https://github.com/Berkayr/ai-usage-widget/issues
+PackageName: AI Usage
+PackageUrl: https://github.com/Berkayr/ai-usage-widget
+License: MIT
+LicenseUrl: https://github.com/Berkayr/ai-usage-widget/blob/main/LICENSE
+ShortDescription: Desktop widget for AI coding quotas and reset times
+Description: >-
+  AI Usage shows session and weekly quotas for Claude Code, Codex and Gemini
+  through Antigravity in a Windows desktop widget or tray popup. See reset
+  countdowns and usage forecasts where supported. Choose from 17 themes,
+  review token usage and quota peaks, and export quota history as CSV or JSON.
+  Provider setup and available features vary by source.
+Moniker: ai-usage
+Tags:
+  - ai
+  - claude-code
+  - codex
+  - gemini
+  - quota
+  - widget
+ReleaseNotesUrl: https://github.com/Berkayr/ai-usage-widget/releases/tag/v0.5.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
