@@ -291,8 +291,10 @@ test('History controls, axes and heatmap share the panel grid beside a circular 
       const markersHidden = markers.length > 0 && markers.every(marker => getComputedStyle(marker).display === 'none');
       const heat = panel.querySelector('.history-heat');
       const cells = [...heat.querySelectorAll('i')];
-      const hourOffsets = [...heat.querySelectorAll('.history-hour')].map((label, index) =>
-        rect(label).left - rect(cells[index * 6]).left);
+      const hourOffsets = [...heat.querySelectorAll('.history-hours span')].map((label, index) => {
+        const hour = rect(label), cell = rect(cells[index * 6]);
+        return (hour.left + hour.width / 2) - (cell.left + cell.width / 2);
+      });
       const dayOffsets = [...heat.querySelectorAll('.history-weekday')].map((label, index) => {
         const row = rect(label), cell = rect(cells[index * 24]);
         return (row.top + row.height / 2) - (cell.top + cell.height / 2);
@@ -321,7 +323,7 @@ test('History controls, axes and heatmap share the panel grid beside a circular 
     assert.ok(result.controlsReachable && result.markerVisible && result.markersHidden, JSON.stringify(result));
     if (width > 700) assert.equal(result.openWidth, result.closedWidth);
     assert.ok(result.panelLeft >= 0 && result.panelRight <= width && result.panelBottom <= height, JSON.stringify(result));
-    assert.deepEqual(result.hourOffsets, [0, 0, 0, 0]);
+    assert.ok(result.hourOffsets.length === 4 && result.hourOffsets.every(offset => Math.abs(offset) <= 1));
     assert.ok(result.dayOffsets.length === 7 && result.dayOffsets.every(offset => Math.abs(offset) < 0.5));
     assert.ok(result.axisGaps.length > 0 && result.axisGaps.every(gap => gap >= 5), JSON.stringify(result));
     assert.ok(result.radii.length === 5 && result.radii.every(value => Math.abs(value - radius * result.fontSize / 16) < 0.02));

@@ -62,9 +62,10 @@
 #widget :is(.history-toggle,.history-controls button,.history-controls select,.history-day-nav button):focus-visible{
   outline:2px solid var(--history-focus,var(--textPrimary));outline-offset:1px;
 }
-.history-heat{color:var(--textSecondary);display:grid;grid-template-columns:max-content repeat(24,minmax(0,1fr));align-items:center;gap:2px;font-size:.55rem}
+.history-heat{--heat-hours:repeat(24,minmax(0,1fr));color:var(--textSecondary);display:grid;grid-template-columns:max-content var(--heat-hours);align-items:center;gap:2px;font-size:.55rem}
 .history-heat i{height:.5rem;border-radius:1px}
-.history-hour{grid-column:span 6;white-space:nowrap;overflow:hidden}
+.history-hours{grid-column:2/-1;display:grid;grid-template-columns:var(--heat-hours);column-gap:inherit}
+.history-hours span{justify-self:center;white-space:nowrap}
 .history-weekday{padding-inline-end:.375rem}
 #widget.has-history-panel{clip-path:none;min-height:0}
 :root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel{

@@ -5,7 +5,7 @@ import {browser} from './helpers/browser.mjs';
 test('dragging a quota row does not select or natively drag widget text', async t => {
   const b = await browser();
   t.after(() => b.close());
-  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__ && document.querySelector(".quota-window")');
   const point = await b.evaluate(`(() => {
     const row = document.querySelector('.quota-window');
     const bounds = row.getBoundingClientRect();
