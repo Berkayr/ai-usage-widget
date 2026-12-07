@@ -1031,6 +1031,7 @@ test('History panel keeps keyboard focus across redraws', async t => {
   await b.evaluate(`${range('30 days')}.click(); ${range('7 days')}.focus()`);
   await b.cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',text:'\r',code:'Enter',windowsVirtualKeyCode:13});
   await b.cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await b.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   assert.ok(await b.evaluate(`document.activeElement===${range('7 days')} && document.activeElement.getAttribute('aria-pressed')==='true'`), 'Keyboard range change keeps focus on its button');
   await b.evaluate(`(() => {
     const select=document.querySelector('.history-controls select');
