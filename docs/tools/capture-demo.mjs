@@ -1,228 +1,327 @@
-// Capture the widget in an isolated Brave profile with a fixed, fictional snapshot.
+// Compose the store images from the real frontend and a fixed, fictional snapshot.
+import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {mkdtemp, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
-import {basename, resolve} from 'node:path';
+import {mkdir, mkdtemp, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {browser} from '../../tests/helpers/browser.mjs';
+import {RESET_CREDIT_METER_ID} from '../../app/src/limits.js';
 import {compressPng} from './png.mjs';
 
 const run = promisify(execFile);
-const root = fileURLToPath(new URL('../..', import.meta.url));
-process.chdir(root);
-process.env.CHROME_BIN ??= '/opt/brave-origin-bin/brave';
-const output = resolve('docs/screenshots');
-const snapshot = JSON.parse(await readFile('docs/tools/fixtures/quotas.json', 'utf8'));
-snapshot.providers = snapshot.providers.slice(0, 2);
-const now = Date.parse(snapshot.generated_at);
+process.chdir(fileURLToPath(new URL('../..', import.meta.url)));
+const output = resolve('docs/store');
+const read = path => readFile(path, 'utf8');
+const fixture = JSON.parse(await read('docs/tools/fixtures/quotas.json'));
+const now = Date.parse(fixture.generated_at);
 const day = 86_400_000;
-for (const [index, provider] of snapshot.providers.entries()) {
-  provider.history = {
-    scope: index ? 'account' : 'local',
-    daily: Array.from({length: 30}, (_, i) => ({
-      date: new Date(now - (29 - i) * day).toISOString().slice(0, 10),
-      tokens: (3 + ((i * 13 + index * 7) % 17)) * (index ? 72_000 : 115_000),
-    })),
-  };
-}
+const dateAt = days => new Date(now + days * day).toISOString();
+const snapshot = {
+  ...fixture,
+  providers: fixture.providers.map(({plan, ...provider}) => ({
+    ...provider, captured_at: fixture.generated_at,
+    windows: provider.windows.filter(window => !window.hidden_by_default).map(window =>
+      provider.id === 'gemini' && window.kind === 'session' ? {...window, used_percent: 86} : window),
+  })),
+};
 const [claude, codex] = snapshot.providers;
-const creditSnapshot = {...snapshot, providers: [{...codex, limit_meters: [{
-  id: 'meter/main/reset-credits', label: 'Reset credits', unit: 'credits', remaining: 3,
-  primary: false, credit_expiries: [3, 10, 25].map(days => new Date(now + days * day).toISOString()),
-}]}]};
-const themes = [
-  ['dot-matrix', 'Dot Matrix', 'dark'],
-  ['liquid-glass', 'Clear Glass', 'dark'],
-  ['retro-lcd', 'Retro LCD', 'light'],
-  ['pastel', 'Pastel Pink', 'light'],
-  ['terminal', 'Terminal', 'dark'],
-  ['crisp', 'Crisp', 'light'],
-];
-const wide = {width: 860, height: 500};
-const tile = {width: 370, height: 340};
-const basics = {
-  colorMode: 'vivid', shape: 'portrait', sizeMode: 'fixed', scale: 85,
-  fitHeight: true, quoteEnabled: false, showExtraWindows: false,
-  historyEnabled: false, historyMode: 'panel', historyPanelLayout: 'single',
-  historyPanelOpen: false, position: 'Top left', featuredProvider: 'none',
-  background: null, widgetOpacity: 100, backgroundOpacity: 100, limitVisibility: {},
+const only = (...providers) => ({...snapshot, providers});
+const logo = Buffer.from(await read('docs/assets/logo.svg')).toString('base64');
+const daily = Array.from({length: 30}, (_, i) => ({
+  date: dateAt(i - 29).slice(0, 10),
+  tokens: (3 + ((i * 13 + 7) % 17)) * 115_000,
+}));
+const history = only({
+  ...claude,
+  history: {scope: 'local', daily},
+  quota_history: {
+    as_of: daily.at(-1).date, average: 60, today: 34,
+    peak: {date: daily.at(-3).date, used_percent: 91},
+    this_week: 64, last_week: 56, current_streak: 14, best_streak: 14,
+    daily_peaks: [34, 73, 91, 65, 53, 80, 52, 48, 77, 51, 42, 68, 61, 43]
+      .map((used_percent, i) => ({date: daily.at(-1 - i).date, used_percent})),
+  },
+}, codex);
+const credits = only({...codex, limit_meters: [{
+  id: RESET_CREDIT_METER_ID, label: 'Reset credits', unit: 'credits', remaining: 2,
+  primary: false, credit_expiries: [3, 10].map(dateAt),
+}]});
+
+const defaults = {
+  appearance: 'dark', colorMode: 'vivid', shape: 'portrait',
+  sizeMode: 'fixed', scale: 100, fitHeight: true, quoteEnabled: false,
+  showExtraWindows: false, historyEnabled: false, historyMode: 'panel',
+  historyPanelLayout: 'single', historyPanelOpen: false, position: 'Top left',
+  featuredProvider: 'none', status_badge: {enabled: false},
+};
+const ember = {theme: 'dot-matrix', palette: 'ember'};
+const glass = {theme: 'liquid-glass', palette: 'neutral', backgroundOpacity: 83};
+const widget = (title, key, zoom, width = 340) => frame(title, key, width, 760, zoom);
+function frame(title, key, width, height, zoom) {
+  const view = {settings: 'settings&sample=a1', tray: 'tray-popup'}[key] ?? 'sample=a1';
+  return `<div class="capture" style="--width:${width}px;--height:${height}px;--zoom:${zoom}">
+    <iframe title="${title}" data-view="${key}" src="/?${view}&store=${key}"
+      width="${width}" height="${height}"></iframe></div>`;
+}
+const widgetScenes = {
+  hero: [{...ember, scale: 90}, snapshot],
+  'dot-matrix': [ember, only(claude)],
+  'liquid-glass': [glass, only(claude)],
+  'retro-lcd': [{theme: 'retro-lcd', palette: 'amber-cell', appearance: 'light'}, only(claude)],
+  pastel: [{theme: 'pastel', appearance: 'light'}, only(claude)],
+  history: [{...glass, historyEnabled: true, historyPanelOpen: true}, history],
+  credits: [{theme: 'crisp', palette: 'harbor', limitVisibility: {'codex/reset-credits': true}}, credits],
+  desktop: [glass, only(claude, codex)],
+  social: [ember, only(claude)],
 };
 
-const temporary = await mkdtemp(resolve(output, '.capture-'));
-let b;
-const generated = [];
-async function png(name) {
-  const {data} = await b.cdp('Page.captureScreenshot', {format: 'png'});
-  const path = resolve(temporary, name + '.png');
-  await writeFile(path, compressPng(Buffer.from(data, 'base64')));
-  return path;
+const themeSamples = [
+  ['Dot Matrix', 'dot-matrix'], ['Clear Glass', 'liquid-glass'],
+  ['Retro LCD', 'retro-lcd'], ['Pastel Pink', 'pastel'],
+];
+const editor = `<section class="editor window" aria-label="Fictional code editor">
+  <header class="window-title">workspace <span>–</span> quota-window.ts</header>
+  <div class="editor-workspace">
+    <aside><b>Files</b><div class="active-file">quota-window.ts</div><div>quota-window.test.ts</div><div>README.md</div></aside>
+    <div><div class="editor-tab">quota-window.ts</div>
+      <pre><code><i>// Find the next scheduled reset.</i>
+
+<b>type</b> <em>QuotaWindow</em> = {
+  resetAt: <em>Date</em>
+  usedPercent: <em>number</em>
 }
 
-async function scene({theme, title, appearance, subtitle, note = 'Fictional data',
-  data = snapshot, history = false, credits = false, layout = 'wide', width, height, backdrop}) {
-  await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
-  await b.evaluate(`(async () => {
-    const demo = window.__AI_USAGE_DEMO__;
-    const settings = ${JSON.stringify({
-      ...basics, theme, appearance, historyEnabled: history,
-      ...(theme === 'dot-matrix' ? {palette: 'ember'} : {}),
-      ...(theme === 'liquid-glass' ? {widgetOpacity: 100, backgroundOpacity: 60} : {}),
-      ...(credits ? {scale: 100, limitVisibility: {'codex/reset-credits': true}} : {}),
-    })};
-    await demo.setSettings(settings);
-    await demo.setSnapshot(${JSON.stringify(data)});
-    const caption = document.querySelector('#showcase-caption');
-    document.body.dataset.showcase = ${JSON.stringify(layout)};
-    // Light themes can sit on the dark backdrop so the README gallery and demo read as one surface.
-    document.body.dataset.showcaseMode = ${JSON.stringify(backdrop ?? appearance)};
-    document.body.dataset.showcaseCredits = String(${credits});
-    caption.querySelector('h1').textContent = ${JSON.stringify(title)};
-    caption.querySelector('p').textContent = ${JSON.stringify(subtitle ?? '')};
-    caption.querySelector('small').textContent = ${JSON.stringify(note)};
-    if (${history}) document.querySelector('.history-toggle').click();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await document.fonts.ready;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const bounds = document.querySelector('#widget').getBoundingClientRect();
-    if (bounds.left < 0 || bounds.right > innerWidth || bounds.top < 0 || bounds.bottom > innerHeight)
-      throw Error('Widget outside capture: ' + JSON.stringify(bounds));
-    if (document.documentElement.dataset.theme !== settings.theme ||
-        document.querySelectorAll('.provider-card').length !== ${data.providers.length})
-      throw Error('Capture did not render the requested theme and providers');
-    if (${history}) {
-      const days = document.querySelectorAll('.history-day-chart button');
-      if (!days.length) throw Error('History panel did not open with a daily chart');
-      days[days.length - 4].click();
-      if (document.querySelector('.history-day-details').hidden) throw Error('Missing day breakdown');
+<b>export function</b> <em>nextReset</em>(
+  windows: QuotaWindow[],
+  now = <b>new</b> <em>Date</em>(),
+) {
+  <b>return</b> windows
+    .<em>filter</em>(({ resetAt }) <b>=&gt;</b> resetAt &gt; now)
+    .<em>sort</em>((a, b) <b>=&gt;</b> +a.resetAt - +b.resetAt)[<strong>0</strong>]
+}</code></pre></div>
+  </div>
+  <footer class="editor-status">TypeScript <span>UTF-8</span></footer>
+</section>`;
+
+function panel() {
+  const cells = snapshot.providers.map((provider, i) => {
+    const {used_percent: usage} = provider.windows[0];
+    return `<span class="panel-reading" style="--used:${usage}%"
+      data-level="${usage >= 80 ? 'high' : usage >= 50 ? 'medium' : 'normal'}">
+      ${['CL', 'CX', 'GM'][i]} <b>${usage}%</b><i></i></span>`;
+  });
+  return `<section class="plasma-panel" aria-label="Illustrated KDE Plasma panel">
+    <span class="launcher" aria-hidden="true">▦</span><div class="panel-readings">${cells.join('')}</div>
+    <span class="panel-tray" aria-label="AI Usage tray icon"><img src="data:image/svg+xml;base64,${logo}" alt=""></span>
+    <time>12:00</time></section>`;
+}
+const value = 'AI coding quotas and reset times on your desktop.';
+const scenes = [
+  ['hero', 'AI Usage', value, editor + widget('Three-provider quota widget', 'hero', 1.03)],
+  ['themes', 'Make it yours', 'Choose from 17 themes with light and dark appearances.',
+    themeSamples.map(([title, key]) => `<figure>${widget(title, key, 1.38, 294)}<figcaption>${title}</figcaption></figure>`).join('')],
+  ['history', 'Look back at your usage', 'Compare daily token totals and quota peaks in Clear Glass.',
+    widget('Clear Glass usage history and quota peaks', 'history', 1.20, 880)],
+  ['reset-credits', 'See when credits expire', 'Check remaining Codex reset credits and upcoming expiries.',
+    widget('Codex card with two reset credits', 'credits', 1.55) +
+    `<dl class="credit-key">
+      <div class="danger"><dt>Under 7 days</dt><dd>Expires soon</dd></div>
+      <div class="warning"><dt>7 to under 14 days</dt><dd>Upcoming expiry</dd></div>
+    </dl>`],
+  ['desktop-integration', 'Keep quotas close', 'The AI Usage tray popup opens above the illustrated KDE Plasma 6 panel.',
+    widget('AI Usage desktop widget', 'desktop', 1.05) +
+    `<div class="tray-window window"><header class="window-title">AI Usage tray popup</header>
+      ${frame('AI Usage tray popup', 'tray', 350, 520, 1.18)}</div>${panel()}`],
+  ['settings', 'Tune your widget', 'Preview themes and adjust the widget from Settings.',
+    `<div class="window"><header class="window-title">AI Usage Settings</header>
+      ${frame('AI Usage Settings', 'settings', 1240, 652, 1)}</div>`],
+  ['social-preview', 'AI Usage', value, widget('Quota widget', 'social', 1.14)],
+];
+
+const font = (await readFile('app/src/fonts/inter-variable.woff2')).toString('base64');
+const css = await read('docs/tools/store-scenes.css');
+function composition([name, title, caption, body]) {
+  const mark = name === 'hero' || name === 'social-preview'
+    ? `<img src="data:image/svg+xml;base64,${logo}" alt="">` : '';
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${name}</title>
+    <style>@font-face{font-family:Inter;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:100 900}${css}</style>
+    <main class="${name}"><header class="caption"><div>${mark}<h1>${title}</h1></div><p>${caption}</p></header>
+    <div class="stage">${body}</div></main></html>`;
+}
+
+async function prepareFrame(frame, variants, defaults) {
+  const view = frame.dataset.view;
+  const win = frame.contentWindow;
+  const render = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const ready = () => view === 'settings' ? win.__SETTINGS_READY__ :
+    view === 'tray' ? win.document.documentElement.dataset.theme === 'dot-matrix' : win.__AI_USAGE_DEMO__;
+  for (let attempt = 0; attempt < 150 && !ready(); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  invariant(ready(), 'Sample did not finish loading');
+  const doc = win.document;
+  if (view === 'settings') {
+    doc.querySelector('[data-category=theme]').click();
+  } else if (view !== 'tray') {
+    const [settings, snapshot] = variants[view];
+    const sceneStyle = {
+      'liquid-glass': `#app {background:
+        radial-gradient(ellipse at 4% 12%, #889cb5, transparent 62%),
+        radial-gradient(ellipse at 99% 78%, #496a86, transparent 63%), #26303e}`,
+      history: '.history-panel .history-quota-peaks {height:7.5rem}',
+    }[view];
+    if (sceneStyle) {
+      // The glass samples its own document, and chart styling is local to the capture.
+      const style = doc.createElement('style');
+      style.textContent = sceneStyle;
+      doc.head.append(style);
     }
-    if (${credits} && !['danger', 'warn'].every(level =>
-        document.querySelector('.reset-credit-line [data-expiry=' + level + ']')))
-      throw Error('Color-coded credit expiry line did not render');
+    await win.__AI_USAGE_DEMO__.setSettings({...defaults, ...settings});
+    await win.__AI_USAGE_DEMO__.setSnapshot(snapshot);
+    invariant(doc.documentElement.dataset.theme === settings.theme, 'Wrong theme');
+    invariant(doc.querySelectorAll('.provider-card').length === snapshot.providers.length,
+      'Wrong number of provider cards');
+    invariant(!doc.querySelector('.provider-card .empty-window'), 'Empty provider card');
+    const countdowns = [...doc.querySelectorAll('.quota-window .reset')];
+    invariant(countdowns.length && countdowns.every(el => el.textContent.trim()), 'Missing countdown');
+  }
+  await doc.fonts.ready;
+  await render();
+
+  const surface = doc.querySelector({settings: '.settings-shell', tray: '.tray-panel'}[view] ?? '#widget');
+  const box = surface.getBoundingClientRect();
+  const width = Math.ceil(box.right);
+  const height = Math.ceil(box.bottom);
+  invariant(width <= frame.width && height <= frame.height, `Surface clipped at ${width} × ${height}`);
+  frame.style.width = `${width}px`;
+  frame.style.height = `${height}px`;
+  frame.style.borderRadius = win.getComputedStyle(surface).borderRadius;
+  frame.parentElement.style.setProperty('--width', `${width}px`);
+  frame.parentElement.style.setProperty('--height', `${height}px`);
+  await render();
+  if (view === 'history') {
+    const body = doc.querySelector('.history-panel .history-body');
+    invariant(body?.querySelector('.history-quota-peaks')?.children.length === 14, 'Missing daily peaks');
+    invariant(body?.querySelectorAll('.history-days .history-bar').length >= 7, 'Missing token chart');
+    invariant(body.scrollHeight <= body.clientHeight + 1,
+      `History details clipped (${body.scrollHeight}px in ${body.clientHeight}px)`);
+  }
+  if (view === 'credits') {
+    for (const level of ['danger', 'warn']) {
+      invariant(doc.querySelector(`.reset-credit-line [data-expiry=${level}]`), `Missing ${level} expiry`);
+    }
+  }
+  if (view === 'tray') {
+    const body = doc.querySelector('.tray-content');
+    invariant(doc.querySelector('.tray-ring b')?.textContent === '34%', 'Missing tray quota');
+    invariant(body.scrollHeight <= body.clientHeight + 1, 'Tray details clipped');
+  }
+  if (view === 'settings') {
+    const picker = doc.querySelector('#theme-picker');
+    invariant(picker?.children.length && picker.getBoundingClientRect().bottom <
+      doc.querySelector('.settings-content').getBoundingClientRect().bottom, 'Settings theme picker clipped');
+  }
+
+  function invariant(condition, message) {
+    if (!condition) throw Error(view + ': ' + message);
+  }
+}
+
+async function capture(browser, scene, directory) {
+  const [name] = scene;
+  const social = name === 'social-preview';
+  const [width, height] = social ? [1280, 640] : [1920, 1080];
+  await browser.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+  await browser.evaluate(`(() => {
+    const base = '<base href="' + location.origin + '/">';
+    const meta = '<meta charset="utf-8">';
+    const html = ${JSON.stringify(composition(scene))}.replace(meta, meta + base);
+    location.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
   })()`);
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await browser.evaluate(`document.title === ${JSON.stringify(name)} && document.readyState === 'complete'`)) break;
+    await delay(50);
+  }
+  await browser.evaluate(`(async () => {
+    if (document.title !== ${JSON.stringify(name)}) throw Error('Composition did not load');
+    await document.fonts.ready;
+    await Promise.all([...document.querySelectorAll('iframe')].map(frame =>
+      (${prepareFrame.toString()})(frame, ${JSON.stringify(widgetScenes)}, ${JSON.stringify(defaults)})));
+    const bounds = document.querySelector('.stage').getBoundingClientRect();
+    for (const element of document.querySelectorAll('.capture, .window, figure, .plasma-panel')) {
+      const r = element.getBoundingClientRect();
+      if (r.left < bounds.left || r.top < bounds.top || r.right > bounds.right || r.bottom > bounds.bottom)
+        throw Error('Composition clips ' + (element.querySelector('iframe')?.title || element.className) +
+          ': ' + JSON.stringify({surface: r.toJSON(), stage: bounds.toJSON()}));
+    }
+  })()`);
+  const {data} = await browser.cdp('Page.captureScreenshot', {format: 'png'});
+  const png = compressPng(Buffer.from(data, 'base64'));
+  assert.equal(png.readUInt32BE(16), width);
+  assert.equal(png.readUInt32BE(20), height);
+  assert.ok(png.length < 600_000, `${name} exceeds 600 KB (${png.length} bytes)`);
+  await writeFile(resolve(directory, name + '.png'), png);
 }
 
-async function still(name, options) {
-  await scene(options);
-  await png(name);
-  generated.push(name + '.png');
-}
-
-try {
-  b = await browser();
-  await b.cdp('Network.enable');
-  await b.cdp('Network.setBlockedURLs', {urls: ['https://*']});
-  await b.cdp('Emulation.setTimezoneOverride', {timezoneId: 'UTC'});
-  await b.cdp('Emulation.setLocaleOverride', {locale: 'en-US'});
-  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `
+async function init(browser) {
+  await browser.cdp('Network.enable');
+  await browser.cdp('Network.setBlockedURLs', {urlPatterns: [
+    {urlPattern: 'http://127.0.0.1:*', block: false},
+    {urlPattern: 'http://*', block: true},
+    {urlPattern: 'https://*', block: true},
+  ]});
+  await browser.cdp('Emulation.setTimezoneOverride', {timezoneId: 'UTC'});
+  await browser.cdp('Emulation.setLocaleOverride', {locale: 'en-US'});
+  await browser.cdp('Emulation.setEmulatedMedia', {features: [
+    {name: 'prefers-color-scheme', value: 'dark'}, {name: 'prefers-reduced-motion', value: 'reduce'},
+  ]});
+  await browser.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
     const RealDate = Date;
     window.Date = class extends RealDate {
       constructor(...args) { super(...(args.length ? args : [${now}])); }
       static now() { return ${now}; }
     };
-  `});
-  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
-  await b.evaluate(`(() => {
-    const style = document.createElement('style');
-    style.textContent = ${JSON.stringify(`
-      body[data-showcase] {
-        background: radial-gradient(ellipse at 86% 18%, #58616d, transparent 64%),
-                    linear-gradient(145deg, #30363c, #1d232b);
-        color: #f5f6f7;
+    if (new URLSearchParams(location.search).get('store') !== 'tray') return;
+    let callback = 0;
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {unregisterListener() {}};
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => ++callback,
+      async invoke(command) {
+        if (command === 'get_snapshot') return {snapshot: ${JSON.stringify(snapshot)}};
+        if (command === 'get_tray_settings') return ${JSON.stringify({
+          ...defaults, ...ember, privacy: {hide_account: true}, tray: {provider: 'claude'},
+        })};
+        if (command === 'plugin:event|listen') return ++callback;
+        if (command === 'resize_popup') return;
+        throw Error('Unexpected tray command: ' + command);
       }
-      body[data-showcase-mode=light] {
-        background: radial-gradient(ellipse at 86% 18%, #faf6f0, transparent 65%),
-                    linear-gradient(145deg, #c0c6ce, #dce1e6);
-        color: #21262d;
-      }
-      /* Gallery tiles share one flat backdrop so the montage has no seams. */
-      body[data-showcase=tile][data-showcase-mode=dark] { background: #262c33; }
-      body[data-showcase] #app {
-        position: absolute; top: 50%; left: 7%; transform: translateY(-50%);
-        width: 310px; max-width: none; height: auto; margin: 0; container-type: inline-size;
-        filter: drop-shadow(0 10px 20px #0003);
-      }
-      body[data-showcase-credits=true] #app { width: 360px; }
-      #showcase-caption {
-        position: absolute; top: 50%; right: 7%; width: 34%; transform: translateY(-50%);
-        font-family: system-ui, sans-serif;
-      }
-      #showcase-caption h1 { font-size: 34px; line-height: 1.12; margin: 0; letter-spacing: -.025em; }
-      #showcase-caption p { font-size: 16px; line-height: 1.45; margin: 10px 0; }
-      #showcase-caption small { font-size: 12px; opacity: .8; }
-      body[data-showcase=tile] #app { top: 43%; left: 50%; transform: translate(-50%, -50%); }
-      body[data-showcase=tile] #showcase-caption {
-        width: 100%; top: auto; right: 0; bottom: 13px; transform: none; text-align: center;
-      }
-      body[data-showcase=tile] #showcase-caption h1 { font-size: 16px; }
-      body[data-showcase=panel] #app { left: 50%; top: 44%; transform: translate(-50%, -50%) scale(.75); }
-      body[data-showcase=panel] #showcase-caption {
-        width: 100%; top: auto; right: 0; bottom: 18px; transform: none; text-align: center;
-      }
-      body[data-showcase=panel] #showcase-caption h1 { font-size: 19px; }
-      body[data-showcase=social] #app { left: 64%; }
-      body[data-showcase=social] #showcase-caption { left: 8%; right: auto; width: 47%; }
-      body[data-showcase=social] #showcase-caption h1 { font-size: 62px; }
-      body[data-showcase=social] #showcase-caption p { font-size: 22px; }
-    `)};
-    document.head.append(style);
-    const caption = document.createElement('div');
-    caption.id = 'showcase-caption';
-    caption.innerHTML = '<h1></h1><p></p><small></small>';
-    document.body.append(caption);
-  })()`);
+    };
+  })()`});
+  await browser.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+}
 
-  const frames = [];
-  for (const [theme, title, appearance] of themes) {
-    await scene({...wide, theme, title, appearance, backdrop: 'dark', subtitle: 'Quotas and reset times on the desktop'});
-    frames.push(await png(theme));
-    await scene({...tile, theme, title, appearance, backdrop: 'dark', note: '', layout: 'tile', data: {...snapshot, providers: [claude]}});
-    await png('tile-' + theme);
-  }
-  await run('magick', ['montage', ...themes.map(([theme]) => resolve(temporary, 'tile-' + theme + '.png')),
-    '-tile', '3x2', '-geometry', '+0+0', resolve(temporary, 'themes.png')]);
-  generated.push('themes.png');
+async function animate(directory) {
+  const frames = scenes.slice(0, -1).map(([name]) => `file '${name}.png'\nduration 2.4`);
+  frames.push(`file '${scenes.at(-2)[0]}.png'`);
+  await writeFile(resolve(directory, 'frames.txt'), frames.join('\n') + '\n');
+  await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '2',
+    '-f', 'concat', '-i', resolve(directory, 'frames.txt'), '-vf', 'scale=960:540:flags=lanczos',
+    '-c:v', 'libwebp_anim', '-quality', '87', '-loop', '0', '-fps_mode', 'vfr', '-an',
+    resolve(directory, 'demo.webp')]);
+}
 
-  const panel = {...wide, theme: 'liquid-glass', title: 'Usage history', layout: 'panel', history: true};
-  await still('history', {...panel, appearance: 'dark'});
-  await still('history-light', {...panel, appearance: 'light'});
-  frames.push(resolve(temporary, 'history.png'));
-
-  await still('reset-credits', {...wide, theme: 'crisp', title: 'Reset credits', appearance: 'dark',
-    credits: true, data: creditSnapshot, subtitle: 'See when each credit expires'});
-  frames.push(resolve(temporary, 'reset-credits.png'));
-
-  for (const appearance of ['dark', 'light']) {
-    await still('hero-' + appearance, {...wide, theme: 'dot-matrix', title: 'AI Usage',
-      subtitle: 'AI coding quotas and resets at a glance', appearance});
-    await scene({...wide, width: 420, theme: 'liquid-glass', title: 'Clear Glass',
-      layout: 'panel', appearance});
-    await png('glass-' + appearance);
-  }
-  await run('magick', [resolve(temporary, 'glass-dark.png'), resolve(temporary, 'glass-light.png'),
-    '+append', '-define', 'png:exclude-chunks=date,time', resolve(temporary, 'glass.png')]);
-  generated.push('glass.png');
-  await still('social-preview', {width: 1280, height: 640, theme: 'liquid-glass', appearance: 'dark',
-    title: 'AI Usage — your AI coding limits on the desktop', subtitle: 'Windows and Linux', layout: 'social'});
-
-  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 980, height: 740, deviceScaleFactor: 1, mobile: false});
-  await b.cdp('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'dark'}]});
-  await b.navigate('/?sample=a1&settings', 'window.__SETTINGS_READY__');
-  await b.evaluate(`(async () => {
-    document.querySelector('[data-category=theme]').click();
-    await document.fonts.ready;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  })()`);
-  await png('settings-dark');
-  generated.push('settings-dark.png');
-
-  const durations = [1.12, 1.12, 1.12, 1.12, 1.12, 1.12, 2.04, 1.52];
-  const list = frames.map((frame, i) => `file '${basename(frame)}'\nduration ${durations[i]}`)
-    .join('\n');
-  await writeFile(resolve(temporary, 'frames.txt'), list + `\nfile '${basename(frames.at(-1))}'\n`);
-  await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '2', '-f', 'concat', '-i', resolve(temporary, 'frames.txt'), '-c:v', 'libwebp_anim', '-quality', '87',
-    '-loop', '0', '-fps_mode', 'vfr', '-an', resolve(temporary, 'demo.webp')]);
-  if ((await stat(resolve(temporary, 'demo.webp'))).size > 3_000_000) throw Error('Demo exceeds 3 MB');
-  for (const name of ['demo.webp', ...generated]) {
+await mkdir(output, {recursive: true});
+const temporary = await mkdtemp(resolve(output, '.capture-'));
+process.env.CHROME_BIN ??= '/opt/brave-origin-bin/brave';
+let b;
+try {
+  b = await browser();
+  await init(b);
+  for (const scene of scenes) await capture(b, scene, temporary);
+  await animate(temporary);
+  for (const name of [...scenes.map(([name]) => name + '.png'), 'demo.webp']) {
     const destination = resolve(output, name);
     await rename(resolve(temporary, name), destination);
     console.log(`${name} (${(await stat(destination)).size} bytes)`);

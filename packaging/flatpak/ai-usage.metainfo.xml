@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ai-usage</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>AI Usage</name>
+  <summary>Desktop widget for AI coding quotas and reset times</summary>
+  <developer id="io.github.berkayr">
+    <name>AI Usage contributors</name>
+  </developer>
+  <description>
+    <p>
+      AI Usage keeps session and weekly quotas for Claude Code, Codex and Gemini through Antigravity visible
+      while you code. See reset countdowns and usage forecasts where supported, and check remaining Codex
+      reset credits with color-coded expiry countdowns.
+    </p>
+    <p>
+      Choose from 17 themes, review token usage and daily quota peaks, and export quota history as CSV or JSON.
+      Open the tray popup for a quick check, or use a compatible Linux panel integration with the shared local snapshot.
+    </p>
+    <p>Enable the providers you want to track. Supported data sources and setup requirements vary by provider.</p>
+  </description>
+  <launchable type="desktop-id">ai-usage.desktop</launchable>
+  <categories>
+    <category>System</category>
+    <category>Monitor</category>
+  </categories>
+  <url type="homepage">https://github.com/Berkayr/ai-usage-widget</url>
+  <url type="bugtracker">https://github.com/Berkayr/ai-usage-widget/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/docs/store/hero.png</image>
+      <caption>Three providers and their reset countdowns beside an editor</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/docs/store/themes.png</image>
+      <caption>Light and dark theme examples on one desktop backdrop</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/docs/store/history.png</image>
+      <caption>Token totals and daily quota peaks in Clear Glass</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/docs/store/reset-credits.png</image>
+      <caption>Remaining Codex reset credits and upcoming expiries</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/docs/store/desktop-integration.png</image>
+      <caption>AI Usage tray popup and a KDE Plasma 6 panel illustration</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/docs/store/settings.png</image>
+      <caption>The theme picker in dark Settings</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.4.0" date="2026-12-01">
+      <url type="details">https://github.com/Berkayr/ai-usage-widget/releases/tag/v0.4.0</url>
+      <description><p>Added day details with a per-tool token breakdown.</p></description>
+    </release>
+    <release version="0.3.0" date="2026-11-30">
+      <url type="details">https://github.com/Berkayr/ai-usage-widget/releases/tag/v0.3.0</url>
+      <description><p>Added longer token history ranges, extra quota windows and Codex reset credits.</p></description>
+    </release>
+  </releases>
+</component>

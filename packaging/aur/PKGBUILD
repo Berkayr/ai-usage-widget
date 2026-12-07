@@ -3,7 +3,7 @@
 pkgname=ai-usage-widget
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Desktop AI subscription quota widget and panel reader'
+pkgdesc='Desktop widget for AI coding quotas and reset times'
 arch=('x86_64' 'aarch64')
 license=('custom')
 depends=('webkit2gtk-4.1' 'gtk3' 'python')

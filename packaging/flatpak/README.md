@@ -1,5 +1,9 @@
 # Flatpak status
 
+The [AppStream draft](ai-usage.metainfo.xml) uses the current desktop ID
+`ai-usage` and links to the store screenshots on `main`. A Flatpak submission
+will need a reverse-DNS ID for the manifest, desktop entry, metainfo and icon.
+
 No Flatpak manifest is shipped yet. The readers need host CLI executables,
 CLI login state and provider credential storage. A default Flatpak sandbox
 cannot read them or run the host's Python/CLI tools. Broad home-directory

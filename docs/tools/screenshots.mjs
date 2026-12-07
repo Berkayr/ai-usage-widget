@@ -15,7 +15,7 @@ const output = resolve(root, 'docs/screenshots');
 const snapshot = JSON.parse(await readFile(resolve(root, 'docs/tools/fixtures/quotas.json'), 'utf8'));
 if (typeof WebSocket === 'undefined') throw new Error('Use Node with built-in WebSocket (Node 22+ recommended).');
 await mkdir(resolve(output, 'checks/gallery/themes'), { recursive: true });
-const publishedScenes = new Set(['mono', 'kde-panel', 'waybar']);
+const publishedScenes = new Set(['mono', 'waybar']);
 async function run(command, args, cwd) {
   const child = spawn(command, args, { cwd, stdio: 'inherit' });
   const [code] = await once(child, 'exit');

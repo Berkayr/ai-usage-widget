@@ -3,7 +3,7 @@
 pkgname=ai-usage-widget-bin
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Desktop AI subscription quota widget (prebuilt AppImage)'
+pkgdesc='Desktop widget for AI coding quotas and reset times'
 arch=('x86_64')
 license=('custom')
 provides=('ai-usage-widget')

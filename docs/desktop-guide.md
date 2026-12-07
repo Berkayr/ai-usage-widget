@@ -48,7 +48,7 @@ Open Vite's displayed URL with `?sample=a1` to see fictional data. For a native 
 
 ## What you get
 
-- **One view across tools.** Session and weekly windows, percentages and reset countdowns sit together in the [desktop view in dark](screenshots/hero-dark.png) or [light appearance](screenshots/hero-light.png).
+- **One view across tools.** Session and weekly windows, percentages and reset countdowns sit together in the [desktop view](store/hero.png).
 - **A useful size for your workspace.** Compact rows and detailed cards adapt to the available width.
 - **Clear failure states.** Cached and unavailable data remain distinguishable. Missing quota never becomes a reassuring zero.
 - **A shared local core.** Desktop and panel readers use the same snapshot, with independent desktop and panel layouts.
@@ -105,7 +105,7 @@ An optional HTTPS webhook sends the provider, quota window, used percentage, res
 
 ### Seventeen designs
 
-[Theme gallery](screenshots/themes.png) · [Clear Glass, dark and light](screenshots/glass.png) · [Mono gallery](screenshots/mono.png).
+[Theme gallery](store/themes.png) · [Clear Glass history view](store/history.png) · [Mono gallery](screenshots/mono.png).
 
 Clear Glass and Layer request Acrylic on Windows 11 and Blur on Windows 10. Actual composition depends on the OS and needs native validation.
 
@@ -129,13 +129,13 @@ Clear Glass and Layer request Acrylic on Windows 11 and Blur on Windows 10. Actu
 | Glyph | Expressive typography and graphic quota marks. |
 | Pastel Pink | Rose, Blush and Bubblegum palettes with softly rounded cards. |
 
-Windows has an optional taskbar strip with independent provider, window and theme settings. Linux integrations include KDE Plasma, GNOME Shell, Waybar, Polybar and i3blocks. The [KDE](screenshots/kde-panel.png) and [Waybar](screenshots/waybar.png) panel illustrations use fictional data. Native desktop compatibility needs separate testing.
+Windows has an optional taskbar strip with independent provider, window and theme settings. Linux integrations include KDE Plasma, GNOME Shell, Waybar, Polybar and i3blocks. The [KDE and tray](store/desktop-integration.png) and [Waybar](screenshots/waybar.png) illustrations use fictional data. Native desktop compatibility needs separate testing.
 
 See [configuration](configuration.md) for every setting and environment override.
 
 ## Usage history
 
-[Dark history panel](screenshots/history.png) · [Light history panel](screenshots/history-light.png).
+[Clear Glass history panel with daily quota peaks](store/history.png).
 
 Choose a layout in **Settings → History**:
 

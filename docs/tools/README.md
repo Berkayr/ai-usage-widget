@@ -31,7 +31,7 @@ Requires installed app dependencies (`app/node_modules`), Node 22.13 or newer in
 
 Every run uses a fresh temporary browser profile; locale, timezone and clock are fixed. The process never starts Tauri, quotacore, provider CLIs, or a real desktop session. The only quota input is [fixtures/quotas.json](fixtures/quotas.json), a wholly fictional dataset with `DEMO` plan labels. The fixture hook in `app/src/main.js` is gated on explicit `?sample`; it cannot override native production data without that query flag. Sample mode does not save native settings. Do not pass personal data into fixtures.
 
-The gallery scenes go to `docs/screenshots/checks/gallery/` for local review. The Mono gallery and KDE and Waybar illustrations go straight to `docs/screenshots/`, where their guides link to them. Most scenes use 2× device scale. The full theme sheets and glass use 0.9×, and individual themes, history, providers, settings, Mono and sizes use 1×. PNG captures are recompressed losslessly.
+The gallery scenes go to `docs/screenshots/checks/gallery/` for local review. The Mono gallery and Waybar illustration go straight to `docs/screenshots/`, where their guides link to them. Most scenes use 2× device scale. The full theme sheets and glass use 0.9×, and individual themes, history, providers, settings, Mono and sizes use 1×. PNG captures are recompressed losslessly.
 
 Hero, size, palette, scale, state and settings scenes embed the **built application UI**. Taskbar, KDE Breeze and Waybar scenes are HTML illustrations, not native desktop captures. `NO_SUBSCRIPTION` is an explanatory card for enabled providers; the states image shows stale, authentication and rate-limit states in Terminal and Retro LCD. Settings screenshots show Theme with the nine-category sidebar in the Windows sample preview. The current layout contract is documented in [the design specification](../design-spec.md).
 
@@ -494,16 +494,16 @@ jobs are prepared but have not been dispatched or verified locally.
 
 Reference: [Tauri native WebDriver CI](https://v2.tauri.app/develop/tests/webdriver/ci/).
 
-## README and social preview captures
+## README, store and social preview captures
 
 ```sh
 CHROME_BIN=/opt/brave-origin-bin/brave node docs/tools/capture-demo.mjs
 python3 docs/tools/check-readme-links.py
 ```
 
-Install the app dependencies first. The capture uses Node.js, Brave or another Chromium binary selected by `CHROME_BIN`, FFmpeg with `libwebp_anim`, and ImageMagick 7 (`magick`). It builds the frontend if needed and opens an isolated profile on loopback. The widget scenes load `/?sample=a1` and use the explicit demo API with the fictional fixture above. Settings uses the sample settings route. The fixed clock keeps countdowns and chart dates reproducible.
+Install the app dependencies first. The capture uses Node.js, Brave or another Chromium binary selected by `CHROME_BIN`, and FFmpeg with `libwebp_anim`. It builds the frontend if needed and opens an isolated profile on loopback. The widget scenes load `/?sample=a1` and use the demo API with the fictional fixture. Settings uses the sample settings route. The tray uses the frontend tray view with mocked native commands. The fixed clock keeps countdowns and chart dates reproducible.
 
-The command writes the looping WebP and the showcase stills to `docs/screenshots/`. Open the [1280 × 640 social preview](../screenshots/social-preview.png) before uploading it in GitHub repository settings. The older layout and gallery audits remain available through `screenshots.mjs`. For a subset, pass comma-separated scene prefixes with `SCENE`; `GALLERY_ONLY=1` skips the supplemental checks and post-capture interaction matrix.
+The command writes six 1920 × 1080 screenshots, the 960 × 540 animated tour and the [1280 × 640 social preview](../store/social-preview.png) to `docs/store/`. It checks each PNG's dimensions, contents and 600 KB size limit before replacing the generated assets. Edit the composition in `capture-demo.mjs` and `store-scenes.css`, then rerun the command and inspect the output. The layout and gallery audits use `screenshots.mjs`. For a subset of those audits, pass comma-separated scene prefixes with `SCENE`. Set `GALLERY_ONLY=1` to skip supplemental checks and the post-capture interaction matrix.
 
 The legacy theme captures use a 13 CSS px quota-label floor on the original designs and 11 px on the newer designs. The gallery caps portrait height at 900 CSS px. Its history fixture exercises expanded cards, the scrollable heatmap and computer totals with invented data. The local fixture server accepts up to 128 KiB of headers for encoded history scenes. Clear Glass captures assert the internal theme ID `liquid-glass` and show browser transparency over a CSS gradient. Native blur and Acrylic require a desktop check.
 

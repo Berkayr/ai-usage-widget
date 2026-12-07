@@ -1,7 +1,7 @@
 pkgname=ai-usage-widget-bin
 pkgver=0.2.1
 pkgrel=1
-pkgdesc='Desktop widget for AI usage limits and reset times'
+pkgdesc='Desktop widget for AI coding quotas and reset times'
 arch=('x86_64')
 url='https://github.com/Berkayr/ai-usage-widget'
 license=('MIT')
