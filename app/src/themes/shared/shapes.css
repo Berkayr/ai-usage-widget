@@ -177,6 +177,7 @@
 /* Theme card chrome can outrank the shared compact tier; keep its frame while
    reclaiming authored padding and row gaps when the measured card is too small. */
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true]{padding:2px 4px}
+:root[data-theme]:is([data-shape=portrait],[data-shape=landscape]) #widget.widget #providers .provider-card:nth-child(n):has(.quota-window:nth-child(3)){padding-inline:max(calc(.375rem / var(--ui-scale,1)),.25rem)}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] .provider-heading{min-height:0;padding-block:0;margin-bottom:1px;gap:2px}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] .windows{gap:1px}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] .quota-window{padding:0;gap:1px}
@@ -357,6 +358,10 @@
 
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .window-bottom{margin-top:0}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] :is(.meter,.segments,.dot-bar){height:.25rem;margin-top:1px}
+:root:is([data-shape=portrait],[data-shape=landscape])[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .windows:has(.quota-window:nth-child(3)) .window-top{flex-wrap:nowrap}
+:root:is([data-shape=portrait],[data-shape=landscape])[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .windows:has(.quota-window:nth-child(3)) .window-top>span{min-width:0;max-width:100%;flex-shrink:1;white-space:normal;overflow-wrap:anywhere}
+:root:is([data-shape=portrait],[data-shape=landscape])[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true][data-usage-compact=true] .windows:has(.quota-window:nth-child(3)) :is(.meter,.segments,.dot-bar){margin-block:0}
+:root:is([data-shape=portrait],[data-shape=landscape])[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true][data-usage-compact=true] .windows:has(.quota-window:nth-child(3)) :is(.window-bottom,.reset){line-height:1.2}
 
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] .windows{column-gap:max(8px,.75rem)}
 

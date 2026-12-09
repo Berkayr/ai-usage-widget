@@ -1,4 +1,5 @@
-const boxOverflows = el => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth;
+const boxOverflowsHorizontally = el => el.scrollWidth > el.clientWidth;
+const boxOverflows = el => el.scrollHeight > el.clientHeight || boxOverflowsHorizontally(el);
 // A constrained grid can overlap its own heading without overflowing the card.
 const truncatedPlan = el => [...el.querySelectorAll('.plan')].some(plan => plan.scrollWidth > plan.clientWidth);
 const overflows = el => boxOverflows(el) || (el.classList.contains('provider-card') && (truncatedPlan(el) || [...el.querySelectorAll('.windows,.quota-window')].some(boxOverflows)));
@@ -136,7 +137,8 @@ export function fittedUsageHeight(widget, limit = Infinity) {
 function growPortraitContent(root, cards) {
   if (document.documentElement.dataset.portraitFit !== 'true' || !cards.length || root.querySelector('.ring-display')) return;
   const widget = root.closest('.widget');
-  const fits = () => !overflows(root) && !overflows(widget) && cards.every(card => !overflows(card));
+  const fits = () => !overflows(root) && !overflows(widget)
+    && cards.every(card => !overflows(card) && !pairedWindowsTooNarrow(card));
   root.style.setProperty('--portrait-growth', 1);
   if (fits()) return;
   let low=0, high=1;
@@ -183,16 +185,41 @@ function stackNarrowWindows(card) {
   }
   if (!['landscape', 'strip'].includes(document.documentElement.dataset.shape)) return;
   const tooNarrow = [...card.querySelectorAll('.window-top')].some(row => {
-    if (!row.getClientRects().length || getComputedStyle(row).display === 'contents') return false;
-    const texts = [...row.children];
-    const needed = texts.reduce((sum, el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return sum + range.getBoundingClientRect().width + parseFloat(getComputedStyle(el).fontSize) * .16;
-    }, Math.max(8, parseFloat(getComputedStyle(row).columnGap) || 0) + 8);
-    return needed > row.getBoundingClientRect().width;
+    if (!row.getClientRects().length) return false;
+    const gap = Math.max(8, parseFloat(getComputedStyle(row).columnGap) || 0);
+    return windowTextWidth(row) + gap + 8 > row.getBoundingClientRect().width;
   });
   if (tooNarrow) card.dataset.usageStacked = 'true';
+}
+
+function windowTextWidth(row) {
+  const range = document.createRange();
+  return [...row.children].reduce((sum, el) => {
+    range.selectNodeContents(el);
+    const textWidth = [...range.getClientRects()].reduce((width, rect) => width + rect.width, 0);
+    return sum + textWidth + parseFloat(getComputedStyle(el).fontSize) * .16;
+  }, 0);
+}
+
+function pairedRowOverflows(row) {
+  if (!row.getClientRects().length) return false;
+  if (boxOverflowsHorizontally(row)) return true;
+  const top = row.querySelector('.window-top');
+  // Some themes put the label and value directly in the quota row's layout.
+  const box = getComputedStyle(top).display === 'contents' ? row : top;
+  const style = getComputedStyle(box);
+  const available = box.getBoundingClientRect().width
+    - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+  return windowTextWidth(top) + (parseFloat(style.columnGap) || 0) > available;
+}
+
+function pairedWindowsTooNarrow(card) {
+  const windows = card.querySelector('.windows:has(.quota-window:nth-child(3))');
+  if (!windows || !['portrait', 'landscape', 'strip'].includes(document.documentElement.dataset.shape)) return false;
+  const style = getComputedStyle(windows);
+  return style.display === 'grid' && style.gridTemplateColumns.split(' ').length > 1
+    && (boxOverflowsHorizontally(windows) || [...windows.querySelectorAll('.quota-window')].some(pairedRowOverflows));
 }
 
 // A shallow card can keep timing beside usage when all three labels fit whole.
@@ -213,6 +240,14 @@ function fitInlineResets(card) {
 }
 
 function compactCard(card) {
+  compactCardContent(card);
+  // The compact tier can introduce a second column. Check its final text widths before painting.
+  if (!pairedWindowsTooNarrow(card)) return;
+  card.dataset.usageStacked = 'true';
+  compactCardContent(card);
+}
+
+function compactCardContent(card) {
   if (!overflows(card)) return;
   if (truncatedPlan(card)) {
     for (const plan of card.querySelectorAll('.plan')) if (plan.scrollWidth > plan.clientWidth) plan.style.visibility = 'hidden';
@@ -241,7 +276,8 @@ function restoreSidePadding(card) {
   const before = debts(), height = card.scrollHeight;
   for (const padding of [12, 8]) {
     card.style.paddingInline = `${padding}px`;
-    if (card.scrollHeight <= height && debts().every((debt, i) => debt <= Math.max(0, before[i]))) return;
+    if (card.scrollHeight <= height && !pairedWindowsTooNarrow(card)
+      && debts().every((debt, i) => debt <= Math.max(0, before[i]))) return;
   }
   card.style.removeProperty('padding-inline');
 }
