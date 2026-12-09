@@ -1,4 +1,5 @@
 @import './icons/provider-logos.css';
+@import './themes/shared/radius.css';
 
 /* Settings use the same chrome tokens, independent of the widget's font. */
 :root {
@@ -53,7 +54,7 @@ button {
   cursor:pointer;
   padding:8px 16px;
   border:1px solid var(--line);
-  border-radius:8px;
+  border-radius:var(--chrome-radius);
   background:var(--control);
   color:var(--ink);
 }
@@ -103,7 +104,7 @@ button:disabled {background:var(--control)}
   border:0;
 }
 .settings-content legend {font-size:12px;font-weight:500;color:var(--muted);padding:0 0 8px 4px}
-.settings-card {background:var(--bgCard);border-radius:12px;padding:0 16px;min-width:0}
+.settings-card {background:var(--bgCard);border-radius:var(--surface-radius);padding:0 16px;min-width:0}
 .settings-card:empty {min-height:96px}
 .settings-card > .setting-note {padding-block:12px;margin:0}
 .settings-group:has(> .settings-card > label):not(:has(> .settings-card > :not(legend):not([hidden]))) {display:none}
@@ -126,11 +127,11 @@ button:disabled {background:var(--control)}
   max-width:40%;
   min-width:0;
   padding:4px 8px;
-  border-radius:8px;
+  border-radius:var(--chrome-radius);
 }
 #disconnected {width:240px;max-width:55%}
 .settings-content input[type=range] {width:120px;max-width:28%;min-width:0;margin:0}
-.settings-content input[type=color] {width:40px;flex:none;padding:4px;border-radius:8px}
+.settings-content input[type=color] {width:40px;flex:none;padding:4px;border-radius:var(--chrome-radius)}
 .setting-row output {font-size:12px;white-space:nowrap}
 .settings-content input[type=checkbox] {flex:none}
 input[role=switch] {
