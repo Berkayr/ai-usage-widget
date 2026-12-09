@@ -1,9 +1,16 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Placement { pub monitor: Option<String>, #[serde(rename="x_ratio", alias="xRatio")] pub x_ratio: f64, #[serde(rename="y_ratio", alias="yRatio")] pub y_ratio: f64, pub snap: String, pub disconnected: String, pub fallback_monitor: Option<String> }
 impl Default for Placement { fn default() -> Self { Self { monitor: None, x_ratio: 1., y_ratio: 0., snap: "off".into(), disconnected: "primary".into(), fallback_monitor: None } } }
+pub(crate) fn settings_changed(before: &Settings, after: &Settings) -> bool {
+    before.position != after.position
+        || before.placement != after.placement
+        || before.linux != after.linux
+        || before.reserved_top != after.reserved_top
+        || before.reserved_bottom != after.reserved_bottom
+}
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Monitor { pub name: String, pub x: i32, pub y: i32, pub width: u32, pub height: u32, pub primary: bool, pub scale: f64, pub detected_top: u32, pub detected_bottom: u32, pub work_area_source: String }
@@ -201,6 +208,25 @@ pub fn watch(app: tauri::AppHandle) {
 #[cfg(test)] mod tests {
     use super::*;
     fn monitor(name:&str,primary:bool)->Monitor {Monitor{name:name.into(),x:0,y:0,width:1920,height:1080,primary,scale:1.,..Default::default()}}
+    #[test]
+    fn size_previews_leave_placement_to_resize() {
+        let medium = Settings { size_preset: Some("Medium".into()), ..Default::default() };
+        let large = Settings { size_preset: Some("Large".into()), scale: 120., ..medium.clone() };
+        assert!(!settings_changed(&medium, &large));
+        assert!(!settings_changed(&large, &large));
+        assert!(settings_changed(&large, &Settings { position: "Bottom left".into(), ..large.clone() }));
+        assert!(settings_changed(&large, &Settings { reserved_top: Some(20), ..large.clone() }));
+        assert!(settings_changed(&large, &Settings {
+            placement: Placement { monitor: Some("Side".into()), ..large.placement.clone() },
+            ..large.clone()
+        }));
+        #[cfg(target_os = "linux")]
+        assert!(settings_changed(&large, &Settings {
+            linux: linux::Options { margin: 20, ..large.linux.clone() },
+            ..large.clone()
+        }));
+    }
+
     #[test]
     fn capture_uses_negative_monitor_origin_and_exclusive_seam() {
         let list = [

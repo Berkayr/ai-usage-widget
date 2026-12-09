@@ -67,6 +67,11 @@ pub(crate) fn save_history_panel(window: tauri::WebviewWindow, open: bool) -> Re
 }
 pub fn set_preview(app: &tauri::AppHandle, settings: Settings) -> Result<(), String> {
     user_palettes::validate(&settings.user_palettes)?;
+    let windows = app.webview_windows();
+    let previous: std::collections::HashMap<_, _> = windows.keys()
+        .filter(|label| widgets::id_from_label(label).is_ok())
+        .map(|label| (label.clone(), current_for(label)))
+        .collect();
     #[cfg(windows)]
     let new_privacy = (current().privacy != settings.privacy).then_some(settings.privacy.hide_account);
     *CURRENT.get_or_init(|| Mutex::new(load_settings())).lock().unwrap_or_else(|e| e.into_inner()) = settings;
@@ -76,9 +81,11 @@ pub fn set_preview(app: &tauri::AppHandle, settings: Settings) -> Result<(), Str
     }
     PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     crate::tray::update_settings(app, &current());
-    apply_previews(app.webview_windows().into_keys(), |label| {
-        if widgets::id_from_label(&label).and_then(|id| widgets::effective(&current(), id)).is_ok() {
-            apply_preview(app, current_for(&label), &label)?;
+    apply_previews(windows.into_keys(), |label| {
+        if let Some(before) = previous.get(&label) {
+            if widgets::id_from_label(&label).and_then(|id| widgets::effective(&current(), id)).is_ok() {
+                apply_preview(app, current_for(&label), &label, before)?;
+            }
         }
         Ok(())
     })
@@ -97,7 +104,7 @@ fn apply_previews(
 pub fn is_previewing() -> bool { PREVIEWING.load(std::sync::atomic::Ordering::Relaxed) }
 #[tauri::command]
 pub fn settings_open() -> bool { is_previewing() }
-fn apply_preview(app: &tauri::AppHandle, mut settings: Settings, label: &str) -> Result<(), String> {
+fn apply_preview(app: &tauri::AppHandle, mut settings: Settings, label: &str, before: &Settings) -> Result<(), String> {
     user_palettes::validate(&settings.user_palettes)?;
     settings.taskbar.color_mode=settings.color_mode.clone();
     settings.taskbar.dot_count=settings.dot_count;
@@ -109,8 +116,11 @@ fn apply_preview(app: &tauri::AppHandle, mut settings: Settings, label: &str) ->
         #[cfg(target_os = "windows")]
         window_effects::apply(&window, &settings.theme)?;
         shape_region::request(&window);
-        let target = window.clone(); let value = settings.clone();
-        window.run_on_main_thread(move || { let _ = placement::apply(&target, &value); }).map_err(|e|e.to_string())?;
+        // Let resize_widget place size-only previews without reading a stale X11 allocation.
+        if placement::settings_changed(before, &settings) {
+            let target = window.clone(); let value = settings.clone();
+            window.run_on_main_thread(move || { let _ = placement::apply(&target, &value); }).map_err(|e|e.to_string())?;
+        }
         window.emit_to(label, "settings-preview", &settings).map_err(|e| e.to_string())?;
     }
     #[cfg(windows)] if label == widgets::MAIN_ID { taskbar::update_settings(settings.taskbar, settings.limit_visibility, load_settings().show_extra_windows); }
@@ -131,7 +141,7 @@ pub fn preview_settings(app: tauri::AppHandle, settings: Settings, widget_id: Op
         return set_preview(&app, root);
     }
     crate::tray::update_settings(&app, if id == widgets::MAIN_ID { &settings } else { &root });
-    apply_preview(&app, settings, &label)
+    apply_preview(&app, settings, &label, &current_for(&label))
 }
 // Close only after the frontend has resolved Save / Discard / Cancel.
 #[tauri::command]

@@ -29,10 +29,10 @@ fn merge_resize(states: &mut HashMap<String, (Option<i32>, Option<f64>)>, label:
     *previous = (width.or(previous.0), height.or(previous.1));
     pending
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all="camelCase")]
 pub struct Options { pub layer: String, pub margin: i32, pub monitor: Option<MonitorSelection> }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum MonitorSelection { Index(i32), Name(String) }
 impl MonitorSelection {
