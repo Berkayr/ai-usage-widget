@@ -5,6 +5,7 @@
 .history-scope,.history-note,.history-axis{color:var(--textSecondary);font-size:var(--history-label-size,max(var(--shape-min-font),.8125rem))}
 .history-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.65rem 0;font-size:var(--size-font-small)}.history-kpis>span{min-width:0;color:var(--textSecondary);overflow-wrap:anywhere}.history-kpis b{display:block;color:var(--textPrimary)}
 .history-bars{display:flex;align-items:flex-end;gap:2px;height:6rem;margin-top:.5rem;border-bottom:1px solid var(--history-border,var(--border))}.history-bars-dense{gap:.5px}.history-bar{display:flex;flex-direction:column-reverse;flex:1;min-width:0}.history-bar i{display:block;min-height:0}.history-axis{display:flex;justify-content:space-between}
+.history-axis,.history-quota-axis{margin-top:.375rem}
 .history-days{--history-half-gap:1px;border-bottom-color:transparent}
 .history-days.history-bars-dense{--history-half-gap:.25px}
 .history-days .history-bar{align-self:stretch;position:relative}
@@ -34,7 +35,7 @@
   background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series,var(--history-accent))));
 }
 .history-controls{display:flex;flex:none;gap:.2rem;min-width:0}
-.history-controls button,.history-controls select{white-space:nowrap;background:var(--history-control-surface,var(--bgCard));color:var(--textPrimary);border:1px solid var(--history-border,var(--border));border-radius:min(.3rem,var(--history-radius,.75rem));padding:.2rem .1rem;font:inherit}
+.history-controls button,.history-controls select{white-space:nowrap;background:var(--history-control-surface,var(--bgCard));color:var(--textPrimary);border:1px solid var(--history-border,var(--border));border-radius:min(.5rem,var(--history-radius,.75rem));padding:.2rem .1rem;font:inherit}
 .history-controls button{flex:1 0 auto}
 .history-controls select{flex:1 1 7em;min-width:4em;max-width:100%;text-overflow:ellipsis}
 .history-controls [aria-pressed=true]{
@@ -45,7 +46,10 @@
 #widget :is(.history-toggle,.history-controls button,.history-controls select,.history-day-nav button):focus-visible{
   outline:2px solid var(--history-focus,var(--textPrimary));outline-offset:1px;
 }
-.history-heat{color:var(--textSecondary);display:grid;grid-template-columns:2rem repeat(24,minmax(0,1fr));gap:2px;font-size:.55rem}.history-heat i{height:.5rem;border-radius:1px}.history-hours{grid-column:2/-1;white-space:pre;overflow:hidden}
+.history-heat{color:var(--textSecondary);display:grid;grid-template-columns:max-content repeat(24,minmax(0,1fr));align-items:center;gap:2px;font-size:.55rem}
+.history-heat i{height:.5rem;border-radius:1px}
+.history-hour{grid-column:span 6;white-space:nowrap;overflow:hidden}
+.history-weekday{padding-inline-end:.375rem}
 #widget.has-history-panel{clip-path:none;min-height:0}
 :root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel{border-radius:1rem}
 .history-body{min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--textMuted) transparent}
