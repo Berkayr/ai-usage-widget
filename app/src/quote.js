@@ -45,6 +45,7 @@ function observeQuote(content, text, shape) {
 
 export function renderQuote(root, settings, data, redraw, repairContrast = () => {}) {
   fitObserver?.disconnect();
+  fitObserver = undefined;
   root.replaceChildren();root.hidden=!quoteActive(settings);
   document.documentElement.dataset.quotePosition=settings.quotePosition === 'top' ? 'top' : 'bottom';
   document.documentElement.dataset.quote=String(!root.hidden);

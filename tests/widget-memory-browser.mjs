@@ -39,6 +39,48 @@ async function measure(browser) {
     ...await heapObjects(browser), ...await browser.evaluate('widgetMemory.counts()')};
 }
 
+test('hiding the daily quote releases its nodes and listeners after GC', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `{
+    const observe = ResizeObserver.prototype.observe;
+    ResizeObserver.prototype.observe = function(target, ...options) {
+      if (target.matches('.quote-content')) window.quoteFitObserver = new WeakRef(this);
+      return observe.call(this, target, ...options);
+    };
+  }`});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__ && document.querySelector(".provider-card")');
+  const sample = async () => {
+    await b.cdp('HeapProfiler.collectGarbage');
+    return {
+      elements: await b.evaluate('document.querySelectorAll("*").length'),
+      ...await b.cdp('Memory.getDOMCounters'),
+    };
+  };
+  const before = await sample();
+  const hidden = await b.call(async () => {
+    const demo = window.__AI_USAGE_DEMO__;
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (let i = 0; i < 12; i++) {
+      await demo.setSettings({quoteEnabled:true});
+      await settle();
+      if (!document.querySelector('.quote-text')?.textContent.includes('While we are postponing')) {
+        throw Error('The sample quote did not render');
+      }
+      await demo.setSettings({quoteEnabled:false});
+      await settle();
+    }
+    return document.querySelector('#quote').hidden;
+  });
+  assert.ok(hidden);
+  const after = await sample();
+  assert.equal(await b.evaluate('window.quoteFitObserver instanceof WeakRef && window.quoteFitObserver.deref() === undefined'), true,
+    'Hidden quote retained its disconnected observer');
+  assert.equal(after.elements, before.elements);
+  assert.ok(after.nodes <= before.nodes + 4, 'Hidden quote nodes survived GC');
+  assert.ok(after.jsEventListeners <= before.jsEventListeners + 1, 'Hidden quote listeners survived GC');
+});
+
 for (const path of ['/?sample=a1', '/?fixture=memory']) {
   test(`widget memory stays bounded through snapshot cycles in ${path}`, {timeout: 110_000}, async t => {
     const b = await browser();

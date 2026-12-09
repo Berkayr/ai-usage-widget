@@ -85,6 +85,48 @@ test('a theme storm keeps one active stylesheet and skips identical requests', a
   assert.ok(result.unchanged && result.sameStyle);
 });
 
+test('reselecting the current history range and day keeps DOM and heap bounded', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__ && document.querySelector(".provider-card")');
+  await b.call(async () => {
+    await window.__AI_USAGE_DEMO__.setSettings({historyMode: 'panel', historyPanelOpen: true});
+    document.querySelector('.history-controls [data-compact-label="6m"]').click();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    document.querySelector('.history-day-chart button').click();
+  });
+  const measure = async () => {
+    await b.cdp('HeapProfiler.collectGarbage');
+    return {
+      elements: await b.evaluate('document.querySelectorAll("*").length'),
+      ...await b.cdp('Memory.getDOMCounters'),
+      ...await b.cdp('Runtime.getHeapUsage'),
+    };
+  };
+  const before = await measure();
+  const result = await b.call(async () => {
+    const range = document.querySelector('.history-controls [aria-pressed="true"]');
+    const day = document.querySelector('.history-day-chart [aria-pressed="true"]');
+    const summary = document.querySelector('.history-day-summary time');
+    const card = document.querySelector('.provider-card');
+    for (let i = 0; i < 200; i++) {
+      range.click();
+      day.click();
+      if (i % 20 === 19) await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    return {range: range.title, date: day.dataset.day, summary: summary.dateTime,
+      sameCard: card.isConnected, sameSummary: summary.isConnected};
+  });
+  assert.equal(result.range, '6 months');
+  assert.equal(result.summary, result.date);
+  assert.ok(result.sameCard && result.sameSummary, 'Reselecting history replaced existing content');
+  const after = await measure();
+  assert.equal(after.elements, before.elements);
+  assert.ok(after.nodes <= before.nodes + 16, 'Retained DOM nodes grew');
+  assert.ok(after.jsEventListeners <= before.jsEventListeners + 2, 'Retained listeners grew');
+  assert.ok(after.usedSize <= before.usedSize + 512 * 1024, 'Retained JS heap grew');
+});
+
 function historyAppearance(panel, root, {contrast, rgba, surface}) {
   const composite = (paint, background) => background.map((channel, i) =>
     paint[i] * paint[3] + channel * (1 - paint[3]));

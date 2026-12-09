@@ -154,7 +154,7 @@ function bindDayDetails(body, tools, state, active) {
   let selected = -1;
   let tabStop = days.at(-1);
   const select = index => {
-    if (index < 0 || index >= days.length) return;
+    if (index === selected || index < 0 || index >= days.length) return;
     tabStop.tabIndex = -1;
     days[selected]?.setAttribute('aria-pressed','false');
     selected = index;
@@ -449,7 +449,11 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
     button.textContent = button.title = label;
     button.dataset.compactLabel = compactLabel;
     button.setAttribute('aria-pressed', String(days === rangeDays));
-    button.onclick = () => { state.days = rangeDays; redraw(); };
+    button.onclick = () => {
+      if (rangeDays === (state.days || 30)) return;
+      state.days = rangeDays;
+      redraw();
+    };
     controls.append(button);
   }
   panel.append(controls);
