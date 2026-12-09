@@ -803,6 +803,7 @@ if (!isSample) {
 }
 await activateTheme(settings.theme, {});
 $('#widget').addEventListener('pointerdown', event => { if (event.button === 0 && settings.lockPosition === false && (['circle','pill'].includes(settings.shape) || event.target.closest('.header')) && !event.target.closest('button, a') && !isSample) getCurrentWindow().startDragging().catch(() => showToast('Use the monitor map to place this widget.')); }, { signal: domEvents.signal });
+$('#widget').addEventListener('dragstart', event => event.preventDefault(), { signal: domEvents.signal });
 meterObserver = new ResizeObserver(measureViewport);
 meterObserver.observe($('#app'));
 window.addEventListener('keydown', async event => { if (!event.ctrlKey || event.altKey || event.metaKey) return; if (event.key === ',') {event.preventDefault();openSettings();return;} if (!['+','=','-','0'].includes(event.key)) return; event.preventDefault(); if (await settingsOpen()) { showToast('Save or discard settings first'); return; } const key=effectiveSizeMode(settings)==='screen'?'fitFineTune':'fineTune',value=Number(settings[key] ?? 100); if (event.key === '+' || event.key === '=') settings[key] = Math.min(150, value + 5); else if (event.key === '-') settings[key] = Math.max(50, value - 5); else if (event.key === '0') settings[key] = 100; applySettings(); await persist(); }, { signal: domEvents.signal });
