@@ -1051,7 +1051,7 @@
     "setting": "quoteEnabled",
     "effect": "Toggles daily quote fetching and display",
     "modes": "all",
-    "disabledWhen": "never",
+    "disabledWhen": "Disabled in Pill layout",
     "selector": "input#quote-enabled"
   },
   {
@@ -1060,7 +1060,7 @@
     "setting": "quotePosition",
     "effect": "Places quote at bottom or top of provider stack in Portrait and Landscape shapes",
     "modes": "portrait, landscape",
-    "disabledWhen": "never",
+    "disabledWhen": "Disabled in Pill layout",
     "selector": "select#quote-position"
   },
   {
@@ -1069,7 +1069,7 @@
     "setting": "quoteMode",
     "effect": "Selects daily quote mode: quote of the day, born on this day, died on this day, on this day, or mixed",
     "modes": "all",
-    "disabledWhen": "never",
+    "disabledWhen": "Disabled in Pill layout",
     "selector": "select#quote-mode"
   },
   {
@@ -1078,7 +1078,7 @@
     "setting": "quoteNavigation",
     "effect": "Shows quote previous/next navigation buttons when multiple quotes are available",
     "modes": "all",
-    "disabledWhen": "never",
+    "disabledWhen": "Disabled in Pill layout",
     "selector": "input#quote-navigation"
   },
   {
@@ -1383,8 +1383,8 @@
     "id": "widget-quote-toggle",
     "where": "widget",
     "setting": null,
-    "effect": "Switches between quota cards and quote page (circle/square) or opens full quote dialog (pill)",
-    "modes": "circle, square, pill",
+    "effect": "Switches between quota cards and the quote page",
+    "modes": "circle, square",
     "disabledWhen": "Hidden when quoteEnabled is false or in portrait/landscape",
     "selector": "button.quote-toggle"
   },
@@ -1394,7 +1394,7 @@
     "setting": null,
     "effect": "Opens full modal dialog showing complete quote text and details",
     "modes": "all (quote on)",
-    "disabledWhen": "Hidden when quoteEnabled is false or on pill",
+    "disabledWhen": "Hidden when quoteEnabled is false or in Pill or Strip",
     "selector": "button.quote-text"
   },
   {
@@ -1403,7 +1403,7 @@
     "setting": null,
     "effect": "Opens full modal dialog showing quote source and CC BY-SA 4.0 license",
     "modes": "all (quote on)",
-    "disabledWhen": "Hidden when quoteEnabled is false or on pill",
+    "disabledWhen": "Hidden when quoteEnabled is false or in Pill or Strip",
     "selector": "button.quote-source"
   },
   {
@@ -1790,7 +1790,7 @@
     "id": "history-export-csv",
     "where": "history",
     "setting": null,
-    "effect": "Exports recorded quota history as CSV to Downloads and reports the saved path",
+    "effect": "Opens the Save dialog for a CSV export and reports the selected path after saving",
     "modes": "all",
     "disabledWhen": "Disabled in sample mode or during an export",
     "selector": "button[data-export-format=\"csv\"]"
@@ -1799,7 +1799,7 @@
     "id": "history-export-json",
     "where": "history",
     "setting": null,
-    "effect": "Exports recorded quota history as JSON to Downloads and reports the saved path",
+    "effect": "Opens the Save dialog for a JSON export and reports the selected path after saving",
     "modes": "all",
     "disabledWhen": "Disabled in sample mode or during an export",
     "selector": "button[data-export-format=\"json\"]"

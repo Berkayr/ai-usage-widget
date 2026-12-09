@@ -156,8 +156,8 @@ Codex uses **account-wide** daily totals where available. Enable **Read Codex se
 Open **Settings → History** and select **Side panel** to see a provider’s
 14-day average, peak and daily peaks, usage streaks, and week comparison.
 The same summary is available in **Click a card** after two measured days.
-Use **Export CSV** or **Export JSON** in **Settings → History** to save to
-Downloads, or run `quotacore history --export csv --days 14` for standard
+Use **Export CSV** or **Export JSON** in **Settings → History** and select
+where to save the file, or run `quotacore history --export csv --days 14` for standard
 output. [Quota history and CLI options](configuration.md#quota-history-and-export)
 
 ## Supported tools
@@ -239,7 +239,7 @@ In **Settings → General → Privacy**, **Hide account details** replaces accou
 
 Off by default. When on, AI Usage contacts en.wikiquote.org (and wikidata.org) once a day. No account or identifiers are sent.
 
-`quotacore quote --mode mixed --json` explicitly opts into a daily fetch. All modes share `quote-cache.json` in the state directory, including a failed-attempt date to avoid retries until tomorrow. Offline results retain their original date. The daily round batches twelve same-date Wikiquote pages and one Wikidata sitelink lookup; it is at most two HTTP requests, with no redirects, cookies or credentials. Born/died modes fall back to the daily pick when no verified anniversary exists. Source and CC BY-SA 4.0 attribution are accessible from every shape. Pill uses a quote button and full-text dialog because its quota strip has no space for a readable quote.
+`quotacore quote --mode mixed --json` explicitly opts into a daily fetch. All modes share `quote-cache.json` in the state directory, including a failed-attempt date to avoid retries until tomorrow. Offline results retain their original date. The daily round batches twelve same-date Wikiquote pages and one Wikidata sitelink lookup; it is at most two HTTP requests, with no redirects, cookies or credentials. Born/died modes fall back to the daily pick when no verified anniversary exists. The full-text dialog shows the source and CC BY-SA 4.0 attribution. Pill and Strip hide daily quotes.
 
 ## FAQ
 

@@ -161,3 +161,77 @@ test('Extra quota windows fit without overlap across themes', async t => {
   ]}, ...sample.providers.slice(1)]});
   assert.equal(columns, 2, 'Three short Claude windows still fit side by side');
 });
+
+test('Single-window portrait cards distribute their contents and expanded landscape cards cap their height', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  const snapshot = JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json', import.meta.url)));
+  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  const layout = await b.call(async function (snapshot) {
+    const api = window.__AI_USAGE_DEMO__;
+    const codex = snapshot.providers.find(provider => provider.id === 'codex');
+    await api.setSnapshot({...snapshot, providers: [{...codex, windows: [codex.windows.at(-1)]}]});
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    await api.setSettings({theme: 'system', shape: 'portrait', scale: 100, quoteEnabled: false});
+    const headingGap = box('.window-top').top - box('.provider-heading').bottom;
+    const contentGaps = [box('.meter').top - box('.window-top').bottom,
+      box('.window-bottom').top - box('.meter').bottom];
+    await api.setSettings({shape: 'landscape', scale: 150, historyEnabled: true, historyMode: 'panel', historyPanelOpen: true});
+    return {headingGap, contentGaps, cardHeight: box('.provider-card').height, widgetHeight: box('#widget').height,
+      rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      bottom: box('.window-bottom').bottom, cardBottom: box('.provider-card').bottom};
+  }, snapshot);
+  assert.ok(layout.headingGap < 40, JSON.stringify(layout));
+  assert.ok(layout.contentGaps.every(gap => gap > 10), JSON.stringify(layout));
+  assert.ok(layout.cardHeight < layout.widgetHeight * 0.65 && layout.cardHeight <= layout.rootFont * 13, JSON.stringify(layout));
+  assert.ok(layout.bottom <= layout.cardBottom);
+});
+
+test('Quote navigation has 24px targets and Pill hides the quote even when enabled', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  const controls = await b.call(async function () {
+    const api = window.__AI_USAGE_DEMO__;
+    await api.setSettings({theme: 'system', shape: 'portrait', scale: 100, quoteEnabled: true});
+    await api.setQuote({status: 'ok', cards: [{quote: 'First fictional quote.'}, {quote: 'Second fictional quote.'}]});
+    const nav = [...document.querySelectorAll('.quote-nav button')];
+    const targets = nav.map(button => {
+      const {width, height} = button.getBoundingClientRect();
+      return [width, height];
+    });
+    nav[1].click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const moved = document.querySelector('.quote-text').textContent === 'Second fictional quote.';
+    await api.setSettings({shape: 'pill'});
+    const quote = document.querySelector('#quote');
+    return {targets, moved, hidden: quote.hidden && !quote.childElementCount && document.documentElement.dataset.quote === 'false'};
+  });
+  assert.ok(controls.targets.length === 2 && controls.targets.flat().every(size => size >= 24));
+  assert.ok(controls.moved && controls.hidden);
+});
+
+test('Tray-only popup paints its rounded surface over a transparent webview', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async command => {
+        if (command === 'get_snapshot') return {snapshot:{providers:[]}};
+        if (command === 'get_tray_settings') return {theme:'system', appearance:'dark', privacy:{},
+          tray:{enabled:true,hide_widget:true}};
+      }
+    };
+  `});
+  await b.navigate('/?tray-popup', 'document.documentElement?.dataset.theme === "system" && document.querySelector(".tray-panel")');
+  const style = await b.call(function () {
+    const panel = document.querySelector('.tray-panel');
+    return {clear: [document.documentElement, document.body, panel.parentElement].every(element =>
+      getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
+    painted: getComputedStyle(panel).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    radius: parseFloat(getComputedStyle(panel).borderTopLeftRadius), overflow: getComputedStyle(panel).overflow};
+  });
+  assert.ok(style.clear && style.painted && style.radius >= 8 && style.overflow === 'hidden', JSON.stringify(style));
+});

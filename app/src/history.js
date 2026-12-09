@@ -286,9 +286,10 @@ function details(history, settings, days, panel, now) {
   }
   if (panel && settings.historyHeatmap && history.scope === 'local' && Array.isArray(history.heatmap)) {
     const max = Math.max(1,...history.heatmap.flat().map(number));
-    html += '<h3>Activity · all available history</h3><div class="history-heat"><span></span><span class="history-hours">00　　　　 06　　　　 12　　　　 18</span>';
+    html += '<h3>Activity · all available history</h3><div class="history-heat"><span aria-hidden="true"></span>';
+    html += ['00','06','12','18'].map(hour => `<span class="history-hour">${hour}</span>`).join('');
     ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach((day,d)=>{
-      html += `<span>${day}</span>${Array.from({length:24},(_,h)=>{const value = number(history.heatmap[d]?.[h]); return `<i title="${day} ${h}:00 · ${formatTokens(value)}" style="opacity:${.12+.88*Math.sqrt(value/max)}"></i>`;}).join('')}`;
+      html += `<span class="history-weekday">${day}</span>${Array.from({length:24},(_,h)=>{const value = number(history.heatmap[d]?.[h]); return `<i title="${day} ${h}:00 · ${formatTokens(value)}" style="opacity:${.12+.88*Math.sqrt(value/max)}"></i>`;}).join('')}`;
     });
     html += '</div>';
   }

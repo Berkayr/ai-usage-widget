@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 mod snapshot_watch;
 mod display_privacy;
 mod collector;
+mod history_export;
 mod notifications;
 mod runtime;
 mod migration;
@@ -182,7 +183,9 @@ async fn get_queue(window: tauri::WebviewWindow) -> Result<Value, String> {
 }
 
 fn quote_if_enabled(settings: Settings, collect: impl FnOnce(&str, &[String]) -> Result<Value, String>) -> Result<Value, String> {
-    if !settings.quote_enabled { return Ok(json!({"status":"disabled","cards":[]})); }
+    if !settings.quote_enabled || matches!(settings.shape, Shape::Pill | Shape::Strip) {
+        return Ok(json!({"status":"disabled","cards":[]}));
+    }
     let mode = settings.quote_mode;
     if !["qotd","born","died","on-this-day","mixed"].contains(&mode.as_str()) { return Err("Unknown quote mode".into()); }
     collect("quote", &["--json".into(),"--mode".into(),mode])
@@ -255,16 +258,7 @@ async fn export_history(window: tauri::WebviewWindow, format: String) -> Result<
     if !["csv", "json"].contains(&format.as_str()) {
         return Err("Unknown history export format".into());
     }
-    run_collector_worker("History export worker unavailable", move || {
-        let directory = dirs::download_dir().or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
-            .ok_or("Downloads folder unavailable")?;
-        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?.as_nanos();
-        let path = directory.join(format!("ai-usage-history-{timestamp}.{format}"));
-        let path = path.to_str().ok_or("Downloads path is not valid UTF-8")?;
-        collector("history", &["--export".into(), format, "--out".into(), path.into()])?;
-        Ok(json!({ "path": path }))
-    }).await
+    run_collector_worker("History export worker unavailable", move || history_export::save(&window, &format)).await
 }
 #[tauri::command]
 async fn set_reset_grants(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
@@ -1006,8 +1000,14 @@ mod settings_tests {
     }
     #[test]
     fn quote_disabled_never_starts_collector() {
-        let result = quote_if_enabled(Settings::default(), |_, _| panic!("Disabled quote started collector/network"));
-        assert_eq!(result.unwrap()["status"], "disabled");
+        for settings in [
+            Settings::default(),
+            Settings { quote_enabled: true, shape: Shape::Pill, ..Settings::default() },
+            Settings { quote_enabled: true, shape: Shape::Strip, ..Settings::default() },
+        ] {
+            let result = quote_if_enabled(settings, |_, _| panic!("Disabled quote started collector/network"));
+            assert_eq!(result.unwrap()["status"], "disabled");
+        }
     }
     #[test]
     fn provider_layout_migration_and_round_trip() {

@@ -1,5 +1,5 @@
 /* Fixed shape geometry is shared; the theme still owns surfaces and meters. */
-.shape-pages[hidden]{display:none}.shape-pages{display:flex;justify-content:center;gap:.375rem;height:1.5rem;flex:none}.shape-pages button{font:inherit;font-size:max(var(--shape-min-font),.75rem);color:var(--chromeText);background:var(--bgWidget);border:1px solid var(--border);cursor:pointer;min-width:1.75rem}.shape-pages [aria-current=true]{border-color:currentColor;font-weight:700}
+.shape-pages[hidden]{display:none}.shape-pages{display:flex;justify-content:center;gap:.375rem;height:1.5rem;flex:none}.shape-pages button{font:inherit;font-size:max(var(--shape-min-font),.75rem);color:var(--chromeText);background:var(--bgWidget);border:1px solid var(--border);cursor:pointer;min-width:1.75rem;border-radius:var(--chrome-radius)}.shape-pages [aria-current=true]{border-color:currentColor;font-weight:700}
 :root:is([data-shape=landscape],[data-shape=square]) .widget{height:21.25rem;max-height:100%;--size-font-title:max(var(--shape-min-font),1.0625rem);--size-font-number:max(var(--shape-min-font),1.25rem);--size-font-display:max(var(--shape-min-font),2.25rem);--size-font-small:max(var(--shape-min-font),.6875rem);--size-font-base:max(var(--shape-min-font),.9375rem)}
 :root:is([data-shape=landscape],[data-shape=square]) .provider-list{display:grid;flex:1 1 0;height:auto;grid-template-columns:repeat(var(--shape-columns),minmax(0,1fr));grid-template-rows:repeat(var(--shape-rows),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);align-content:stretch;overflow:auto}
 :root:is([data-shape=landscape],[data-shape=square]) .provider-card{display:flex;flex-direction:column;grid-column:auto;flex:auto;height:100%;min-height:0;min-width:0;padding:.5rem;overflow:auto}
@@ -43,7 +43,7 @@
 :root[data-dense-shape=true][data-theme=circular-rings] .provider-card{padding:.375rem}
 /* Round silhouettes use the same box in every theme. Text occupies the inner square. */
 :root:is([data-shape=circle],[data-shape=pill]) .widget{padding:0;overflow:hidden;max-height:none;position:relative;box-sizing:border-box;--size-font-small:max(var(--shape-min-font),.6875rem);--size-font-base:max(var(--shape-min-font),.9375rem)}
-:root[data-shape=circle] .widget{--circle-diameter:min(21.25rem,100cqw,100cqh);width:var(--circle-diameter);height:var(--circle-diameter);border-radius:50%;clip-path:circle(50%)}
+:root[data-shape=circle] .widget{--circle-diameter:min(21.25rem,100cqw,100cqh,var(--circle-width,100cqw));width:var(--circle-diameter);height:var(--circle-diameter);border-radius:50%;clip-path:circle(50%)}
 :root[data-shape=pill] .widget{width:min(30rem,100cqw);height:min(7.5rem,100cqh);border-radius:3.75rem;clip-path:inset(0 round 3.75rem)}
 :root:is([data-shape=circle],[data-shape=pill]) :is(.footer,.title-block,.shape-pages){display:none}
 :root:is([data-shape=circle],[data-shape=pill]) .header{position:absolute;z-index:3;border:0;padding:0;margin:0;height:auto;width:auto;background:none;top:1.75rem;left:calc(50% - .75rem)}
@@ -232,8 +232,6 @@
 :root[data-shape=pill][data-large-shape=true] .widget .quota-window[data-kind=session] .window-bottom{display:flex}
 :root[data-shape=pill] .widget .header{right:1rem;top:1.5rem}
 :root[data-shape=pill] .widget .gear{min-width:0;min-height:0;width:1.5rem;height:1.5rem}
-:root[data-shape=pill] .widget .quote-section{left:auto;right:1rem;top:4rem;width:1.5rem;justify-content:center}
-:root[data-shape=pill] .widget .quote-toggle{padding:0;width:1.5rem;height:1.5rem}
 
 /* Small removes secondary chrome before reducing core usage. */
 :root[data-small-size=true]:is([data-shape=portrait],[data-shape=landscape]) .widget :is(.footer,.plan,.pace-context,.sync-line){display:none}
@@ -296,6 +294,9 @@
 :root[data-shape=portrait] #widget.widget #providers[data-usage-scroll] .window-top{flex-wrap:wrap}
 :root[data-shape=portrait] #widget.widget .provider-card:nth-child(n) .windows{flex:1 0 auto;align-content:space-evenly}
 :root[data-shape=portrait] #widget.widget .provider-card:nth-child(n) .quota-window{justify-content:center}
+:root[data-shape=portrait]:not([data-theme=crisp],[data-theme=circular-rings]) #widget.widget .provider-card:not([data-usage-inline-reset=true],:has(.usage-history)) .windows:has(>.quota-window:only-child){align-content:stretch}
+:root[data-shape=portrait]:not([data-theme=crisp],[data-theme=circular-rings]) #widget.widget .provider-card:not([data-usage-inline-reset=true],:has(.usage-history)) .quota-window:only-child{display:flex;flex-direction:column;justify-content:space-evenly}
+:root[data-shape=landscape] #widget.has-history-panel #providers{max-height:calc(var(--shape-rows) * 12rem + var(--size-gap))}
 :root[data-shape=strip] #widget.widget{height:var(--widget-height,20.375rem);max-height:none}
 :root[data-shape=strip] .widget .provider-list{display:flex;flex-direction:row;flex:1 1 0;height:auto;align-items:stretch;overflow:auto}
 :root[data-shape=strip] .widget .provider-card:nth-child(n){flex:1 1 0;display:flex;flex-direction:column;height:auto;min-height:0;min-width:0;max-height:none;grid-column:auto}

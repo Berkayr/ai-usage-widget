@@ -364,8 +364,10 @@ weeks have data. A streak counts consecutive days with a positive measured
 peak and can end today or yesterday. **Daily peaks** always shows the last 14
 local dates, newest first.
 
-**Settings → History → Export CSV** and **Export JSON** save a new file to
-Downloads and show its path. The equivalent CLI commands are:
+**Settings → History → Export CSV** and **Export JSON** open a native Save dialog
+with a dated filename. The dialog starts in the last folder used for a successful
+export, or Downloads when available. Settings shows the saved path. Canceling
+leaves files untouched. The equivalent CLI commands are:
 
 ```bash
 quotacore history --summary [--provider PROVIDER]
@@ -387,7 +389,7 @@ off, `window` contains the provider's window or pool/window identifier, which
 can be derived from an organization name. An identifier can also include a
 suffix to distinguish separate quota series. With the setting on, every window
 identifier is replaced by a stable digest keyed to the local installation.
-Both modes export the listed fields only. Files saved to Downloads or `--out`
+Both modes export the listed fields only. Files saved from Settings or with `--out`
 are written atomically with current-user permissions.
 
 Quota history groups each reading by its capture date and works independently of

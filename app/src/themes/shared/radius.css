@@ -1,0 +1,9 @@
+:root {
+  --chrome-radius: .5rem;
+  --surface-radius: calc(2 * var(--chrome-radius));
+}
+
+:root:is([data-theme=brutalist],[data-theme=terminal]) #widget {
+  --chrome-radius: 0px;
+  --surface-radius: 0px;
+}
