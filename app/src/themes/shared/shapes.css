@@ -295,6 +295,7 @@
 :root[data-shape=portrait] #widget.widget .provider-card:nth-child(n) .quota-window{justify-content:center}
 :root[data-shape=portrait]:not([data-theme=crisp],[data-theme=circular-rings]) #widget.widget .provider-card:not([data-usage-inline-reset=true],:has(.usage-history)) .windows:has(>.quota-window:only-child){align-content:stretch}
 :root[data-shape=portrait]:not([data-theme=crisp],[data-theme=circular-rings]) #widget.widget .provider-card:not([data-usage-inline-reset=true],:has(.usage-history)) .quota-window:only-child{display:flex;flex-direction:column;justify-content:space-evenly}
+:root[data-shape=landscape] #widget.has-history-panel #providers{max-height:calc(var(--shape-rows) * 12rem + var(--size-gap))}
 :root[data-shape=strip] #widget.widget{height:var(--widget-height,20.375rem);max-height:none}
 :root[data-shape=strip] .widget .provider-list{display:flex;flex-direction:row;flex:1 1 0;height:auto;align-items:stretch;overflow:auto}
 :root[data-shape=strip] .widget .provider-card:nth-child(n){flex:1 1 0;display:flex;flex-direction:column;height:auto;min-height:0;min-width:0;max-height:none;grid-column:auto}
