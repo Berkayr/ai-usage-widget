@@ -67,7 +67,22 @@ fn effective_shape(shape: Shape, onboarding: bool) -> Shape {
     if onboarding { Shape::Portrait } else { shape }
 }
 pub fn set_onboarding(window: &tauri::WebviewWindow, active: bool) {
-    if state(window.label()).onboarding.swap(active, Ordering::SeqCst) != active { request(window); }
+    if state(window.label()).onboarding.swap(active, Ordering::SeqCst) != active {
+        #[cfg(windows)]
+        {
+            let settings = crate::settings_window::current_for(window.label());
+            if settings.shape == Shape::Circle {
+                let _ = crate::window_effects::apply(window, &settings.theme);
+            }
+        }
+        request(window);
+    }
+}
+pub(crate) fn suppresses_effects(label: &str) -> bool {
+    // An expanded circle needs a rectangular input area for the adjacent panel.
+    // Blurring that entire rectangle would reveal its transparent corners.
+    state(label).onboarding.load(Ordering::SeqCst)
+        && crate::settings_window::current_for(label).shape == Shape::Circle
 }
 pub fn request(window: &tauri::WebviewWindow) {
     let state = state(window.label());

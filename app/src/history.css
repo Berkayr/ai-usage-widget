@@ -18,7 +18,8 @@
 .history-model-bar{display:flex;height:.5rem;gap:2px;border-radius:3px;overflow:hidden}.history-legend{display:flex;flex-wrap:wrap;gap:.3rem .65rem;font-size:.625rem;margin:.5rem 0}.history-legend span:before{content:'';display:inline-block;width:.4rem;height:.4rem;background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series)));margin-right:.3rem}
 .history-price{color:var(--textPrimary);font-size:.6875rem}.usage-history h3,.history-panel h3{font-size:.6875rem;margin:.8rem 0 .4rem}
 .widget{position:relative}#widget .history-toggle{position:static;flex:none;box-sizing:border-box;width:28px;height:28px;min-width:28px;min-height:28px;background:var(--history-control-surface,var(--bgCard));color:var(--history-accent);border:1px solid var(--history-border,var(--border));border-radius:min(var(--chrome-radius),var(--history-radius,var(--chrome-radius)));font:inherit;font-size:1rem;cursor:pointer;padding:0;-webkit-app-region:no-drag}#widget .header:has(.history-toggle) .title-block{flex:1}#widget .header:has(.history-toggle){gap:8px;margin-inline:8px}
-.widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + 1rem)!important;min-height:25rem}.widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + 1rem)!important}
+:root:not([data-shape=circle]) .widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + 1rem)!important;min-height:25rem}
+:root:not([data-shape=circle]) .widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + 1rem)!important}
 .history-panel{
   position:absolute;box-sizing:border-box;right:0;top:.25rem;bottom:.25rem;width:var(--history-panel-width);
   display:flex;flex-direction:column;overflow:hidden;padding:.875rem;text-align:left;
@@ -50,7 +51,33 @@
 .history-hour{grid-column:span 6;white-space:nowrap;overflow:hidden}
 .history-weekday{padding-inline-end:.375rem}
 #widget.has-history-panel{clip-path:none;min-height:0}
-:root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel{border-radius:var(--surface-radius)}
+:root[data-shape=pill] #widget.has-history-panel{border-radius:var(--surface-radius)}
+:root[data-shape=circle] #widget.has-history-panel{
+  overflow:visible;
+  --circle-history-gap:.5rem;
+  --circle-history-padding:.875rem;
+  --circle-history-chrome-height:max(28px,1.5rem);
+}
+:root[data-shape=circle] #widget.has-history-panel.history-left{margin-inline-start:var(--history-panel-width)}
+:root[data-shape=circle] .history-panel{
+  inset:0 auto auto calc(100% + var(--circle-history-gap));
+  width:calc(var(--history-panel-width) - var(--circle-history-gap));
+  height:var(--widget-height);
+  padding:calc(var(--circle-history-padding) + var(--circle-history-chrome-height) + .5rem) var(--circle-history-padding) var(--circle-history-padding);
+  background:var(--bgCard);
+}
+:root[data-shape=circle] .history-left .history-panel{inset-inline:auto calc(100% + var(--circle-history-gap))}
+:root[data-shape=circle] #widget:not(.has-history-panel) .header:has(.history-toggle){left:50%;transform:translateX(-50%);margin-inline:0}
+:root[data-shape=circle] #widget.has-history-panel .header{
+  inset:calc(var(--circle-history-padding) + 1px) auto auto calc(100% + var(--circle-history-gap) + var(--circle-history-padding) + 1px);
+  margin:0;
+  height:var(--circle-history-chrome-height);
+}
+:root[data-shape=circle] #widget.has-history-panel.history-left .header{
+  inset-inline:auto calc(100% + var(--circle-history-gap) + var(--circle-history-padding) + 1px);
+}
+/* The percent badges already mark each arc when there is room to show them. */
+:root[data-shape=circle]:not([data-micro-shape=true]) #widget.has-history-panel .dial-status{display:none}
 .history-body{min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--textMuted) transparent}
 .history-total{flex:none;color:var(--textSecondary);font-size:.625rem;line-height:1.5;margin-bottom:.3rem}
 :root #widget.widget .provider-card>.usage-history{min-height:0;max-height:var(--history-extra-height,12rem);flex:0 1 auto;overflow:auto;overscroll-behavior:contain}

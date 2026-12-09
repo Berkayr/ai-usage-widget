@@ -32,7 +32,8 @@ fn windows_build() -> Option<u32> {
 }
 #[cfg(windows)]
 pub fn apply(window: &tauri::WebviewWindow, theme: &str) -> Result<(), String> {
-    let config = requested(theme).then(|| WindowEffectsConfig {
+    let enabled = requested(theme) && !crate::shape_region::suppresses_effects(window.label());
+    let config = enabled.then(|| WindowEffectsConfig {
         effects: vec![effect(windows_build())], ..Default::default()
     });
     window.set_effects(config).map_err(|error| error.to_string())
@@ -59,5 +60,5 @@ mod tests {
 
 #[cfg(target_os = "linux")]
 pub fn apply(window: &tauri::WebviewWindow, theme: &str) {
-    crate::linux_blur::apply(window, requested(theme));
+    crate::linux_blur::apply(window, requested(theme) && !crate::shape_region::suppresses_effects(window.label()));
 }

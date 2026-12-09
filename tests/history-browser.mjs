@@ -118,6 +118,97 @@ async function checkPaintedPanelContrast(browser, scene) {
   assert.deepEqual(failures, [], `${scene}: contrast over painted widget and panel backgrounds`);
 }
 
+test('History controls, axes and heatmap share the panel grid beside a circular widget', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  const sample = JSON.parse(await readFile(new URL('../app/src/sample-providers-a1.json', import.meta.url)));
+  sample.providers.find(provider => provider.id === 'codex').windows.find(window => window.kind === 'session').used_percent = 88;
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  for (const [width, height, position, theme, radius] of [
+    [900, 680, 'Top left', 'system', 8],
+    [900, 680, 'Top right', 'system', 8],
+    [900, 680, 'Top right', 'brutalist', 0],
+    [520, 440, 'Top right', 'dot-matrix', 8],
+    [900, 680, 'Top left', 'retro-lcd', 5],
+  ]) {
+    await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    const result = await b.call(async function (sample, width, height, position, theme) {
+      const api = window.__AI_USAGE_DEMO__;
+      await api.setWorkArea([{name: 'Fixture display', primary: true, width, height, scale: 1}]);
+      await api.setSettings({theme, position, shape: 'circle', scale: 100, historyEnabled: true,
+        historyMode: 'panel', historyPanelOpen: false, historyHeatmap: true});
+      await api.setSnapshot(sample);
+      const rect = element => element.getBoundingClientRect();
+      const widget = document.querySelector('#widget');
+      const closed = rect(widget);
+      const closedMarker = widget.querySelector('.dial-status');
+      const markerVisible = closedMarker && getComputedStyle(closedMarker).display !== 'none';
+      const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      document.querySelector('.history-toggle').click();
+      await wait();
+      const opened = rect(widget);
+      const panel = document.querySelector('.history-panel');
+      const panelBox = rect(panel);
+      const left = position.endsWith('right');
+      const gap = left ? opened.left - panelBox.right : panelBox.left - opened.right;
+      const ring = widget.querySelector('.dial-rings');
+      const badges = [...widget.querySelectorAll('.dial-arc-label,.service-badge')];
+      const graphics = [ring, ...ring.querySelectorAll('.dial-track,.dial-value,.ring-pace-mark'), ...badges];
+      const controls = [...widget.querySelectorAll('.history-toggle,#gear')];
+      const overlaps = controls.flatMap(control => {
+        const box = rect(control);
+        return graphics.filter(graphic => {
+          const other = rect(graphic);
+          return box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top;
+        }).map(graphic => [control.id || control.className, graphic.getAttribute('class')]);
+      });
+      const controlsReachable = controls.length === 2 && controls.every(control => {
+        const {x, y, width, height} = rect(control);
+        return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') === control;
+      });
+      const markers = [...ring.querySelectorAll('.dial-status')];
+      const markersHidden = markers.length > 0 && markers.every(marker => getComputedStyle(marker).display === 'none');
+      const heat = panel.querySelector('.history-heat');
+      const cells = [...heat.querySelectorAll('i')];
+      const hourOffsets = [...heat.querySelectorAll('.history-hour')].map((label, index) =>
+        rect(label).left - rect(cells[index * 6]).left);
+      const dayOffsets = [...heat.querySelectorAll('.history-weekday')].map((label, index) => {
+        const row = rect(label), cell = rect(cells[index * 24]);
+        return (row.top + row.height / 2) - (cell.top + cell.height / 2);
+      });
+      const axisGaps = [...panel.querySelectorAll('.history-axis,.history-quota-axis')].map(axis =>
+        rect(axis).top - rect(axis.previousElementSibling).bottom);
+      const buttons = [...panel.querySelectorAll('.history-controls button')];
+      const radii = buttons.map(button => parseFloat(getComputedStyle(button).borderTopLeftRadius));
+      const range = buttons.find(button => button.title === '7 days');
+      const rangeBox = rect(range);
+      const clickable = document.elementFromPoint(rangeBox.x + rangeBox.width / 2, rangeBox.y + rangeBox.height / 2) === range;
+      range.click();
+      await wait();
+      const selected = document.querySelector('.history-controls [aria-pressed=true]').title;
+      document.querySelector('.history-toggle').click();
+      await wait();
+      return {equalSides: Math.abs(opened.width - opened.height), closedWidth: closed.width, openWidth: opened.width,
+        panelLeft: panelBox.left, panelRight: panelBox.right, panelBottom: panelBox.bottom, gap, hourOffsets,
+        dayOffsets, axisGaps, radii, fontSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        clickable, selected, overlaps, controlsReachable, markerVisible, markersHidden,
+        focused: document.activeElement.matches('.history-toggle'),
+        closedAgain: !document.querySelector('.history-panel')};
+    }, sample, width, height, position, theme);
+    assert.ok(result.equalSides < 0.1 && result.gap >= 4, JSON.stringify(result));
+    assert.deepEqual(result.overlaps, [], `${theme}, ${position}: circle control overlaps`);
+    assert.ok(result.controlsReachable && result.markerVisible && result.markersHidden, JSON.stringify(result));
+    if (width > 700) assert.equal(result.openWidth, result.closedWidth);
+    assert.ok(result.panelLeft >= 0 && result.panelRight <= width && result.panelBottom <= height, JSON.stringify(result));
+    assert.deepEqual(result.hourOffsets, [0, 0, 0, 0]);
+    assert.ok(result.dayOffsets.length === 7 && result.dayOffsets.every(offset => Math.abs(offset) < 0.5));
+    assert.ok(result.axisGaps.length > 0 && result.axisGaps.every(gap => gap >= 5), JSON.stringify(result));
+    assert.ok(result.radii.length === 5 && result.radii.every(value => Math.abs(value - radius * result.fontSize / 16) < 0.02));
+    assert.ok(result.clickable && result.focused && result.closedAgain);
+    assert.equal(result.selected, '7 days');
+  }
+});
+
 test('Usage history browser behavior', async t => {
   const output=process.env.HISTORY_SCREENSHOTS || '/tmp/ai-usage-a3';
   await mkdir(output,{recursive:true});

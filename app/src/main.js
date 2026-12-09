@@ -393,6 +393,7 @@ function draw(snapshot, noData = false) {
     const panelWidth = geometry.panel;
     const width = geometry.width;
     $('#widget').style.setProperty('--history-panel-width', `${panelWidth}px`);
+    $('#widget').style.setProperty('--circle-width', `${width - panelWidth}px`);
     if (isSample && (historyOpen || placementMonitors.length)) $('#app').style.width = `${width}px`; else $('#app').style.removeProperty('width');
     const maxHeight = parseFloat(document.documentElement.style.getPropertyValue('--portrait-height-limit'));
     if (!isSample) invoke('resize_widget', {scale:layoutScale,widthCssPx:width,maxHeightCssPx:maxHeight,onboarding:!$('#provider-onboarding').hidden || historyOpen,cornerRadiusCssPx:(() => {
