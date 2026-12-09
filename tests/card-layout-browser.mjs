@@ -96,3 +96,27 @@ test('Quote navigation has 24px targets and Pill hides the quote even when enabl
   assert.ok(controls.targets.length === 2 && controls.targets.flat().every(size => size >= 24));
   assert.ok(controls.moved && controls.hidden);
 });
+
+test('Tray-only popup paints its rounded surface over a transparent webview', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async command => {
+        if (command === 'get_snapshot') return {snapshot:{providers:[]}};
+        if (command === 'get_tray_settings') return {theme:'system', appearance:'dark', privacy:{},
+          tray:{enabled:true,hide_widget:true}};
+      }
+    };
+  `});
+  await b.navigate('/?tray-popup', 'document.documentElement?.dataset.theme === "system" && document.querySelector(".tray-panel")');
+  const style = await b.call(function () {
+    const panel = document.querySelector('.tray-panel');
+    return {clear: [document.documentElement, document.body, panel.parentElement].every(element =>
+      getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)'),
+    painted: getComputedStyle(panel).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    radius: parseFloat(getComputedStyle(panel).borderTopLeftRadius), overflow: getComputedStyle(panel).overflow};
+  });
+  assert.ok(style.clear && style.painted && style.radius >= 8 && style.overflow === 'hidden', JSON.stringify(style));
+});

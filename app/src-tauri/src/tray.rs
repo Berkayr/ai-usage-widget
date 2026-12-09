@@ -299,6 +299,8 @@ fn open_popup(app: &tauri::AppHandle, action: Action, point: Option<(i32, i32)>)
                 .title("AI Usage · Tray")
                 .inner_size(SIZE.0.into(), MIN_HEIGHT.into())
                 .decorations(false)
+                .transparent(true)
+                .background_color(tauri::window::Color(0, 0, 0, 0))
                 .resizable(false)
                 .skip_taskbar(true)
                 .always_on_top(true)
@@ -310,7 +312,10 @@ fn open_popup(app: &tauri::AppHandle, action: Action, point: Option<(i32, i32)>)
             match result {
                 Ok(window) if STATE.with_borrow(|state| state.available) => {
                     #[cfg(target_os = "linux")]
-                    crate::linux::configure_webview(&window);
+                    {
+                        crate::linux::configure_webview(&window);
+                        let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+                    }
                     if let Err(error) = present(&window) {
                         let _ = window.destroy();
                         eprintln!("Could not show tray popup: {error}");
