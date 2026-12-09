@@ -1,6 +1,6 @@
 import { displayProviders } from './display-privacy.js';
 import { openServiceLinks } from './service-status.js';
-import {historyDefaults, historyRenderData, mountHistory, historyGeometry, fitHistoryPanel} from './history.js';
+import {historyDefaults, historyRenderData, mountHistory, historyGeometry, fitHistoryPanel, updateHistoryToggle} from './history.js';
 import './history.css';
 import { paletteChoices } from './user-palettes.js';
 import { observeUsageFit } from './usage-fit.js';
@@ -20,7 +20,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountProviders } from './themes/shared/providers.js';
 import './themes/shared/chrome.css';
 import { limitsMarkup } from './themes/shared/all-limits.js';
-import { loadTheme, allThemes } from './themes/registry.js';
+import { loadTheme, allThemes, sharedThemeCss, themeId } from './themes/registry.js';
 import { settingsGear } from './icons/controls.js';
 import { sampleWindow } from './sample-window.js';
 import { nextMinute, updateUsageClock } from './widget-clock.js';
@@ -44,11 +44,13 @@ let renderSnapshot;
 let themeRequest = 0;
 const themeStyle = document.createElement('style');
 themeStyle.id = 'active-theme';
-document.head.append(themeStyle);
+const layoutStyle = document.createElement('style');
+layoutStyle.textContent = sharedThemeCss;
+document.head.append(themeStyle, layoutStyle);
 // Wayland does not expose layer-bottom occlusion. Avoid continuous animation
 // even if the compositor keeps the document's visibility state as visible.
 const motionStyle = document.createElement('style');
-motionStyle.textContent = ':root:not([data-reactor-motion=true]) *::before,:root:not([data-reactor-motion=true]) *::after,:root:not([data-reactor-motion=true]) *:not(.toast-spinner){animation:none!important} :root[data-widget-paused] *, :root[data-widget-paused] *::before, :root[data-widget-paused] *::after{animation-play-state:paused!important;transition:none!important} @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}';
+motionStyle.textContent = ':root:not([data-reactor-motion=true]) *::before,:root:not([data-reactor-motion=true]) *::after,:root:not([data-reactor-motion=true]) *:not(.toast-spinner,.history-panel){animation:none!important} :root[data-widget-paused] *, :root[data-widget-paused] *::before, :root[data-widget-paused] *::after{animation-play-state:paused!important;transition:none!important} @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}';
 document.head.append(motionStyle);
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emitTo } from '@tauri-apps/api/event';
@@ -58,13 +60,14 @@ let disposed = false;
 const domEvents = new AbortController();
 let menuCloseTimer;
 async function subscribe(name, handler) {
-  const options = ['settings-preview', 'monitor-scale'].includes(name)
+  const options = ['settings-preview', 'history-panel-open', 'monitor-scale'].includes(name)
     ? { target: { kind: 'Window', label: getCurrentWindow().label } } : undefined;
   const unlisten = await listen(name, handler, options);
   if (disposed) unlisten(); else unlisteners.push(unlisten);
 }
 let pollTimer;
 function dispose() {
+  if (historySaveTimer) saveHistoryOpen();
   usageFit.disconnect();
   disposed = true;
   clearTimeout(menuCloseTimer);
@@ -72,8 +75,9 @@ function dispose() {
   domEvents.abort();
   unlisteners.splice(0).forEach(stop => stop());
   clearInterval(pollTimer); clearTimeout(clockTimer); clearTimeout(toastTimer);
-  cancelAnimationFrame(drawFrame); cancelAnimationFrame(fitFrame);
-  fitObserver?.disconnect(); meterObserver?.disconnect(); themeStyle.remove(); motionStyle.remove();
+  cancelAnimationFrame(drawFrame); cancelAnimationFrame(historyFrame);
+  clearTimeout(historyEnterTimer);
+  meterObserver?.disconnect(); themeStyle.remove(); layoutStyle.remove(); motionStyle.remove();
   systemAppearance.removeEventListener('change', appearanceChanged);
 }
 if (import.meta.hot) { import.meta.hot.dispose(dispose); import.meta.hot.accept(() => location.reload()); }
@@ -93,6 +97,7 @@ let desktopInfo = null;
 let monitorScale = 1;
 let placementMonitors = [];
 let layoutScale = 100;
+let widgetGeometry;
 function renderSettings() { return $('#provider-onboarding').hidden ? settings : {...settings, shape:'portrait', quoteEnabled:false, sizeMode:'fixed', fitHeight:true}; }
 function layoutMonitor() {
   return selectedWorkArea(placementMonitors,renderSettings()) || {width:window.screen.availWidth,height:window.screen.availHeight,scale:1};
@@ -115,7 +120,7 @@ function resetCreditExtra() {
     return total + line.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
   }, 0);
 }
-function updateLayoutScale(count) {
+function updateLayoutScale(count, layout = availableLayout()) {
   if (!$('#provider-onboarding').hidden) count=3;
   const monitor=layoutMonitor();
   const unit=desktopInfo?.platform==='windows' ? monitor.scale || 1 : 1;
@@ -126,20 +131,22 @@ function updateLayoutScale(count) {
   const effective=layoutScale/(settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
   document.documentElement.style.setProperty('--ui-scale',effective/100);
   const baseHeight = widgetHeight(renderSettings(),count)*effective/100;
-  const fitted=historyHeight(baseHeight,extra,availableLayout().height);
-  const heightLimit=document.querySelector('.history-panel') ? historyHeight(baseHeight,Math.max(0,560-baseHeight),availableLayout().height).height : fitted.height;
+  const fitted=historyHeight(baseHeight,extra,layout.height);
+  const baseWidth = widgetWidth(renderSettings(), count) * effective / 100;
+  widgetGeometry = {
+    closed: {width:baseWidth, panel:0, height:fitted.height},
+    open: {...historyGeometry(baseWidth, layout.width, layoutScale), height:historyHeight(baseHeight,Math.max(0,560-baseHeight),layout.height).height},
+    maxHeight:layout.height,
+  };
   $('#widget').style.setProperty('--history-extra-height', `${Math.max(0, fitted.history - (inlineLimitsOpen ? 180 : 0) - creditExtra)}px`);
   $('#widget').classList.toggle('has-inline-history',extra>0);
   const cards=[...$('#providers').querySelectorAll('.provider-card')];
   $('#widget').style.setProperty('--history-rows',cards.map(card=>`minmax(0,${card.querySelector('.usage-history') ? (settings.historyMode==='under'?1.35:2) : 1}fr)`).join(' '));
-  document.documentElement.style.setProperty('--portrait-height-limit', `${heightLimit}px`);
-  document.documentElement.style.setProperty('--widget-height', `${heightLimit}px`);
   document.documentElement.style.fontSize=`${16*effective/100}px`;
   document.documentElement.dataset.microShape=String(effective<65);
   document.documentElement.dataset.readableSize=String(effective>=84.99);
   document.documentElement.dataset.portraitFit=String(effectiveSizeMode(renderSettings()) === 'screen');
   document.documentElement.style.setProperty('--shape-min-font',effective>=84.99?'11px':'9px');
-  updateNarrowViewport();
 }
 async function refreshWorkArea() {
   const geometry=await invoke('get_placement_monitors', { widgetId });
@@ -165,8 +172,11 @@ document.querySelector('#app').innerHTML = `
 const $ = selector => document.querySelector(selector);
 function updateNarrowViewport() {
   // Container font-relative queries can retain a previous scale during resize.
-  const unit = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  document.documentElement.dataset.narrowViewport = String($('#app').clientWidth < 18 * unit);
+  const unit = parseFloat(document.documentElement.style.fontSize) || 16;
+  const width = document.documentElement.dataset.historyOpen === 'true'
+    ? widgetGeometry.open.width - widgetGeometry.open.panel : $('#app').clientWidth;
+  const narrow = String(width < 18 * unit);
+  if (document.documentElement.dataset.narrowViewport !== narrow) document.documentElement.dataset.narrowViewport = narrow;
 }
 function applySettings() {
   if (!theme) return;
@@ -177,19 +187,12 @@ function applySettings() {
   document.documentElement.dataset.smallSize = String(settings.sizePreset === 'Small');
   document.documentElement.dataset.reactorMotion = String(settings.reactorMotion === true && !document.hidden);
   document.documentElement.dataset.largeShape = String(settings.scale >= 120);
-  document.documentElement.style.setProperty('--shape-min-font', '11px');
   applyAppearance(settings, theme, systemAppearance.matches);
   settings.dotCount = [10,20,30].includes(Number(settings.dotCount)) ? Number(settings.dotCount) : 20;
   document.documentElement.dataset.dotCount = settings.dotCount;
-  updateLayoutScale(Math.max(1,$('#providers').querySelectorAll('.provider-card').length));
-  const effectiveScale = layoutScale / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
-  document.documentElement.dataset.microShape = String(effectiveScale < 65);
   document.documentElement.style.setProperty('--widget-opacity', settings.widgetOpacity / 100);
   document.documentElement.style.setProperty('--background-opacity', settings.backgroundOpacity / 100);
-  document.documentElement.style.setProperty('--ui-scale', effectiveScale / 100);
-  document.documentElement.style.fontSize = `${16 * effectiveScale / 100}px`;
-  updateNarrowViewport();
-  document.documentElement.classList.toggle('fit-height', Boolean((settings.fitHeight || effectiveSizeMode(settings) === 'screen') && settings.shape === 'portrait')); lastFitHeight = 0;
+  document.documentElement.classList.toggle('fit-height', Boolean((settings.fitHeight || effectiveSizeMode(settings) === 'screen') && settings.shape === 'portrait'));
   settings.taskbar = { ...defaultTaskbar, ...settings.taskbar, colorMode: settings.colorMode, dotCount: settings.dotCount };
   document.documentElement.dataset.translucent = String(settings.widgetOpacity * settings.backgroundOpacity < 7000);
   $('#widget').classList.toggle('placing', !!settings.placementEditing);
@@ -202,7 +205,10 @@ function applySettings() {
   const header = $('.header'); header.removeAttribute('data-tauri-drag-region');
   header.style.cursor = settings.lockPosition === false ? 'grab' : 'default';
   if (currentSnapshot || currentNoData) draw(currentSnapshot, currentNoData);
-
+  else {
+    updateLayoutScale(1);
+    applyWidgetGeometry(false, false);
+  }
 }
 let drawFrame = 0;
 let needsDraw = false;
@@ -210,6 +216,7 @@ let snapshotVersion = 0;
 let lastContentKey;
 let lastAgeState;
 let clockTimer;
+let usageClockAt = Infinity;
 let redrawAt = Infinity;
 let ageChangeAt = Infinity;
 let recoverSnapshot;
@@ -217,16 +224,21 @@ const ageState = (snapshot, now) => snapshotOld(snapshot, now) ? 'old'
   : providersInSnapshot(snapshot).map(p => Number(providerClockSkew(p, now))).join('');
 
 function scheduleClock(now, next) {
+  usageClockAt = next;
   clearTimeout(clockTimer);
   if (document.hidden || disposed) return;
-  const deadline = Math.min(next, redrawAt, ageChangeAt, limitsPanel ? nextMinute(now) : Infinity);
+  const hour = new Date(now);
+  hour.setMinutes(60, 0, 0);
+  const deadline = Math.min(next, redrawAt, ageChangeAt, limitsPanel ? nextMinute(now) : Infinity,
+    historyState.days === 1 && document.documentElement.dataset.historyOpen === 'true' ? hour.getTime() : Infinity);
   if (Number.isFinite(deadline)) clockTimer = setTimeout(tickClock, Math.min(2 ** 31 - 1, Math.max(1, deadline - now)));
 }
 
 function tickClock() {
   if (document.hidden || disposed || drawFrame) return;
   const now = Date.now();
-  if (now >= Math.min(redrawAt, ageChangeAt)) {
+  if (now >= Math.min(redrawAt, ageChangeAt) || (historyState.days === 1 &&
+      document.documentElement.dataset.historyOpen === 'true' && historyState.panelHour !== new Date(now).getHours())) {
     draw(currentSnapshot, currentNoData);
     return;
   }
@@ -256,11 +268,6 @@ function nextContentChange(providers, now) {
     const midnight = new Date(now);
     midnight.setHours(24, 0, 0, 0);
     next = Math.min(next, midnight.getTime());
-  }
-  if (historyState.days === 1 && $('#widget').querySelector('.history-panel')) {
-    const hour = new Date(now);
-    hour.setMinutes(60, 0, 0);
-    next = Math.min(next, hour.getTime());
   }
   return next;
 }
@@ -376,9 +383,9 @@ function draw(snapshot, noData = false) {
       card.dataset.identity=index;
     });
     const layout = availableLayout();
-    const panelLayout = [document.documentElement.dataset.mode, monitorScale, layout.width, layout.height, innerWidth, innerHeight, devicePixelRatio];
-    const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState, () => draw(currentSnapshot,currentNoData), open => { settings.historyPanelOpen=open; persist(); draw(currentSnapshot,currentNoData); }, new Date(now), historyProviders, panelLayout);
-    document.documentElement.dataset.historyOpen = String(historyOpen);
+    const panelLayout = [document.documentElement.dataset.mode, monitorScale, layout.width, layout.height, devicePixelRatio];
+    const historyOpen = mountHistory($('#widget'), $('#providers'), paged.providers || [], settings, historyState,
+      () => draw(currentSnapshot,currentNoData), changeHistoryOpen, new Date(now), historyProviders, panelLayout);
     arrangeCards($('#providers'), paged.providers || [], settings);
     updateSyncLabel(snapshot);
     const count = round ? selectedProviders.length : $('#providers').querySelectorAll('.provider-card').length;
@@ -386,29 +393,14 @@ function draw(snapshot, noData = false) {
     document.documentElement.dataset.denseShape = String(settings.shape !== 'portrait' && (settings.shape === 'square' ? count > 1 : count > 3));
     $('#widget').style.setProperty('--shape-columns', settings.shape === 'square' ? (count > 1 ? 2 : 1) : Math.min(3, Math.max(1,count)));
     $('#widget').style.setProperty('--shape-rows', settings.shape === 'square' ? (count > 2 ? 2 : 1) : (count > 3 ? 2 : 1));
-    updateLayoutScale(count);
-    const baseWidth = widgetWidth(renderSettings(),count) * layoutScale / 100 / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
-    const availableWidth = layout.width;
-    const geometry = historyOpen ? historyGeometry(baseWidth,availableWidth,layoutScale) : {panel:0,width:baseWidth};
-    const panelWidth = geometry.panel;
-    const width = geometry.width;
-    $('#widget').style.setProperty('--history-panel-width', `${panelWidth}px`);
-    if (isSample && (historyOpen || placementMonitors.length)) $('#app').style.width = `${width}px`; else $('#app').style.removeProperty('width');
-    const maxHeight = parseFloat(document.documentElement.style.getPropertyValue('--portrait-height-limit'));
-    if (!isSample) invoke('resize_widget', {scale:layoutScale,widthCssPx:width,maxHeightCssPx:maxHeight,onboarding:!$('#provider-onboarding').hidden || historyOpen,cornerRadiusCssPx:(() => {
-      const widget = $('#widget');
-      const {width,height} = widget.getBoundingClientRect();
-      const radii = getComputedStyle(widget).borderTopLeftRadius.trim().split(/\s+/);
-      const pixels = [radii[0],radii[1] ?? radii[0]].map((value,index) =>
-        value.endsWith('%') ? parseFloat(value) / 100 * (index ? height : width) : parseFloat(value));
-      return Math.max(0,Math.min(width / 2,height / 2,...pixels.map(value => Number.isFinite(value) ? value : 0)));
-    })()}).catch(error=>showToast(String(error)));
+    updateLayoutScale(count, layout);
+    applyWidgetGeometry(historyOpen);
     renderQuote($('#quote'),renderSettings(),quoteData,()=>draw(currentSnapshot,currentNoData),repairTextContrast);
     updateQuote();
     repairTextContrast($('#widget'));
     repairHistorySeries($('#widget'));
     usageFit.refresh();
-    requestFit();
+    historyState.fittedPanel = historyOpen ? historyState.panel : undefined;
     redrawAt = Math.min(creditChangeAt, nextContentChange(paged.providers, now));
     ageChangeAt = nextSnapshotAgeChange(snapshot, now);
     scheduleClock(now, updateUsageClock($('#providers'), now, false).next);
@@ -419,28 +411,117 @@ function draw(snapshot, noData = false) {
   });
 }
 const usageFit = observeUsageFit($('#providers'), fitHistoryPanel);
-let fitObserver;
-let lastFitHeight = 0;
-let fitFrame = 0;
-function requestFit() {
-  // Every native window uses the same theme-independent geometry as its shell.
-  if (fitFrame || document.hidden) return;
-  fitFrame = requestAnimationFrame(() => { fitFrame = requestAnimationFrame(fitWindow); });
+let nextResize, lastResize, resizing = false;
+async function resizeWidget() {
+  if (resizing || disposed) return;
+  resizing = true;
+  try {
+    while (nextResize && !disposed) {
+      const {args, key} = nextResize;
+      nextResize = undefined;
+      if (key === lastResize) continue;
+      try {
+        await invoke('resize_widget', args);
+        lastResize = key;
+      } catch (error) {
+        lastResize = undefined;
+        showToast(String(error));
+      }
+    }
+  } finally { resizing = false; }
 }
-function fitWindow() {
-  fitFrame = 0;
-  if (disposed || document.hidden) return;
-  const count = $('#providers').querySelectorAll('.provider-card').length;
-  const contentHeight = widgetHeight(renderSettings(),$('#provider-onboarding').hidden ? count : 3) * layoutScale / 100 / (settings.matchPhysicalSize && effectiveSizeMode(renderSettings())!=='screen' ? monitorScale : 1);
-  const extra=inlineHistoryExtra() + (inlineLimitsOpen ? 180 : 0) + resetCreditExtra();
-  const height = historyHeight(contentHeight,document.querySelector('.history-panel') ? Math.max(0,560-contentHeight) : extra,availableLayout().height).height;
+
+function applyWidgetGeometry(open, resize = true, anchor = false) {
+  const root = document.documentElement;
+  const {width, height, panel} = open ? widgetGeometry.open : widgetGeometry.closed;
+  root.dataset.historyOpen = String(open);
+  const widget = $('#widget');
+  widget.style.setProperty('--history-panel-width', `${panel}px`);
+  widget.style.maxHeight = `${widgetGeometry.maxHeight}px`;
   document.documentElement.style.setProperty('--widget-height', `${height}px`);
   document.documentElement.style.setProperty('--portrait-height-limit', `${height}px`);
-  $('#widget').style.maxHeight=`${availableLayout().height}px`;
-  if (isSample) return;
-  if (Math.abs(height - lastFitHeight) < 2) return;
-  lastFitHeight = height;
-  invoke('fit_window_height', { heightCssPx: height }).catch(() => {});
+  if (isSample) {
+    if (open || placementMonitors.length) $('#app').style.width = `${width}px`;
+    else $('#app').style.removeProperty('width');
+  } else if (anchor) {
+    widget.setAttribute('data-history-window', '');
+    widget.style.setProperty('--history-window-width', `${Math.round(width)}px`);
+  }
+  updateNarrowViewport();
+  if (isSample || !resize) return;
+  const args = {scale:layoutScale, widthCssPx:width, heightCssPx:height, onboarding:!$('#provider-onboarding').hidden || open,
+    cornerRadiusCssPx:(() => {
+      const widget = $('#widget');
+      const {width,height} = widget.getBoundingClientRect();
+      const radii = getComputedStyle(widget).borderTopLeftRadius.trim().split(/\s+/);
+      const pixels = [radii[0],radii[1] ?? radii[0]].map((value,index) =>
+        value.endsWith('%') ? parseFloat(value) / 100 * (index ? height : width) : parseFloat(value));
+      return Math.max(0,Math.min(width / 2,height / 2,...pixels.map(value => Number.isFinite(value) ? value : 0)));
+    })()};
+  nextResize = {args, key: JSON.stringify(args)};
+  void resizeWidget();
+}
+
+let historyFrame = 0;
+let historyRevision = 0;
+let historySaveTimer = 0;
+let historyEnterTimer = 0;
+let enteringPanel;
+function revealHistoryPanel() {
+  clearTimeout(historyEnterTimer);
+  historyEnterTimer = 0;
+  $('#widget').removeAttribute('data-history-window');
+  $('#widget').style.removeProperty('--history-window-width');
+  if (enteringPanel?.isConnected) enteringPanel.dataset.enter = 'visible';
+  enteringPanel = undefined;
+}
+
+function renderHistoryToggle() {
+  historyFrame = 0;
+  if (!historyState.setPanelOpen) return;
+  const open = settings.historyPanelOpen;
+  if (String(open) === document.documentElement.dataset.historyOpen) return;
+  const now = new Date();
+  historyState.setPanelOpen(open, now);
+  const {width} = open ? widgetGeometry.open : widgetGeometry.closed;
+  const waitForViewport = !isSample && Math.abs(innerWidth - width) > 1;
+  applyWidgetGeometry(open, true, waitForViewport);
+  enteringPanel = open ? $('.history-panel') : undefined;
+  if (open) {
+    const panel = enteringPanel;
+    if (historyState.fittedPanel !== panel) {
+      repairTextContrast(panel);
+      repairHistorySeries(panel);
+      fitHistoryPanel($('#providers'));
+      historyState.fittedPanel = panel;
+    }
+  }
+  if (waitForViewport) {
+    if (enteringPanel) enteringPanel.dataset.enter = 'pending';
+    clearTimeout(historyEnterTimer);
+    historyEnterTimer = setTimeout(revealHistoryPanel, 150);
+  } else revealHistoryPanel();
+  scheduleClock(now.getTime(), usageClockAt);
+}
+
+function saveHistoryOpen() {
+  clearTimeout(historySaveTimer);
+  historySaveTimer = 0;
+  void invoke('save_history_panel', {open: settings.historyPanelOpen}).catch(error => showToast(String(error)));
+}
+
+function changeHistoryOpen(open, persist = true) {
+  historyRevision++;
+  settings.historyPanelOpen = open;
+  const button = historyState.panelButton;
+  if (button) {
+    updateHistoryToggle(button, $('#widget').classList.contains('history-left'), open);
+    if (persist && document.activeElement !== button) button.focus({preventScroll:true});
+  }
+  if (!historyFrame) historyFrame = requestAnimationFrame(renderHistoryToggle);
+  if (isSample || !persist) return;
+  clearTimeout(historySaveTimer);
+  historySaveTimer = setTimeout(saveHistoryOpen, 250);
 }
 async function currentSample() {
   const {default:sample} = query.get('sample') === 'a1'
@@ -485,19 +566,26 @@ const refreshFeedback = createRefreshFeedback(async () => {
   return snapshot;
 }, ({ message, duration }) => showToast(message, duration));
 
-async function activateTheme(id, overrides) {
+async function activateTheme(id, next) {
   const request = ++themeRequest;
-  const loaded = await loadTheme(id);
+  const historyVersion = historyRevision;
+  const savingHistory = historySaveTimer !== 0;
+  const resolvedId = themeId(id);
+  const loaded = theme?.id === resolvedId ? null : await loadTheme(resolvedId, {includeShared:false});
   if (disposed || request !== themeRequest) return;
-  theme = loaded.manifest; renderSnapshot = loaded.renderSnapshot;
-  settings.theme = theme.id;
-  themeStyle.textContent = loaded.css;
-  document.documentElement.dataset.theme = theme.id;
+  if (loaded) {
+    theme = loaded.manifest;
+    renderSnapshot = loaded.renderSnapshot;
+    themeStyle.textContent = loaded.css;
+    document.documentElement.dataset.theme = theme.id;
+    $('.footer span:last-child').textContent = theme.name.toUpperCase();
+  }
+  if (savingHistory || historyVersion !== historyRevision) next = {...next, historyPanelOpen: settings.historyPanelOpen};
+  if (!loaded && !Object.entries(next).some(([key, value]) => key !== 'theme' &&
+      JSON.stringify(settings[key]) !== JSON.stringify(value))) return;
+  settings = {...settings, ...next, theme: theme.id};
   if (!paletteChoices(theme, settings)[settings.palette]) settings.palette = Object.keys(theme.palettes)[0];
-  Object.assign(settings, overrides);
-  $('.footer span:last-child').textContent = theme.name.toUpperCase();
   applySettings();
-  requestFit();
 }
 function appearanceChanged() { if (settings.appearance === 'auto') applySettings(); }
 systemAppearance.addEventListener('change', appearanceChanged);
@@ -652,14 +740,18 @@ window.addEventListener('blur', () => {
   closeMenu();
   if (!limitsPanel && limitsTrigger) setMenuFocus(false);
 }, { signal: domEvents.signal });
-let lastTier;
+let lastDotTier;
 function measureViewport() {
   if (document.hidden) return;
   updateNarrowViewport();
-  const tier = $('#app').clientWidth < 220 * parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-  if (tier === lastTier) return;
-  lastTier = tier;
-  if (currentSnapshot || currentNoData) draw(currentSnapshot, currentNoData);
+  if (historyEnterTimer) {
+    const {width} = document.documentElement.dataset.historyOpen === 'true' ? widgetGeometry.open : widgetGeometry.closed;
+    if (Math.abs(innerWidth - width) <= 1) revealHistoryPanel();
+  }
+  if (theme?.id !== 'dot-matrix' || historyState.setPanelOpen) return;
+  const tier = $('#app').clientWidth < 220 * (parseFloat(document.documentElement.style.fontSize) || 16) / 16;
+  if (lastDotTier !== undefined && tier !== lastDotTier && (currentSnapshot || currentNoData)) draw(currentSnapshot, currentNoData);
+  lastDotTier = tier;
 }
 function syncVisibility() {
   const hidden = document.hidden;
@@ -671,7 +763,7 @@ function syncVisibility() {
     clearTimeout(toastTimer);
     clearTimeout(clockTimer);
     cancelAnimationFrame(drawFrame); drawFrame = 0;
-    cancelAnimationFrame(fitFrame); fitFrame = 0;
+    cancelAnimationFrame(historyFrame); historyFrame = 0;
     usageFit.cancel();
     return;
   }
@@ -679,8 +771,8 @@ function syncVisibility() {
   measureViewport();
   if (needsDraw) draw(currentSnapshot, currentNoData);
   else if (currentSnapshot || currentNoData) {
+    renderHistoryToggle();
     updateSnapshotClock(Date.now());
-    requestFit();
     usageFit.request();
   }
   if (recoverSnapshot) {
@@ -701,11 +793,11 @@ if (!isSample) {
   try { settings = {...settings, ...normalizeSize(await invoke('load_settings', { widgetId }), true)}; }
   catch (error) { initialSettingsError = error; }
 }
-await activateTheme(settings.theme, {accent: settings.accent, background: settings.background});
+await activateTheme(settings.theme, {});
 $('#widget').addEventListener('pointerdown', event => { if (event.button === 0 && settings.lockPosition === false && (['circle','pill'].includes(settings.shape) || event.target.closest('.header')) && !event.target.closest('button, a') && !isSample) getCurrentWindow().startDragging().catch(() => showToast('Use the monitor map to place this widget.')); }, { signal: domEvents.signal });
 meterObserver = new ResizeObserver(measureViewport);
 meterObserver.observe($('#app'));
-fitObserver = new ResizeObserver(requestFit); fitObserver.observe($('#widget')); window.addEventListener('keydown', async event => { if (!event.ctrlKey || event.altKey || event.metaKey) return; if (event.key === ',') {event.preventDefault();openSettings();return;} if (!['+','=','-','0'].includes(event.key)) return; event.preventDefault(); if (await settingsOpen()) { showToast('Save or discard settings first'); return; } const key=effectiveSizeMode(settings)==='screen'?'fitFineTune':'fineTune',value=Number(settings[key] ?? 100); if (event.key === '+' || event.key === '=') settings[key] = Math.min(150, value + 5); else if (event.key === '-') settings[key] = Math.max(50, value - 5); else if (event.key === '0') settings[key] = 100; applySettings(); requestFit(); await persist(); }, { signal: domEvents.signal });
+window.addEventListener('keydown', async event => { if (!event.ctrlKey || event.altKey || event.metaKey) return; if (event.key === ',') {event.preventDefault();openSettings();return;} if (!['+','=','-','0'].includes(event.key)) return; event.preventDefault(); if (await settingsOpen()) { showToast('Save or discard settings first'); return; } const key=effectiveSizeMode(settings)==='screen'?'fitFineTune':'fineTune',value=Number(settings[key] ?? 100); if (event.key === '+' || event.key === '=') settings[key] = Math.min(150, value + 5); else if (event.key === '-') settings[key] = Math.max(50, value - 5); else if (event.key === '0') settings[key] = 100; applySettings(); await persist(); }, { signal: domEvents.signal });
 if (isSample) {
   if (!docsFixture) draw(await currentSample());
 }
@@ -753,8 +845,10 @@ else {
       subscribe('open-all-limits', () => openAllLimits()),
       subscribe('settings-preview', async event => {
         const next = event.payload;
-        settings = { ...settings, ...next };
-        await activateTheme(settings.theme, {accent: next.accent, background: next.background});
+        await activateTheme(next.theme ?? settings.theme, next);
+      }),
+      subscribe('history-panel-open', event => {
+        if (!historySaveTimer) changeHistoryOpen(event.payload, false);
       }),
       subscribe('taskbar-settings-changed', event => { settings.taskbar = { ...defaultTaskbar, ...event.payload }; applySettings(); }),
       subscribe('refresh-error', event => showToast(event.payload)),
@@ -791,4 +885,4 @@ if (docsFixture) {
   window.__QUOTA_DOCS_READY__ = true;
 }
 
-if (isSample) window.__AI_USAGE_DEMO__ = { async setWorkArea(monitors,platform='linux') { desktopInfo={...desktopInfo,platform}; placementMonitors=monitors; applySettings(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSnapshot(snapshot, noData = false) { draw(snapshot, noData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSettings(next) { if ('scale' in next && !('sizePreset' in next) && !('fineTune' in next)) next = normalizeSize(next); settings = {...settings,...next}; await activateTheme(settings.theme, {accent:settings.accent,background:settings.background}); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setQuote(data) { quoteData=data; draw(currentSnapshot,currentNoData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, themes: await allThemes(), getSettings:()=>structuredClone(settings) };
+if (isSample) window.__AI_USAGE_DEMO__ = { async setWorkArea(monitors,platform='linux') { desktopInfo={...desktopInfo,platform}; placementMonitors=monitors; applySettings(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSnapshot(snapshot, noData = false) { draw(snapshot, noData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, async setSettings(next) { if ('scale' in next && !('sizePreset' in next) && !('fineTune' in next)) next = normalizeSize(next); await activateTheme(next.theme ?? settings.theme, next); if (drawFrame) await new Promise(r=>requestAnimationFrame(r)); }, async setQuote(data) { quoteData=data; draw(currentSnapshot,currentNoData); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); }, themes: await allThemes(), getSettings:()=>structuredClone(settings) };

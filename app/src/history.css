@@ -17,7 +17,12 @@
 .history-model-bar{display:flex;height:.5rem;gap:2px;border-radius:3px;overflow:hidden}.history-legend{display:flex;flex-wrap:wrap;gap:.3rem .65rem;font-size:.625rem;margin:.5rem 0}.history-legend span:before{content:'';display:inline-block;width:.4rem;height:.4rem;background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series)));margin-right:.3rem}
 .history-price{color:var(--textPrimary);font-size:.6875rem}.usage-history h3,.history-panel h3{font-size:.6875rem;margin:.8rem 0 .4rem}
 .widget{position:relative}#widget .history-toggle{position:static;flex:none;box-sizing:border-box;width:28px;height:28px;min-width:28px;min-height:28px;background:var(--history-control-surface,var(--bgCard));color:var(--history-accent);border:1px solid var(--history-border,var(--border));border-radius:min(.3rem,var(--history-radius,.75rem));font:inherit;font-size:1rem;cursor:pointer;padding:0;-webkit-app-region:no-drag}#widget .header:has(.history-toggle) .title-block{flex:1}#widget .header:has(.history-toggle){gap:8px;margin-inline:8px}
-.widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + 1rem)!important;min-height:25rem}.widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + 1rem)!important}
+.widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important;min-height:25rem}.widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important}
+/* Expansion adds a column without changing the quota cards' horizontal budget. */
+:root[data-shape=portrait] #widget.has-history-panel{--history-original-padding:var(--size-pad)}
+#widget.widget[data-history-window]{width:var(--history-window-width)!important}
+/* Keep the controls at their anchored edge while the native viewport catches up. */
+#widget.widget.history-left[data-history-window]{margin-left:calc(100% - var(--history-window-width))}
 .history-panel{
   position:absolute;box-sizing:border-box;right:0;top:.25rem;bottom:.25rem;width:var(--history-panel-width);
   display:flex;flex-direction:column;overflow:hidden;padding:.875rem;text-align:left;
@@ -29,6 +34,16 @@
 }
 :root[data-shape=pill] .history-panel{border-radius:0}
 .history-left .history-panel{right:auto;left:0}
+@media (prefers-reduced-motion:no-preference) {
+  .history-panel[data-enter=pending]{opacity:0}
+  .history-panel[data-enter=visible]{animation:history-enter 140ms ease-out}
+  .history-panel{--history-enter-x:-8px}
+  .history-left .history-panel{--history-enter-x:8px}
+  @keyframes history-enter {
+    from{opacity:0;transform:translateX(var(--history-enter-x))}
+    to{opacity:1;transform:translateX(0)}
+  }
+}
 .history-panel,.usage-history{color:var(--textPrimary)}
 .history-bar i,.history-model-bar i,.history-heat i{
   background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series,var(--history-accent))));

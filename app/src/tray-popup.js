@@ -241,7 +241,7 @@ export function observeTrayHeight(invoke, onError, Observer = ResizeObserver) {
 }
 
 export async function mountTrayPopup() {
-  const [{invoke}, {listen}, {applyAppearance}, {loadTheme}] = await Promise.all([
+  const [{invoke}, {listen}, {applyAppearance}, {loadTheme, themeId}] = await Promise.all([
     import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('./appearance.js'), import('./themes/registry.js'),
     import('./tray-popup.css'), import('./themes/shared/chrome.css')
   ]);
@@ -251,6 +251,7 @@ export async function mountTrayPopup() {
   const themeStyle = document.createElement('style');
   document.head.append(themeStyle);
   let snapshot, selected, status, timer, settingsReady = false, themeRequest = 0, snapshotVersion = 0;
+  let activeTheme;
   let settings = {theme: 'system', appearance: 'auto', palette: 'default', colorMode: 'calm', position: 'Top right'};
   const showStatus = () => {
     const feedback = root.querySelector('.tray-feedback');
@@ -288,11 +289,15 @@ export async function mountTrayPopup() {
     if (value.privacy) settingsReady = true;
     draw();
     const request = ++themeRequest;
-    const theme = await loadTheme(settings.theme);
+    const id = themeId(settings.theme);
+    const loaded = activeTheme?.id === id ? null : await loadTheme(id);
     if (request !== themeRequest) return;
-    document.documentElement.dataset.theme = theme.manifest.id;
-    themeStyle.textContent = theme.css;
-    applyAppearance(settings, theme.manifest, media.matches);
+    if (loaded) {
+      activeTheme = loaded.manifest;
+      document.documentElement.dataset.theme = activeTheme.id;
+      themeStyle.textContent = loaded.css;
+    }
+    applyAppearance(settings, activeTheme, media.matches);
     draw();
   };
   const refresh = createRefreshFeedback(async () => {

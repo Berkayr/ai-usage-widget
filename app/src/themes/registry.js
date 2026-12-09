@@ -14,13 +14,17 @@ const loaders = new Map(Object.entries(manifests).map(([path, loadManifest]) => 
   }];
 }));
 export const themes = Array.from(loaders.keys(), id => ({id}));
+export const themeId = id => loaders.has(id) ? id : 'system';
+// Keep authored pixel dimensions in 16px design units.
+const scaledCss = css => css.replace(/(-?(?:\d*\.)?\d+)px\b/g, (_, value) => `${Number(value) / 16}rem`);
+export const sharedThemeCss = scaledCss(readability + '\n' + shapes);
 export async function allThemes() {
   return (await Promise.all(Object.values(manifests).map(load => load()))).sort((a,b) => Number(b.id === 'system') - Number(a.id === 'system'));
 }
-export async function loadTheme(id) {
-  const { loadRenderer, loadStyle, loadManifest } = loaders.get(id) ?? loaders.get('system');
+export async function loadTheme(id, {includeShared = true} = {}) {
+  const { loadRenderer, loadStyle, loadManifest } = loaders.get(themeId(id));
   const [renderer, css, manifest] = await Promise.all([loadRenderer(), loadStyle(), loadManifest()]);
-  // Keep authored pixel dimensions in 16px design units. rem makes scale a
-  // fresh layout/font rasterization, without zoom or a transformed surface.
-  return { ...renderer, css: (css + '\n' + readability + '\n' + shapes + `\n:root{--provider-logo-display:${manifest.providerLogos === false ? 'none' : 'inline-flex'}}`).replace(/(-?(?:\d*\.)?\d+)px\b/g, (_, value) => `${Number(value) / 16}rem`), manifest };
+  const logoDisplay = manifest.providerLogos === false ? 'none' : 'inline-flex';
+  return { ...renderer, css: scaledCss(css) + (includeShared ? '\n' + sharedThemeCss : '') +
+    `\n:root{--provider-logo-display:${logoDisplay}}`, manifest };
 }

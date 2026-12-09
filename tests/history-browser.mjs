@@ -3,9 +3,81 @@ import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import test from 'node:test';
 import {browser} from './helpers/browser.mjs';
+import {installHistoryIdleFixture} from './helpers/widget-history-idle.mjs';
 
 const contrastSource = await readFile(new URL('../app/src/text-contrast.js', import.meta.url), 'utf8');
 const contrastModule = 'data:text/javascript,' + encodeURIComponent(contrastSource);
+
+test('rapid history toggles preserve cards and apply the final native geometry', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(${installHistoryIdleFixture})()`});
+  await b.navigate('/', 'document.querySelector(".history-panel") && historyIdle.counts().render >= 2');
+  const result = await b.call(async () => {
+    const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await wait();
+    const baseline = historyIdle.counts();
+    const open = historyIdle.resizeRequests().at(-1);
+    const card = document.querySelector('.provider-card');
+    const panel = document.querySelector('.history-panel');
+    const toggle = document.querySelector('.history-toggle');
+    historyIdle.holdResize();
+    toggle.click();
+    await wait();
+    const closed = {expanded: toggle.getAttribute('aria-expanded'), panels: document.querySelectorAll('.history-panel').length};
+    toggle.click();
+    for (let i = 0; i < 200; i++) toggle.click();
+    await wait();
+    if (historyIdle.counts().resizeWidget !== baseline.resizeWidget + 1) throw Error('Concurrent resize');
+    historyIdle.releaseResize();
+    await wait();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const requests = historyIdle.resizeRequests().slice(baseline.resizeWidget);
+    return {
+      closed, expanded: toggle.getAttribute('aria-expanded'),
+      panels: document.querySelectorAll('.history-panel').length,
+      samePanel: panel === document.querySelector('.history-panel'), sameCard: card.isConnected,
+      renderCount: historyIdle.counts().render - baseline.render,
+      fitCount: historyIdle.counts().fitWindow - baseline.fitWindow,
+      geometry: requests.map(({widthCssPx, heightCssPx}) => [widthCssPx, heightCssPx]),
+      openSize: [open.widthCssPx, open.heightCssPx],
+      saved: historyIdle.historySaves(), animation: getComputedStyle(panel).animationName,
+    };
+  });
+  assert.deepEqual(result.closed, {expanded: 'false', panels: 0});
+  assert.equal(result.expanded, 'true');
+  assert.equal(result.panels, 1);
+  assert.ok(result.samePanel && result.sameCard);
+  assert.equal(result.renderCount, 0);
+  assert.equal(result.fitCount, 0);
+  assert.equal(result.geometry.length, 2);
+  assert.ok(result.geometry[0][0] < result.openSize[0]);
+  assert.deepEqual(result.geometry[1], result.openSize);
+  assert.deepEqual(result.saved, [true]);
+  assert.equal(result.animation, 'none');
+});
+
+test('a theme storm keeps one active stylesheet and skips identical requests', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__ && document.querySelector(".provider-card")');
+  const result = await b.call(async () => {
+    const demo = window.__AI_USAGE_DEMO__;
+    const ids = demo.themes.map(theme => theme.id);
+    const style = document.querySelector('#active-theme');
+    const original = style.firstChild;
+    await demo.setSettings({theme: demo.getSettings().theme});
+    const unchanged = original === style.firstChild;
+    await Promise.all(Array.from({length: 200}, (_, i) => demo.setSettings({theme: ids[i % ids.length]})));
+    return {unchanged, count: document.querySelectorAll('#active-theme').length,
+      sameStyle: style === document.querySelector('#active-theme'),
+      theme: document.documentElement.dataset.theme, expected: ids[199 % ids.length]};
+  });
+  assert.equal(result.count, 1);
+  assert.equal(result.theme, result.expected);
+  assert.ok(result.unchanged && result.sameStyle);
+});
 
 function historyAppearance(panel, root, {contrast, rgba, surface}) {
   const composite = (paint, background) => background.map((channel, i) =>

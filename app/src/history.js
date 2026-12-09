@@ -331,59 +331,103 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   const available = (scopeProviders ?? providers).filter(canShowHistory);
   const tokenProviders = available.filter(hasHistory);
   const enabled = settings.historyEnabled && available.length > 0;
-  const panelOpen = Boolean(enabled && settings.historyMode === 'panel' && settings.historyPanelOpen);
+  const {historyPanelOpen: open, ...panelSettings} = settings;
   const days = state.days || 30;
-  // Day selection already updates the chart in place. Only data and layout can invalidate that DOM.
-  const panelKey = panelOpen ? JSON.stringify([settings, panelLayout, today, days === 1 ? now.getHours() : null,
-    days, state.provider, available.map(p => [p.id, p.baseId, p.label, historyRenderData(p.history), p.quota_history]),
-  ]) : undefined;
-  const oldPanel = widget.querySelector('.history-panel');
-  if (oldPanel && panelOpen && state.panelKey === panelKey) return true;
-  state.panelKey = panelKey;
+  const left = panelOnLeft(settings);
+  widget.classList.toggle('history-left', left);
+  if (enabled && settings.historyMode === 'panel') {
+    let button = widget.querySelector('.history-toggle');
+    if (!button) {
+      button = document.createElement('button');
+      button.className = 'history-toggle';
+      button.type = 'button';
+      widget.querySelector('#gear').before(button);
+    }
+    button.onclick = () => saveOpen(button.getAttribute('aria-expanded') !== 'true');
+    const key = JSON.stringify([panelSettings, panelLayout,
+      days, state.provider, available.map(p => [p.id, p.baseId, p.label, historyRenderData(p.history), p.quota_history]),
+    ]);
+    const cached = state.panelButton === button && state.panelKey === key;
+    state.panelButton = button;
+    state.panelKey = key;
+    state.setPanelOpen = (next, panelNow = now) => {
+      updateHistoryToggle(button, left, next);
+      widget.classList.toggle('has-history-panel', next);
+      const oldPanel = widget.querySelector('.history-panel');
+      if (!next) {
+        if (oldPanel) {
+          state.panelScrollTop = oldPanel.querySelector('.history-body').scrollTop;
+          delete oldPanel.dataset.enter;
+          oldPanel.remove();
+        }
+        return false;
+      }
+      const day = dayKey(panelNow);
+      const hour = days === 1 ? panelNow.getHours() : null;
+      if (!state.panel || state.panelDay !== day || state.panelHour !== hour) {
+        state.panelDay = day;
+        state.panelHour = hour;
+        state.panel = buildHistoryPanel(widget, settings, state, redraw, panelNow, available, tokenProviders, oldPanel);
+      } else if (state.panel !== oldPanel) {
+        widget.append(state.panel);
+        state.panel.querySelector('.history-body').scrollTop = state.panelScrollTop ?? 0;
+      }
+      return true;
+    };
+    if (!cached) state.panel = undefined;
+    widget.querySelector(':scope > .history-total')?.remove();
+    return state.setPanelOpen(Boolean(open));
+  }
+  state.panel = state.panelButton = state.setPanelOpen = state.panelScrollTop = undefined;
+  widget.querySelectorAll('.history-panel, .history-toggle, :scope > .history-total').forEach(el=>el.remove());
+  widget.classList.toggle('has-history-panel', false);
+  if (!enabled) return false;
+  const showTotals = settings.historyMode === 'under' || state.open;
+  const combined = showTotals && tokenProviders.length >= 2
+    ? aggregateHistory(tokenProviders,7,now) : null;
+  if (combined) {
+    const line=document.createElement('div');line.innerHTML=combinedLine(combined,now);line.className='history-total';widget.insertBefore(line,root);
+  }
+  root.querySelectorAll('.provider-card').forEach((card,i)=>{
+    const provider = providers[i]; if (!canShowHistory(provider)) return;
+    const section = document.createElement('section'); section.className='usage-history';
+    section.setAttribute('style', `--history-identity:${color(providerIndex(provider, i))}`);
+    if (settings.historyMode === 'under') {
+      const rows = dailySeries(provider.history,14,now);
+      section.classList.add('history-mini');
+      section.innerHTML = `${bars(provider.history,14,false,now)}<div class="history-mini-label">Today ${todayLabel(provider.history,rows.slice(-1))} · 7d ${totalLabel(rows.slice(-7))} <b>${esc(provider.history.scope.toUpperCase())}</b></div>`;
+    } else {
+      const open = state.open === provider.id;
+      card.tabIndex=0; card.setAttribute('role','button'); card.setAttribute('aria-expanded',String(open));
+      card.setAttribute('aria-label',`${provider.label || provider.id} usage history`);
+      const hint=document.createElement('span'); hint.className='history-card-hint'; hint.textContent=open?'▴ Hide history':hasHistory(provider)?'▾ 30d history':'▾ Quota history'; card.append(hint);
+      const key = providerDataKey(provider.id, i, settings);
+      card.dataset.historyProvider=key;
+      const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===key)?.focus());};
+      card.onclick=e=>{if (!e.target.closest('button,a,input,select')) toggle();};
+      card.onkeydown=e=>{if(e.target===card && ['Enter',' '].includes(e.key)){e.preventDefault();toggle();}};
+      if (!open) return;
+      section.innerHTML=providerDetails(provider,settings,30,false,now);
+    }
+    card.append(section);
+  });
+  return false;
+}
+
+export function updateHistoryToggle(button, left, open) {
+  const arrow = (left !== open) ? '‹' : '›';
+  if (button.textContent !== arrow) button.textContent = arrow;
+  if (button.getAttribute('aria-expanded') === String(open)) return;
+  button.setAttribute('aria-label', open ? 'Close usage history' : 'Open usage history');
+  button.setAttribute('aria-expanded', String(open));
+}
+
+function buildHistoryPanel(widget, settings, state, redraw, now, available, tokenProviders, oldPanel) {
+  const days = state.days || 30;
+  const combined = tokenProviders.length >= 2 ? aggregateHistory(tokenProviders,maxHistoryDays,now) : null;
   const oldChart = oldPanel?.querySelector('.history-day-chart');
   const oldBody = oldPanel?.querySelector('.history-body');
   const active = oldChart && oldBody.contains(document.activeElement) ? document.activeElement : null;
-  const scrollTop = oldBody?.scrollTop ?? 0;
-  widget.querySelectorAll('.history-panel, .history-toggle, :scope > .history-total').forEach(el=>el.remove());
-  widget.classList.toggle('has-history-panel',panelOpen);
-  widget.classList.toggle('history-left',panelOnLeft(settings));
-  if (!enabled) return false;
-  const showTotals = settings.historyMode === 'panel' ? settings.historyPanelOpen
-    : settings.historyMode === 'under' || state.open;
-  const combined = showTotals && tokenProviders.length >= 2
-    ? aggregateHistory(tokenProviders,settings.historyMode === 'panel' ? maxHistoryDays : 7,now) : null;
-  if (settings.historyMode !== 'panel') {
-    if (combined && (settings.historyMode === 'under' || state.open)) {
-      const line=document.createElement('div');line.innerHTML=combinedLine(combined,now);line.className='history-total';widget.insertBefore(line,root);
-    }
-    root.querySelectorAll('.provider-card').forEach((card,i)=>{
-      const provider = providers[i]; if (!canShowHistory(provider)) return;
-      const section = document.createElement('section'); section.className='usage-history';
-      section.setAttribute('style', `--history-identity:${color(providerIndex(provider, i))}`);
-      if (settings.historyMode === 'under') {
-        const rows = dailySeries(provider.history,14,now);
-        section.classList.add('history-mini');
-        section.innerHTML = `${bars(provider.history,14,false,now)}<div class="history-mini-label">Today ${todayLabel(provider.history,rows.slice(-1))} · 7d ${totalLabel(rows.slice(-7))} <b>${esc(provider.history.scope.toUpperCase())}</b></div>`;
-      } else {
-        const open = state.open === provider.id;
-        card.tabIndex=0; card.setAttribute('role','button'); card.setAttribute('aria-expanded',String(open));
-        card.setAttribute('aria-label',`${provider.label || provider.id} usage history`);
-        const hint=document.createElement('span'); hint.className='history-card-hint'; hint.textContent=open?'▴ Hide history':hasHistory(provider)?'▾ 30d history':'▾ Quota history'; card.append(hint);
-        const key = providerDataKey(provider.id, i, settings);
-        card.dataset.historyProvider=key;
-        const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===key)?.focus());};
-        card.onclick=e=>{if (!e.target.closest('button,a,input,select')) toggle();};
-        card.onkeydown=e=>{if(e.target===card && ['Enter',' '].includes(e.key)){e.preventDefault();toggle();}};
-        if (!open) return;
-        section.innerHTML=providerDetails(provider,settings,30,false,now);
-      }
-      card.append(section);
-    });
-    return false;
-  }
-  const left=panelOnLeft(settings), open=settings.historyPanelOpen;
-  const button=document.createElement('button'); button.className='history-toggle'; button.textContent=(left !== open)?'‹':'›'; button.setAttribute('aria-label',open?'Close usage history':'Open usage history'); button.setAttribute('aria-expanded',String(open)); button.onclick=()=>{saveOpen(!open);requestAnimationFrame(()=>widget.querySelector('.history-toggle')?.focus());}; widget.querySelector('#gear').before(button);
-  if (!open) return false;
   const panel=document.createElement('aside'); panel.className='history-panel'; panel.setAttribute('aria-label','Usage history');
   const controls=document.createElement('div'); controls.className='history-controls';
   const stacked=settings.historyPanelLayout !== 'single';
@@ -418,8 +462,11 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
     }
     body.innerHTML=providerDetails(provider,settings,days,true,now);
   }
-  panel.append(body); widget.append(panel);
-  bindDayDetails(body,allHistory?.tools,state,active);
-  if (oldBody && (!oldChart || (oldChart.children.length === days && body.querySelector('.history-day-chart')))) body.scrollTop = scrollTop;
-  return true;
+  panel.append(body);
+  const scrollTop = oldBody && (!oldChart || (oldChart.children.length === days && body.querySelector('.history-day-chart'))) ? oldBody.scrollTop : 0;
+  oldPanel?.remove();
+  widget.append(panel);
+  bindDayDetails(body, allHistory?.tools, state, active);
+  body.scrollTop = scrollTop;
+  return panel;
 }

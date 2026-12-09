@@ -49,6 +49,8 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
   let callbackId = 0;
   const callbacks = new Map();
   const listeners = new Map();
+  const resizeRequests = [], historySaves = [];
+  let resizeGate;
   window.__TAURI_INTERNALS__ = {
     metadata: {currentWindow: {label: 'main'}, currentWebview: {label: 'main'}},
     transformCallback(callback) {
@@ -65,8 +67,13 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
         case 'get_quote': return quote;
         case 'get_snapshot': counts.snapshotReads++; return {snapshot};
         case 'snapshot_rendered': counts.render++; break;
-        case 'resize_widget': counts.resizeWidget++; break;
+        case 'resize_widget':
+          counts.resizeWidget++;
+          resizeRequests.push(args);
+          await resizeGate?.promise;
+          break;
         case 'fit_window_height': counts.fitWindow++; break;
+        case 'save_history_panel': historySaves.push(args.open); break;
         case 'plugin:event|listen':
           listeners.set(args.event, callbacks.get(args.handler));
           callbacks.delete(args.handler);
@@ -104,6 +111,10 @@ export function installHistoryIdleFixture({scale = 1.25, scrollbar = true, credi
 
   window.historyIdle = {
     counts: () => ({...counts}),
+    holdResize() { resizeGate = Promise.withResolvers(); },
+    releaseResize() { resizeGate?.resolve(); resizeGate = undefined; },
+    resizeRequests: () => resizeRequests.slice(),
+    historySaves: () => historySaves.slice(),
     publish(change) {
       snapshot = structuredClone(snapshot);
       change(snapshot);
