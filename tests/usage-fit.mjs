@@ -48,3 +48,38 @@ test('font readiness cannot schedule a fit after the observer disconnects', asyn
   fonts.dispatchEvent(new Event('loadingdone'));
   assert.equal(frameRequested, 1);
 });
+
+test('history column rounding does not refit cards, but a real resize does', t => {
+  const fonts = new EventTarget();
+  fonts.ready = Promise.resolve();
+  let onResize;
+  let frameRequested = 0;
+  const globals = {
+    document: { fonts },
+    requestAnimationFrame: () => ++frameRequested,
+    cancelAnimationFrame: () => {},
+    ResizeObserver: class {
+      constructor(callback) { onResize = callback; }
+      observe() {}
+      disconnect() {}
+    },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else delete globalThis[key];
+    });
+  }
+  const size = {width: 240, height: 600};
+  const fit = observeUsageFit({getBoundingClientRect: () => size});
+  fit.refresh();
+  size.width -= 1 / 64;
+  onResize();
+  assert.equal(frameRequested, 0);
+  size.width -= 1;
+  onResize();
+  assert.equal(frameRequested, 1);
+  fit.disconnect();
+});

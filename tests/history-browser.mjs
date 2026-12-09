@@ -21,6 +21,9 @@ test('rapid history toggles preserve cards and apply the final native geometry',
     const open = historyIdle.resizeRequests().at(-1);
     const card = document.querySelector('.provider-card');
     const panel = document.querySelector('.history-panel');
+    const body = panel.querySelector('.history-body');
+    body.scrollTop = 32;
+    const scrollTop = body.scrollTop;
     const toggle = document.querySelector('.history-toggle');
     historyIdle.holdResize();
     toggle.click();
@@ -38,6 +41,7 @@ test('rapid history toggles preserve cards and apply the final native geometry',
       closed, expanded: toggle.getAttribute('aria-expanded'),
       panels: document.querySelectorAll('.history-panel').length,
       samePanel: panel === document.querySelector('.history-panel'), sameCard: card.isConnected,
+      scrollTop, restoredScrollTop: body.scrollTop,
       renderCount: historyIdle.counts().render - baseline.render,
       fitCount: historyIdle.counts().fitWindow - baseline.fitWindow,
       geometry: requests.map(({widthCssPx, heightCssPx}) => [widthCssPx, heightCssPx]),
@@ -49,6 +53,8 @@ test('rapid history toggles preserve cards and apply the final native geometry',
   assert.equal(result.expanded, 'true');
   assert.equal(result.panels, 1);
   assert.ok(result.samePanel && result.sameCard);
+  assert.ok(result.scrollTop > 0);
+  assert.equal(result.restoredScrollTop, result.scrollTop);
   assert.equal(result.renderCount, 0);
   assert.equal(result.fitCount, 0);
   assert.equal(result.geometry.length, 2);

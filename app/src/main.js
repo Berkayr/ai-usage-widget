@@ -20,7 +20,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { mountProviders } from './themes/shared/providers.js';
 import './themes/shared/chrome.css';
 import { limitsMarkup } from './themes/shared/all-limits.js';
-import { loadTheme, allThemes, sharedThemeCss, themeId } from './themes/registry.js';
+import { loadTheme, allThemes, sharedThemeCss, widgetLayoutCss, themeId } from './themes/registry.js';
 import { settingsGear } from './icons/controls.js';
 import { sampleWindow } from './sample-window.js';
 import { nextMinute, updateUsageClock } from './widget-clock.js';
@@ -44,14 +44,11 @@ let renderSnapshot;
 let themeRequest = 0;
 const themeStyle = document.createElement('style');
 themeStyle.id = 'active-theme';
+const baseStyle = document.createElement('style');
+baseStyle.textContent = widgetLayoutCss;
 const layoutStyle = document.createElement('style');
 layoutStyle.textContent = sharedThemeCss;
-document.head.append(themeStyle, layoutStyle);
-// Wayland does not expose layer-bottom occlusion. Avoid continuous animation
-// even if the compositor keeps the document's visibility state as visible.
-const motionStyle = document.createElement('style');
-motionStyle.textContent = ':root:not([data-reactor-motion=true]) *::before,:root:not([data-reactor-motion=true]) *::after,:root:not([data-reactor-motion=true]) *:not(.toast-spinner,.history-panel){animation:none!important} :root[data-widget-paused] *, :root[data-widget-paused] *::before, :root[data-widget-paused] *::after{animation-play-state:paused!important;transition:none!important} @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}';
-document.head.append(motionStyle);
+document.head.append(baseStyle, themeStyle, layoutStyle);
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emitTo } from '@tauri-apps/api/event';
 const unlisteners = [];
@@ -77,7 +74,7 @@ function dispose() {
   clearInterval(pollTimer); clearTimeout(clockTimer); clearTimeout(toastTimer);
   cancelAnimationFrame(drawFrame); cancelAnimationFrame(historyFrame);
   clearTimeout(historyEnterTimer);
-  meterObserver?.disconnect(); themeStyle.remove(); layoutStyle.remove(); motionStyle.remove();
+  meterObserver?.disconnect(); baseStyle.remove(); themeStyle.remove(); layoutStyle.remove();
   systemAppearance.removeEventListener('change', appearanceChanged);
 }
 if (import.meta.hot) { import.meta.hot.dispose(dispose); import.meta.hot.accept(() => location.reload()); }
@@ -173,8 +170,10 @@ const $ = selector => document.querySelector(selector);
 function updateNarrowViewport() {
   // Container font-relative queries can retain a previous scale during resize.
   const unit = parseFloat(document.documentElement.style.fontSize) || 16;
+  const hasTargetWidth = (isSample && placementMonitors.length > 0) || $('#widget').hasAttribute('data-history-window');
   const width = document.documentElement.dataset.historyOpen === 'true'
-    ? widgetGeometry.open.width - widgetGeometry.open.panel : $('#app').clientWidth;
+    ? widgetGeometry.open.width - widgetGeometry.open.panel
+    : hasTargetWidth ? Math.round(widgetGeometry.closed.width) : $('#app').clientWidth;
   const narrow = String(width < 18 * unit);
   if (document.documentElement.dataset.narrowViewport !== narrow) document.documentElement.dataset.narrowViewport = narrow;
 }
@@ -437,11 +436,11 @@ function applyWidgetGeometry(open, resize = true, anchor = false) {
   root.dataset.historyOpen = String(open);
   const widget = $('#widget');
   const round = ['circle', 'pill'].includes(root.dataset.shape);
-  widget.style.setProperty('--history-panel-width', isSample && round ? `min(${panel}px, 50cqw)` : `${panel}px`);
+  const panelWidth = widgetGeometry.open.panel;
+  widget.style.setProperty('--history-panel-width', isSample && round ? `min(${panelWidth}px, 50cqw)` : `${panelWidth}px`);
   widget.style.setProperty('--round-base-width', `${width - panel}px`);
   widget.style.maxHeight = `${widgetGeometry.maxHeight}px`;
-  document.documentElement.style.setProperty('--widget-height', `${height}px`);
-  document.documentElement.style.setProperty('--portrait-height-limit', `${height}px`);
+  widget.style.setProperty('--widget-height', `${height}px`);
   if (isSample) {
     if (open && round) $('#app').style.width = `min(${width}px, 100%)`;
     else if (open || placementMonitors.length) $('#app').style.width = `${width}px`;

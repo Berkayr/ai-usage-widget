@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 @import '../shared/grid.css';
 
 :root[data-theme=circular-rings] .widget {

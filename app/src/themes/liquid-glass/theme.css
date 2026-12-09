@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 /* A dark color-scheme can paint an opaque canvas behind an otherwise transparent sheet. */
 :root[data-theme=liquid-glass][data-mode] {color-scheme:only light;--glass-accent:var(--accent)}
 :root[data-theme=liquid-glass] #widget.widget {

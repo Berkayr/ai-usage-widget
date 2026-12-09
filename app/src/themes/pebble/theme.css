@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Keep shared renderer labels and unknown states while drawing a continuous track. */
 :root[data-theme=pebble] .widget .segments {display:block;width:100%;height:var(--size-meter);margin:.375rem 0 0;background:var(--bgTrackOff);border-radius:999px;overflow:hidden}

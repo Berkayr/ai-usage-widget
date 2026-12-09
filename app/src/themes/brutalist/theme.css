@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 :root[data-theme=brutalist] .widget {font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 :root[data-theme=brutalist]:not([data-shape=circle]):not([data-shape=pill]) .widget {border:2px solid var(--border);border-radius:0;box-shadow:none}
 :root[data-theme=brutalist]:not([data-shape=pill]):not([data-shape=circle]) .widget :is(.provider-card,.gear,.plan,.status-badge) {border-radius:0;border-color:var(--border)}

@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 
 :root[data-theme=compact-strip]:not([data-shape=circle]):not([data-shape=pill]) .widget {
   border-radius: 6px;

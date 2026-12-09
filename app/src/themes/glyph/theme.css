@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
  .widget {font-family:system-ui,sans-serif;border-radius:18px;font-variant-numeric:tabular-nums}
 :root[data-theme=glyph] .widget .provider-card {background:var(--provider-surface);border:0;border-top:1px solid var(--border);border-radius:0}
 :root[data-theme=glyph] .widget .window-top b,:root[data-theme=glyph] .dial-number {font-family:DotGothic16,monospace;font-weight:400}

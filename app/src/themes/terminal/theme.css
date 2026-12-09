@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 .widget,.provider-card,.gear,.plan,.status-badge {border-radius:0;border-color:var(--accent)}
 /* Only the facing edges are rules; no default side borders or text crossings. */
 .header {border:0;border-bottom:1px dashed var(--accent)}

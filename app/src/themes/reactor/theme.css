@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 
 :root[data-theme=reactor] .widget {
   font-family: JetBrainsMono, monospace;

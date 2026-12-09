@@ -17,7 +17,7 @@
 .history-card-hint{display:block;font-size:.625rem;line-height:1.5;color:var(--history-accent);grid-column:1/-1;margin-top:.3rem}.provider-card[aria-expanded]{cursor:pointer}.provider-card[aria-expanded]:focus-visible{outline:2px solid var(--history-focus,var(--textPrimary));outline-offset:-2px}
 .history-model-bar{display:flex;height:.5rem;gap:2px;border-radius:3px;overflow:hidden}.history-legend{display:flex;flex-wrap:wrap;gap:.3rem .65rem;font-size:.625rem;margin:.5rem 0}.history-legend span:before{content:'';display:inline-block;width:.4rem;height:.4rem;background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series)));margin-right:.3rem}
 .history-price{color:var(--textPrimary);font-size:.6875rem}.usage-history h3,.history-panel h3{font-size:.6875rem;margin:.8rem 0 .4rem}
-.widget{position:relative}#widget .history-toggle{position:static;flex:none;box-sizing:border-box;width:var(--history-toggle-size);height:var(--history-toggle-size);background:var(--history-control-surface,var(--bgCard));color:var(--history-accent);border:1px solid var(--history-border,var(--border));border-radius:min(var(--chrome-radius),var(--history-radius,var(--chrome-radius)));font:inherit;font-size:1rem;cursor:pointer;padding:0;-webkit-app-region:no-drag}#widget .header:has(.history-toggle) .title-block{flex:1}#widget .header:has(.history-toggle){gap:8px;margin-inline:8px}
+.widget{position:relative}#widget .history-toggle{position:static;flex:none;box-sizing:border-box;width:var(--history-toggle-size);height:var(--history-toggle-size);background:var(--history-control-surface,var(--bgCard));color:var(--history-accent);border:1px solid var(--history-border,var(--border));border-radius:min(var(--chrome-radius),var(--history-radius,var(--chrome-radius)));font:inherit;font-size:1rem;cursor:pointer;padding:0;-webkit-app-region:no-drag}#widget.has-history-toggle .header .title-block{flex:1}#widget.has-history-toggle .header{gap:8px;margin-inline:8px}
 :root:not([data-shape=circle],[data-shape=pill]) .widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important;min-height:25rem}
 :root:not([data-shape=circle],[data-shape=pill]) .widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important}
 /* Expansion adds a column without changing the quota cards' horizontal budget. */
@@ -28,7 +28,7 @@
 :root:is([data-shape=circle],[data-shape=pill]) #widget.widget.history-left[data-history-window]{margin-inline-start:calc(100% - var(--round-usage-width))}
 .history-panel{
   position:absolute;box-sizing:border-box;right:0;top:.25rem;bottom:.25rem;width:var(--history-panel-width);
-  display:flex;flex-direction:column;overflow:hidden;padding:.875rem;text-align:left;
+  display:flex;flex-direction:column;overflow:hidden;contain:layout paint;padding:.875rem;text-align:left;
   border:var(--history-border-width,1px) solid var(--history-border,var(--border));
   border-radius:var(--history-radius,var(--surface-radius));box-shadow:var(--history-shadow,none);
   background:var(--provider-surface,var(--bgCard));
@@ -91,7 +91,7 @@
   background:var(--bgCard);
 }
 :root:is([data-shape=circle],[data-shape=pill]) .history-left .history-panel{inset-inline:auto calc(100% + var(--round-history-gap))}
-:root[data-shape=circle] #widget:not(.has-history-panel) .header:has(.history-toggle){left:50%;transform:translateX(-50%);margin-inline:0}
+:root[data-shape=circle] #widget.has-history-toggle:not(.has-history-panel) .header{left:50%;transform:translateX(-50%);margin-inline:0}
 :root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel .header{
   inset:calc(var(--round-history-padding) + 1px) auto auto calc(100% + var(--round-history-gap) + var(--round-history-padding) + 1px);
   margin:0;

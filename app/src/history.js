@@ -336,7 +336,9 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
   const days = state.days || 30;
   const left = panelOnLeft(settings);
   widget.classList.toggle('history-left', left);
-  if (enabled && settings.historyMode === 'panel') {
+  const disclosure = enabled && settings.historyMode === 'panel';
+  widget.classList.toggle('has-history-toggle', disclosure);
+  if (disclosure) {
     let button = widget.querySelector('.history-toggle');
     if (!button) {
       button = document.createElement('button');
@@ -345,37 +347,36 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
       widget.querySelector('#gear').before(button);
     }
     button.onclick = () => saveOpen(button.getAttribute('aria-expanded') !== 'true');
-    const key = JSON.stringify([panelSettings, panelLayout,
+    let key;
+    const panelKey = () => key ??= JSON.stringify([panelSettings, panelLayout,
       days, state.provider, available.map(p => [p.id, p.baseId, p.label, historyRenderData(p.history), p.quota_history]),
     ]);
-    const cached = state.panelButton === button && state.panelKey === key;
+    if (state.panel && (state.panelButton !== button || state.panelKey !== panelKey())) state.panel = undefined;
     state.panelButton = button;
-    state.panelKey = key;
     state.setPanelOpen = (next, panelNow = now) => {
+      const oldPanel = widget.querySelector('.history-panel');
+      if (!next && oldPanel) {
+        // Read the scroll offset before changing the panel's containing box.
+        state.panelScrollTop = oldPanel.querySelector('.history-body').scrollTop;
+        delete oldPanel.dataset.enter;
+        oldPanel.remove();
+      }
       updateHistoryToggle(button, left, next);
       widget.classList.toggle('has-history-panel', next);
-      const oldPanel = widget.querySelector('.history-panel');
-      if (!next) {
-        if (oldPanel) {
-          state.panelScrollTop = oldPanel.querySelector('.history-body').scrollTop;
-          delete oldPanel.dataset.enter;
-          oldPanel.remove();
-        }
-        return false;
-      }
+      if (!next) return false;
       const day = dayKey(panelNow);
       const hour = days === 1 ? panelNow.getHours() : null;
       if (!state.panel || state.panelDay !== day || state.panelHour !== hour) {
+        state.panelKey = panelKey();
         state.panelDay = day;
         state.panelHour = hour;
         state.panel = buildHistoryPanel(widget, settings, state, redraw, panelNow, available, tokenProviders, oldPanel);
       } else if (state.panel !== oldPanel) {
         widget.append(state.panel);
-        state.panel.querySelector('.history-body').scrollTop = state.panelScrollTop ?? 0;
+        if (state.panelScrollTop) state.panel.querySelector('.history-body').scrollTop = state.panelScrollTop;
       }
       return true;
     };
-    if (!cached) state.panel = undefined;
     widget.querySelector(':scope > .history-total')?.remove();
     return state.setPanelOpen(Boolean(open));
   }
@@ -468,6 +469,6 @@ function buildHistoryPanel(widget, settings, state, redraw, now, available, toke
   oldPanel?.remove();
   widget.append(panel);
   bindDayDetails(body, allHistory?.tools, state, active);
-  body.scrollTop = scrollTop;
+  if (scrollTop) body.scrollTop = scrollTop;
   return panel;
 }

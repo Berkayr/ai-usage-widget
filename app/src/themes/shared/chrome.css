@@ -72,6 +72,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .toast-spinner { animation: toast-spin .8s linear infinite; }
 }
+:root[data-widget-paused] :is(.toast-spinner,.history-panel) { animation-play-state: paused; }
 @keyframes toast-spin { to { transform: rotate(1turn); } }
 :root:is([data-shape=circle], [data-shape=pill]) .toast-region { height: auto; align-items: center; text-align: center; }
 :root[data-shape=circle] .toast-region { inset: 23% 12%; }

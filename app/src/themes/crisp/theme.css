@@ -1,4 +1,3 @@
-@import '../shared/layout.css';
 :root[data-theme=crisp] .widget {font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 /* Flat 3px precision bar with single accent color and zero shadow or gradient. */
 :root[data-theme=crisp] .widget .segments {display:block;width:100%;height:3px;margin:4px 0 0;background:var(--bgTrackOff);border:0;border-radius:0;box-shadow:none;overflow:hidden;flex-shrink:0}

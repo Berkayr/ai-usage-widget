@@ -27,7 +27,9 @@ export function observeUsageFit(root, afterFit) {
   const observer = new ResizeObserver(() => {
     if (document.hidden) return;
     const size = root.getBoundingClientRect();
-    if (size.width !== width || size.height !== height) request();
+    // Adding the history column can round the same card budget by one layout unit.
+    const rounding = 1 / 32;
+    if (width === undefined || Math.abs(size.width - width) > rounding || Math.abs(size.height - height) > rounding) request();
   });
   observer.observe(root);
   document.fonts.ready.then(request);
