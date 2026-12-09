@@ -156,8 +156,8 @@ Codex uses **account-wide** daily totals where available. Enable **Read Codex se
 Open **Settings → History** and select **Side panel** to see a provider’s
 14-day average, peak and daily peaks, usage streaks, and week comparison.
 The same summary is available in **Click a card** after two measured days.
-Use **Export CSV** or **Export JSON** in **Settings → History** to save to
-Downloads, or run `quotacore history --export csv --days 14` for standard
+Use **Export CSV** or **Export JSON** in **Settings → History** and select
+where to save the file, or run `quotacore history --export csv --days 14` for standard
 output. [Quota history and CLI options](configuration.md#quota-history-and-export)
 
 ## Supported tools

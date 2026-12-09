@@ -1790,7 +1790,7 @@
     "id": "history-export-csv",
     "where": "history",
     "setting": null,
-    "effect": "Exports recorded quota history as CSV to Downloads and reports the saved path",
+    "effect": "Opens the Save dialog for a CSV export and reports the selected path after saving",
     "modes": "all",
     "disabledWhen": "Disabled in sample mode or during an export",
     "selector": "button[data-export-format=\"csv\"]"
@@ -1799,7 +1799,7 @@
     "id": "history-export-json",
     "where": "history",
     "setting": null,
-    "effect": "Exports recorded quota history as JSON to Downloads and reports the saved path",
+    "effect": "Opens the Save dialog for a JSON export and reports the selected path after saving",
     "modes": "all",
     "disabledWhen": "Disabled in sample mode or during an export",
     "selector": "button[data-export-format=\"json\"]"

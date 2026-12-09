@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 mod snapshot_watch;
 mod display_privacy;
 mod collector;
+mod history_export;
 mod notifications;
 mod runtime;
 mod migration;
@@ -257,16 +258,7 @@ async fn export_history(window: tauri::WebviewWindow, format: String) -> Result<
     if !["csv", "json"].contains(&format.as_str()) {
         return Err("Unknown history export format".into());
     }
-    run_collector_worker("History export worker unavailable", move || {
-        let directory = dirs::download_dir().or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
-            .ok_or("Downloads folder unavailable")?;
-        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?.as_nanos();
-        let path = directory.join(format!("ai-usage-history-{timestamp}.{format}"));
-        let path = path.to_str().ok_or("Downloads path is not valid UTF-8")?;
-        collector("history", &["--export".into(), format, "--out".into(), path.into()])?;
-        Ok(json!({ "path": path }))
-    }).await
+    run_collector_worker("History export worker unavailable", move || history_export::save(&window, &format)).await
 }
 #[tauri::command]
 async fn set_reset_grants(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {

@@ -38,6 +38,10 @@ test('Settings sidebar browser behavior', async t => {
         if (cmd === 'save_webhook_url') {state.webhookUrl = args.url; return {saved:!!state.webhookUrl};}
         if (cmd === 'send_test_notification') return;
         if (cmd === 'get_snapshot') return {snapshot:{providers:['claude','codex'].map(id => ({id,state:'OK'}))}};
+        if (cmd === 'export_history') {
+          (state.exports ??= []).push(args.format);
+          return args.format === 'csv' ? null : {path:'/fixture/chosen.json'};
+        }
         if (cmd === 'get_provider_config') return {initialized:true,providers:{claude:{enabled:true,local_history:state.historyPermission},codex:{enabled:true,local_history:state.codexHistory},gemini:{enabled:false,local_history:state.geminiHistory}},disclosures:{claude:'Synthetic quota metadata',codex:'Synthetic quota metadata'},detected:{}};
         if (cmd === 'set_local_history') {state[{claude:'historyPermission',codex:'codexHistory',gemini:'geminiHistory'}[args.provider]]=args.enabled;return;}
         if (cmd === 'get_autostart') return false;
@@ -114,7 +118,13 @@ test('Settings sidebar browser behavior', async t => {
   await b.navigate('/?settings', 'window.__SETTINGS_READY__');
   console.log(await b.evaluate(`(async () => {
     const $ = s => document.querySelector(s), check = (v, s) => {if (!v) throw Error(s);};
-    const native = window.__FAKE_NATIVE__, wait = () => new Promise(r => setTimeout(r,30));
+    const native = window.__FAKE_NATIVE__;
+    const wait = async () => {
+      await new Promise(resolve => setTimeout(resolve, 30));
+      for (let attempt = 0; $('#settings').inert && attempt < 100; attempt++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      check(!$('#settings').inert, 'Settings operation settled');
+    };
     const visible = () => [...document.querySelectorAll('[data-category]')].filter(t => !t.hidden);
     check($('#status').dataset.state === 'clean', 'Initialization: ' + $('#status').textContent);
     check(visible().map(t => t.dataset.category).join() === 'general,quote,theme,colors,shape-size,display,providers,notifications,history,queue,about', 'Linux categories');
@@ -206,6 +216,12 @@ test('Settings sidebar browser behavior', async t => {
     check(!$('#quote-enabled').disabled && $('#quote-enabled').checked && $('#quote-pill-note').hidden, 'Portrait restores quote preference');
     $('#revert').click();await wait();
     $('[data-category=history]').click();
+    const csv = $('[data-export-format=csv]'), json = $('[data-export-format=json]');
+    csv.click();await wait();
+    check(native.exports.at(-1) === 'csv' && !csv.disabled && !json.disabled &&
+      $('#category-history').textContent.includes('Export canceled.'), 'Export cancel has no saved path');
+    json.click();await wait();
+    check(native.exports.at(-1) === 'json' && $('#category-history').textContent.includes('Saved to /fixture/chosen.json'), 'Export reports the selected destination');
     const layout=$('#history-panel-layout'),historyMode=$('#history-mode');
     check(layout.disabled,'Panel layout disabled outside side panel');
     historyMode.value='panel';historyMode.dispatchEvent(new Event('change'));await wait();

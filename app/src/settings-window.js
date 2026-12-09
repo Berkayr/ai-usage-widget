@@ -674,17 +674,17 @@ historyExport.insertAdjacentHTML('beforeend', `
   <button type="button" data-export-format="csv">Export CSV</button>
   <button type="button" data-export-format="json">Export JSON</button>
 </div>
-<p class="setting-note" role="status">Exports are saved to Downloads.</p>`);
+<p class="setting-note" role="status">Choose where to save your export.</p>`);
 const exportButtons = [...historyExport.querySelectorAll('button')];
 const exportStatus = historyExport.querySelector('[role="status"]');
 for (const button of exportButtons) {
   button.disabled = sample;
   button.addEventListener('click', async () => {
     exportButtons.forEach(control => { control.disabled = true; });
-    exportStatus.textContent = 'Saving quota history…';
+    exportStatus.textContent = 'Choose where to save your export.';
     try {
       const result = await invoke('export_history', {format: button.dataset.exportFormat});
-      exportStatus.textContent = `Saved to ${result.path}`;
+      exportStatus.textContent = result ? `Saved to ${result.path}` : 'Export canceled.';
     } catch (cause) {
       exportStatus.textContent = `Export failed. ${errorText(cause)}`;
     } finally {
