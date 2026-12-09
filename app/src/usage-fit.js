@@ -215,8 +215,10 @@ function pairedRowOverflows(row) {
 }
 
 function pairedWindowsTooNarrow(card) {
-  const windows = card.querySelector('.windows:has(.quota-window:nth-child(3))');
-  if (!windows || !['portrait', 'landscape', 'strip'].includes(document.documentElement.dataset.shape)) return false;
+  const {shape} = document.documentElement.dataset;
+  const minimum = shape === 'square' ? 2 : 3;
+  const windows = card.querySelector(`.windows:has(.quota-window:nth-child(${minimum}))`);
+  if (!windows || !['portrait', 'landscape', 'square', 'strip'].includes(shape)) return false;
   const style = getComputedStyle(windows);
   return style.display === 'grid' && style.gridTemplateColumns.split(' ').length > 1
     && (boxOverflowsHorizontally(windows) || [...windows.querySelectorAll('.quota-window')].some(pairedRowOverflows));

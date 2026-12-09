@@ -212,6 +212,168 @@ test('Quote navigation has 24px targets and Pill hides the quote even when enabl
   assert.ok(controls.moved && controls.hidden);
 });
 
+test('All limits and history controls have space in compact widget shapes', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  const snapshot = JSON.parse(await readFile(new URL('../app/src/sample-snapshot.json', import.meta.url)));
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  await b.call(snapshot => __AI_USAGE_DEMO__.setSnapshot(snapshot), snapshot);
+  for (const [shape, theme, width, position, panelOpen] of [
+    ['square', 'compact-strip', 255, 'Top right', false],
+    ['strip', 'reactor', 1440, 'Top right', false],
+    ['landscape', 'frosted-glass', 420, 'Top right', false],
+    ['pill', 'brutalist', 289, 'Top right', false],
+    ['pill', 'brutalist', 289, 'Top right', true],
+    ['pill', 'system', 289, 'Top left', true],
+    ['circle', 'glyph', 289, 'Top right', true],
+    ['circle', 'system', 289, 'Top left', true],
+  ]) {
+    await t.test(`${shape}/${position}/${panelOpen ? 'panel open' : 'panel closed'}`, async () => {
+      await b.cdp('Emulation.setDeviceMetricsOverride', {width, height: 980, deviceScaleFactor: 1, mobile: false});
+      const layout = await b.call(async function (shape, theme, position, panelOpen) {
+        const api = window.__AI_USAGE_DEMO__;
+        await api.setWorkArea([{width: 1920, height: 1080, scale: 1, primary: true}]);
+        await api.setSettings({shape, theme, position, sizePreset: 'Small', fineTune: 50, colorMode: 'mono',
+          showExtraWindows: true, quoteEnabled: shape !== 'strip' && shape !== 'pill',
+          historyEnabled: shape === 'pill' || shape === 'circle', historyMode: 'panel', historyPanelOpen: false});
+        const toggle = document.querySelector('.quote-toggle');
+        if (toggle?.textContent === 'Quote') toggle.click();
+        if (panelOpen) document.querySelector('.history-toggle').click();
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const panel = document.querySelector('.history-panel');
+        if (panel) await Promise.all(panel.getAnimations().map(animation => animation.finished));
+        const visible = el => el.checkVisibility({visibilityProperty: true});
+        const rect = el => el.getBoundingClientRect();
+        const overlaps = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5
+          && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
+        const limits = document.querySelector('.all-limits-trigger');
+        const history = document.querySelector('.history-toggle');
+        const usage = shape === 'circle' ? '.dial-safe' : '#providers';
+        const content = [...document.querySelectorAll(`${usage}, .shape-pages button, .quote-text, .quote-source, .quote-toggle`)].filter(visible);
+        const controls = [limits, history, document.querySelector('#gear')].filter(Boolean);
+        const conflicts = controls.flatMap(control => [...content, ...controls]
+          .filter(other => other !== control && overlaps(rect(control), rect(other)))
+          .map(other => [control.className, other.className || other.id]));
+        if (panel) {
+          const body = panel.querySelector('.history-body');
+          for (const control of controls) if (overlaps(rect(control), rect(body))) conflicts.push([control.className, 'history-body']);
+          for (const item of content) if (overlaps(rect(item), rect(panel))) conflicts.push([item.className, 'history-panel']);
+        }
+        const source = document.querySelector('.quote-source');
+        const quoteButton = document.querySelector('.quote-toggle');
+        if (source && visible(source) && visible(quoteButton) && overlaps(rect(source), rect(quoteButton))) conflicts.push(['quote-source', 'quote-toggle']);
+        const reachable = controls.every(control => {
+          const {x, y, width, height} = rect(control);
+          return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') === control;
+        });
+        return {conflicts, reachable, pageButtons: document.querySelectorAll('.shape-pages button').length,
+          historyHeight: panel?.querySelector('.history-body').clientHeight ?? 0,
+          hasQuote: !!source && visible(source)};
+      }, shape, theme, position, panelOpen);
+      assert.deepEqual(layout.conflicts, []);
+      assert.ok(layout.reachable, JSON.stringify(layout));
+      if (shape === 'square') assert.ok(layout.pageButtons > 1, JSON.stringify(layout));
+      if (panelOpen) assert.ok(layout.historyHeight >= 80, JSON.stringify(layout));
+      if (shape === 'circle') assert.ok(layout.hasQuote, JSON.stringify(layout));
+    });
+  }
+});
+
+test('A viewport-constrained Circle keeps its dial text clear of controls and arc labels', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 289, height: 780, deviceScaleFactor: 1, mobile: false});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  await b.evaluate('__AI_USAGE_DEMO__.setWorkArea([{width: 1920, height: 1080, scale: 1, primary: true}])');
+  for (const [width, theme, sizePreset, fineTune, quoteEnabled, showExtraWindows] of [
+    [289, 'pastel', 'Small', 100, true, false],
+    [255, 'pastel', '2X-Large', 100, true, true],
+    [255, 'terminal', '2X-Large', 100, false, true],
+    [1024, 'brutalist', 'X-Large', 150, false, false],
+  ]) {
+    await b.cdp('Emulation.setDeviceMetricsOverride', {width, height: 780, deviceScaleFactor: 1, mobile: false});
+    const layout = await b.call(async function (settings) {
+      await __AI_USAGE_DEMO__.setSettings({shape: 'circle', featuredProvider: 'codex',
+        historyEnabled: true, historyMode: 'panel', historyPanelOpen: true, ...settings});
+      const shown = [...document.querySelectorAll('.dial-safe > *, .dial-arc-label, .quote-toggle, .all-limits-trigger')]
+        .filter(el => el.checkVisibility({visibilityProperty: true}));
+      const range = document.createRange();
+      const labels = shown.map(el => {
+        range.selectNodeContents(el);
+        return {text: el.textContent, rect: range.getBoundingClientRect()};
+      });
+      const overlaps = labels.flatMap(({text, rect}, i) => labels.slice(i + 1)
+        .filter(({rect: other}) => Math.min(rect.right, other.right) - Math.max(rect.left, other.left) > .5 &&
+          Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top) > .5)
+        .map(other => [text, other.text]));
+      return {overlaps, dialWidth: document.querySelector('.dial').getBoundingClientRect().width, hasQuote: shown.some(el => el.matches('.quote-toggle')),
+        hasUsage: shown.some(el => el.matches('.dial-number')), hasLimits: shown.some(el => el.matches('.all-limits-trigger'))};
+    }, {theme, sizePreset, fineTune, quoteEnabled, showExtraWindows});
+    assert.ok(layout.dialWidth <= width / 2 + 1 && layout.hasUsage, JSON.stringify(layout));
+    assert.equal(layout.hasQuote, quoteEnabled);
+    assert.equal(layout.hasLimits, showExtraWindows);
+    assert.deepEqual(layout.overlaps, []);
+  }
+});
+
+test('Quota labels stay within their rows when Square is narrow or card history opens', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  const snapshot = JSON.parse(await readFile(new URL('../app/src/sample-snapshot.json', import.meta.url)));
+  const gemini = snapshot.providers.find(provider => provider.id === 'gemini');
+  for (const window of gemini.windows.filter(window => window.id.startsWith('claude-'))) {
+    window.pool = {id: 'claude-and-gpt-models', label: 'Claude and GPT models'};
+  }
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  for (const [shape, theme, width, provider, wideLabel, historyMode] of [
+    ['square', 'compact-strip', 255, 'gemini', 'Claude and GPT · 5-hour', null],
+    ['square', 'retro-lcd', 255, 'gemini', 'Claude and GPT · 5-hour', null],
+    ['landscape', 'retro-lcd', 420, 'codex', 'All devices · ACCOUNT', 'card'],
+    ['landscape', 'circular-rings', 420, 'claude', '5-hour · Weekly 61%', 'under'],
+    ['landscape', 'circular-rings', 255, 'claude', '5-hour · Weekly 61%', null],
+    ['portrait', 'circular-rings', 420, 'claude', 'Claude Code logs · LOCAL', 'card'],
+    ['portrait', 'circular-rings', 680, 'codex', 'All devices · ACCOUNT', 'card'],
+  ]) {
+    await t.test(`${shape}/${theme}/${provider}/${width}px`, async () => {
+      await b.cdp('Emulation.setDeviceMetricsOverride', {width, height: 980, deviceScaleFactor: 1, mobile: false});
+      const layout = await b.call(async function (shape, theme, provider, historyMode, snapshot) {
+        const api = window.__AI_USAGE_DEMO__;
+        const rings = shape === 'landscape' && theme === 'circular-rings';
+        const ringsWithQuote = rings && !historyMode;
+        const sizePreset = historyMode === 'under' ? 'Large' : shape === 'portrait' && provider === 'codex' ? 'Medium' : 'Small';
+        await api.setWorkArea([{width: 1920, height: 1080, scale: 1, primary: true}]);
+        await api.setSettings({shape, theme, sizePreset,
+          fineTune: ringsWithQuote ? 100 : 50, colorMode: 'mono', quoteEnabled: shape === 'landscape' && (!rings || ringsWithQuote),
+          historyMode: historyMode ?? 'card', historyEnabled: !!historyMode,
+          separatePools: rings, limitVisibility: rings ? {'gemini/main': false} : {'gemini/claude-and-gpt-models': true}});
+        await api.setSnapshot(snapshot);
+        const selector = `.provider-card[data-provider="${provider}"]`;
+        if (historyMode === 'card') document.querySelector(selector).click();
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const card = document.querySelector(selector);
+        const range = document.createRange();
+        const text = rings ? '.ring-center strong, .ring-secondary' : '.window-top > span, .window-top > b, .history-scope, .reset';
+        const labels = [...card.querySelectorAll(text)].map(el => {
+          range.selectNodeContents(el);
+          return {text: el.textContent, rects: [...range.getClientRects()]};
+        }).filter(({rects}) => rects.length);
+        const conflicts = labels.flatMap(({text, rects}, i) => labels.slice(i + 1)
+          .filter(other => rects.some(a => other.rects.some(b =>
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 &&
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5)))
+          .map(other => [text, other.text]));
+        const history = card.querySelector('.usage-history');
+        return {conflicts, labels: labels.map(({text}) => text), historyHeight: history?.clientHeight};
+      }, shape, theme, provider, historyMode, snapshot);
+      assert.ok(layout.labels.includes(wideLabel), JSON.stringify(layout));
+      assert.deepEqual(layout.conflicts, []);
+      if (historyMode) assert.ok(layout.historyHeight > 0, JSON.stringify(layout));
+    });
+  }
+});
+
 test('Tray-only popup paints its rounded surface over a transparent webview', async t => {
   const b = await browser();
   t.after(() => b.close());

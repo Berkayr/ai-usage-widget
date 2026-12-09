@@ -25,11 +25,13 @@
 :root[data-shape=square][data-quote-page=true] .provider-list{visibility:hidden}
 :root[data-shape=square][data-quote-page=true] .quote-section{position:absolute;inset:4.75rem .875rem 2.5rem;height:auto;background:var(--bgWidget)}
 :root[data-shape=square][data-quote-page=true] .quote-content{display:flex;padding-top:1.5rem}
-:root[data-shape=circle] .quote-section{position:absolute;inset:24% 23% 19%;height:auto;border:0;padding:0;text-align:center;pointer-events:none}
-:root[data-shape=circle] .quote-toggle{position:absolute;bottom:0;left:50%;transform:translateX(-50%);pointer-events:auto;z-index:4}
+:root[data-shape=circle] .widget{--circle-quote-bottom:19%}
+:root[data-shape=circle] .widget:has(>.all-limits-trigger){--circle-quote-bottom:max(19%,calc(var(--circle-limits-bottom) + var(--circle-control-height) + 2px))}
+:root[data-shape=circle] .quote-section{position:absolute;inset:24% 23% var(--circle-quote-bottom);display:flex;flex-direction:column-reverse;align-items:center;gap:2px;height:auto;border:0;padding:0;text-align:center;pointer-events:none}
+:root[data-shape=circle] .quote-toggle{flex:none;height:var(--circle-control-height);font-size:var(--circle-control-font);padding-block:0;pointer-events:auto;z-index:4}
 :root[data-shape=circle] .quote-content{display:none}
 :root[data-shape=circle][data-quote-page=true] .dial-safe{visibility:hidden}
-:root[data-shape=circle][data-quote-page=true] .quote-content{display:flex;pointer-events:auto;padding-bottom:1.5rem}
+:root[data-shape=circle][data-quote-page=true] .quote-content{display:flex;flex:1;min-height:0;width:100%;height:auto;pointer-events:auto}
 :root[data-shape=circle] .quote-label,:root[data-shape=circle] .quote-reason{display:none}
 :root[data-shape=circle] .quote-text{text-align:center;font-size:max(9px,.75rem)}
 :root[data-shape=circle] .quote-source{font-size:max(9px,.5625rem);padding:0;max-width:100%;align-self:center}

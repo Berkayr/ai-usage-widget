@@ -1,5 +1,5 @@
 :root{--history-palette-accent:var(--accent)}
-.widget{--history-accent:var(--history-palette-accent);--history-solid-surface:var(--bgCard)}
+.widget{--history-accent:var(--history-palette-accent);--history-solid-surface:var(--bgCard);--history-toggle-size:28px}
 :root[data-color-mode=mono] .widget{--history-monochrome-ink:var(--textPrimary)}
 .usage-history{grid-column:1/-1;min-width:0;border-top:1px solid var(--history-border,var(--border));padding-top:.65rem;margin-top:.5rem;font-size:.6875rem;line-height:1.5;text-align:left;flex:none}
 .history-scope,.history-note,.history-axis{color:var(--textSecondary);font-size:var(--history-label-size,max(var(--shape-min-font),.8125rem))}
@@ -17,15 +17,15 @@
 .history-card-hint{display:block;font-size:.625rem;line-height:1.5;color:var(--history-accent);grid-column:1/-1;margin-top:.3rem}.provider-card[aria-expanded]{cursor:pointer}.provider-card[aria-expanded]:focus-visible{outline:2px solid var(--history-focus,var(--textPrimary));outline-offset:-2px}
 .history-model-bar{display:flex;height:.5rem;gap:2px;border-radius:3px;overflow:hidden}.history-legend{display:flex;flex-wrap:wrap;gap:.3rem .65rem;font-size:.625rem;margin:.5rem 0}.history-legend span:before{content:'';display:inline-block;width:.4rem;height:.4rem;background:var(--history-series-ink,var(--history-monochrome-ink,var(--history-series)));margin-right:.3rem}
 .history-price{color:var(--textPrimary);font-size:.6875rem}.usage-history h3,.history-panel h3{font-size:.6875rem;margin:.8rem 0 .4rem}
-.widget{position:relative}#widget .history-toggle{position:static;flex:none;box-sizing:border-box;width:28px;height:28px;min-width:28px;min-height:28px;background:var(--history-control-surface,var(--bgCard));color:var(--history-accent);border:1px solid var(--history-border,var(--border));border-radius:min(var(--chrome-radius),var(--history-radius,var(--chrome-radius)));font:inherit;font-size:1rem;cursor:pointer;padding:0;-webkit-app-region:no-drag}#widget .header:has(.history-toggle) .title-block{flex:1}#widget .header:has(.history-toggle){gap:8px;margin-inline:8px}
-:root:not([data-shape=circle]) .widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important;min-height:25rem}
-:root:not([data-shape=circle]) .widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important}
+.widget{position:relative}#widget .history-toggle{position:static;flex:none;box-sizing:border-box;width:var(--history-toggle-size);height:var(--history-toggle-size);background:var(--history-control-surface,var(--bgCard));color:var(--history-accent);border:1px solid var(--history-border,var(--border));border-radius:min(var(--chrome-radius),var(--history-radius,var(--chrome-radius)));font:inherit;font-size:1rem;cursor:pointer;padding:0;-webkit-app-region:no-drag}#widget .header:has(.history-toggle) .title-block{flex:1}#widget .header:has(.history-toggle){gap:8px;margin-inline:8px}
+:root:not([data-shape=circle],[data-shape=pill]) .widget.has-history-panel{box-sizing:border-box;width:100%!important;padding-right:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important;min-height:25rem}
+:root:not([data-shape=circle],[data-shape=pill]) .widget.has-history-panel.history-left{padding-right:var(--history-original-padding,1rem)!important;padding-left:calc(var(--history-panel-width) + var(--history-original-padding,1rem))!important}
 /* Expansion adds a column without changing the quota cards' horizontal budget. */
 :root[data-shape=portrait] #widget.has-history-panel{--history-original-padding:var(--size-pad)}
-:root:not([data-shape=circle]) #widget.widget[data-history-window]{width:var(--history-window-width)!important}
+:root:not([data-shape=circle],[data-shape=pill]) #widget.widget[data-history-window]{width:var(--history-window-width)!important}
 /* Keep the controls at their anchored edge while the native viewport catches up. */
-:root:not([data-shape=circle]) #widget.widget.history-left[data-history-window]{margin-left:calc(100% - var(--history-window-width))}
-:root[data-shape=circle] #widget.widget.history-left[data-history-window]{margin-inline-start:calc(100% - var(--circle-diameter))}
+:root:not([data-shape=circle],[data-shape=pill]) #widget.widget.history-left[data-history-window]{margin-left:calc(100% - var(--history-window-width))}
+:root:is([data-shape=circle],[data-shape=pill]) #widget.widget.history-left[data-history-window]{margin-inline-start:calc(100% - var(--round-usage-width))}
 .history-panel{
   position:absolute;box-sizing:border-box;right:0;top:.25rem;bottom:.25rem;width:var(--history-panel-width);
   display:flex;flex-direction:column;overflow:hidden;padding:.875rem;text-align:left;
@@ -67,38 +67,51 @@
 .history-hour{grid-column:span 6;white-space:nowrap;overflow:hidden}
 .history-weekday{padding-inline-end:.375rem}
 #widget.has-history-panel{clip-path:none;min-height:0}
-:root[data-shape=pill] #widget.has-history-panel{border-radius:var(--surface-radius)}
-:root[data-shape=circle] #widget.has-history-panel{
+:root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel{
   overflow:visible;
-  --circle-history-gap:.5rem;
-  --circle-history-padding:.875rem;
-  --circle-history-chrome-height:max(28px,1.5rem);
+  --round-history-gap:.5rem;
+  --round-history-padding:.875rem;
+  --round-history-chrome-height:max(var(--history-toggle-size),1.5rem);
+  --round-available-width:calc(var(--history-window-width,100cqw) - var(--history-panel-width));
 }
-:root[data-shape=circle] #widget.has-history-panel.history-left{margin-inline-start:var(--history-panel-width)}
-:root[data-shape=circle] .history-panel{
-  inset:0 auto auto calc(100% + var(--circle-history-gap));
-  width:calc(var(--history-panel-width) - var(--circle-history-gap));
+:root[data-shape=circle] #widget.has-history-panel{
+  --circle-diameter:min(21.25rem,100cqh,var(--round-available-width),var(--round-base-width));
+}
+:root[data-shape=pill] #widget.has-history-panel{
+  --round-usage-width:min(30rem,var(--round-available-width),var(--round-base-width));
+  --pill-rail-width:0px;
+  --pill-rail-inset:1.5rem;
+}
+:root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel.history-left{margin-inline-start:var(--history-panel-width)}
+:root:is([data-shape=circle],[data-shape=pill]) .history-panel{
+  inset:0 auto auto calc(100% + var(--round-history-gap));
+  width:calc(var(--history-panel-width) - var(--round-history-gap));
   height:var(--widget-height);
-  padding:calc(var(--circle-history-padding) + var(--circle-history-chrome-height) + .5rem) var(--circle-history-padding) var(--circle-history-padding);
+  padding:calc(var(--round-history-padding) + var(--round-history-chrome-height) + .5rem) var(--round-history-padding) var(--round-history-padding);
   background:var(--bgCard);
 }
-:root[data-shape=circle] .history-left .history-panel{inset-inline:auto calc(100% + var(--circle-history-gap))}
+:root:is([data-shape=circle],[data-shape=pill]) .history-left .history-panel{inset-inline:auto calc(100% + var(--round-history-gap))}
 :root[data-shape=circle] #widget:not(.has-history-panel) .header:has(.history-toggle){left:50%;transform:translateX(-50%);margin-inline:0}
-:root[data-shape=circle] #widget.has-history-panel .header{
-  inset:calc(var(--circle-history-padding) + 1px) auto auto calc(100% + var(--circle-history-gap) + var(--circle-history-padding) + 1px);
+:root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel .header{
+  inset:calc(var(--round-history-padding) + 1px) auto auto calc(100% + var(--round-history-gap) + var(--round-history-padding) + 1px);
   margin:0;
-  height:var(--circle-history-chrome-height);
+  height:var(--round-history-chrome-height);
 }
-:root[data-shape=circle] #widget.has-history-panel.history-left .header{
-  inset-inline:auto calc(100% + var(--circle-history-gap) + var(--circle-history-padding) + 1px);
+:root:is([data-shape=circle],[data-shape=pill]) #widget.has-history-panel.history-left .header{
+  inset-inline:auto calc(100% + var(--round-history-gap) + var(--round-history-padding) + 1px);
 }
+:root[data-shape=pill] #widget.has-history-panel .header{gap:.25rem}
 /* The percent badges already mark each arc when there is room to show them. */
 :root[data-shape=circle]:not([data-micro-shape=true]) #widget.has-history-panel .dial-status{display:none}
 .history-body{min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--textMuted) transparent}
 .history-total{flex:none;color:var(--textSecondary);font-size:.625rem;line-height:1.5;margin-bottom:.3rem}
-:root #widget.widget .provider-card>.usage-history{min-height:0;max-height:var(--history-extra-height,12rem);flex:0 1 auto;overflow:auto;overscroll-behavior:contain}
-:root #widget.widget .provider-card:has(>.usage-history){min-height:0;overflow:hidden}
-:root #widget.widget.has-inline-history .provider-list{overflow:hidden;contain:none}
+:root #widget.widget .provider-card>.usage-history{align-self:stretch;min-height:min(3rem,var(--history-extra-height,12rem));max-height:var(--history-extra-height,12rem);flex:0 1 auto;overflow:auto;overscroll-behavior:contain}
+:root[data-theme] #widget.widget #providers .provider-card:has(>.usage-history){
+  min-height:0;
+  overflow:auto;
+  grid-template-rows:auto auto;
+}
+:root[data-shape=portrait] #widget.widget.has-inline-history .provider-list{overflow:hidden;contain:none}
 :root[data-shape=portrait] #widget.widget.has-inline-history #providers{grid-template-rows:var(--history-rows)}
 
 .history-section + .history-section{border-top:1px solid var(--history-border,var(--border));margin-top:1rem;padding-top:.5rem}.history-section h2{font-weight:600;line-height:1.5;margin:.5rem 0}

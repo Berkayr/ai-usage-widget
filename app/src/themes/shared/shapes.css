@@ -43,13 +43,13 @@
 :root[data-dense-shape=true][data-theme=circular-rings] .provider-card{padding:.375rem}
 /* Round silhouettes use the same box in every theme. Text occupies the inner square. */
 :root:is([data-shape=circle],[data-shape=pill]) .widget{padding:0;overflow:hidden;max-height:none;position:relative;box-sizing:border-box;--size-font-small:max(var(--shape-min-font),.6875rem);--size-font-base:max(var(--shape-min-font),.9375rem)}
-:root[data-shape=circle] .widget{--circle-diameter:min(21.25rem,100cqw,100cqh,var(--circle-width,100cqw));width:var(--circle-diameter);height:var(--circle-diameter);border-radius:50%;clip-path:circle(50%)}
-:root[data-shape=pill] .widget{width:min(30rem,100cqw);height:min(7.5rem,100cqh);border-radius:3.75rem;clip-path:inset(0 round 3.75rem)}
+:root[data-shape=circle] .widget{--circle-diameter:min(21.25rem,100cqw,100cqh,var(--round-base-width,100cqw));--round-usage-width:var(--circle-diameter);width:var(--circle-diameter);height:var(--circle-diameter);border-radius:50%;clip-path:circle(50%)}
+:root[data-shape=pill] .widget{--round-usage-width:min(30rem,100cqw);width:var(--round-usage-width);height:min(7.5rem,100cqh);border-radius:3.75rem;clip-path:inset(0 round 3.75rem)}
 :root:is([data-shape=circle],[data-shape=pill]) :is(.footer,.title-block,.shape-pages){display:none}
 :root:is([data-shape=circle],[data-shape=pill]) .header{position:absolute;z-index:3;border:0;padding:0;margin:0;height:auto;width:auto;background:none;top:1.75rem;left:calc(50% - .75rem)}
 :root:is([data-shape=circle],[data-shape=pill]) .gear{width:1.5rem;height:1.5rem;padding:0;font-size:max(var(--shape-min-font),1rem);line-height:1;border:0;background:var(--bgWidget);color:var(--chromeText)}
 :root[data-shape=circle] .provider-list{display:block;width:100%;height:100%;margin:0;overflow:hidden}
-.dial{position:relative;width:100%;height:100%;color:var(--textPrimary)}
+.dial{position:relative;width:100%;height:100%;color:var(--textPrimary);container-type:inline-size}
 .dial-rings{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:7;pointer-events:none}
 .dial-track{stroke:var(--bgTrackOff)}.dial-value{stroke:var(--severityNormal)}
 .dial-safe{position:absolute;left:21%;right:21%;top:24%;bottom:19%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.25rem;text-align:center;min-width:0}
@@ -128,11 +128,23 @@
 :root .widget .provider-card{box-shadow:inset 2px 0 var(--provider-identity)}
 :root[data-color-mode=mono] .widget .provider-card{box-shadow:inset 2px 0 var(--textPrimary)}
 .dial-safe{left:29%;right:29%;top:34%;bottom:34%;gap:0;background:none!important;border:0!important;box-shadow:none!important}
-.dial-safe .dial-number{font-size:2.25rem!important;line-height:1.4}
+.dial-safe .dial-number{font-size:clamp(var(--shape-min-font),17cqw,2.25rem)!important;line-height:1.4}
 .dial-safe .dial-name{font-size:max(var(--shape-min-font),.75rem)}
-.dial-arc-label{position:absolute;width:44px;height:20px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;font:600 11px/1 system-ui,sans-serif;color:var(--identity);background:var(--bgWidget);border:1px solid var(--identity);border-radius:10px;white-space:nowrap}
+.dial-arc-label{position:absolute;width:min(2.75rem,12.94cqw);height:min(1.25rem,5.88cqw);transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;font:600 11px/1 system-ui,sans-serif;color:var(--identity);background:var(--bgWidget);border:1px solid var(--identity);border-radius:10px;white-space:nowrap}
 :root[data-micro-shape=true] .dial-arc-label{display:none}
-.dial-arc-label{font-size:max(var(--shape-min-font),.6875rem)}
+.dial-arc-label{font-size:clamp(var(--shape-min-font),3.24cqw,.6875rem)}
+:root[data-shape=circle] .widget:has(>.all-limits-trigger){
+  --circle-dial-controls:calc(var(--circle-limits-bottom) + var(--circle-control-height) + .25rem);
+}
+:root[data-shape=circle][data-quote=true] .widget{
+  --circle-dial-controls:calc(var(--circle-quote-bottom) + var(--circle-control-height) + .25rem);
+}
+/* The adjacent history panel can narrow the dial without changing the preset. */
+@container (max-width:13.75rem){
+  .dial :is(.dial-name,.dial-reset,.dial-arc-label){display:none}
+  :root[data-shape=circle][data-quote=true] .widget .dial-safe{top:23%}
+  :root[data-shape=circle][data-quote=true] .dial-safe :is(.dial-weekly,.forecast-line){display:none}
+}
 
 /* Layout choices preserve each theme's fixed content budget. */
 :root:is([data-shape=portrait],[data-shape=square]) .provider-card.featured-provider:nth-child(n){grid-column:1/-1}
@@ -143,7 +155,7 @@
 :root[data-color-mode=vivid] :is(.dial-value,.meter,.segments,.dot-bar,.ring-value){filter:saturate(1.5)}
 :root[data-color-mode=vivid] .provider-card::after{filter:saturate(1.5);border-bottom-width:3px}
 :root[data-shape=circle][data-theme=brutalist] .widget{box-shadow:inset 0 0 0 5px var(--textPrimary)}
-:root[data-shape=circle][data-theme=brutalist] .dial-safe .dial-number{font:900 3rem/1.4 Inter,sans-serif!important;letter-spacing:-.06em}
+:root[data-shape=circle][data-theme=brutalist] .dial-safe .dial-number{font:900 clamp(var(--shape-min-font),17cqw,3rem)/1.4 Inter,sans-serif!important;letter-spacing:-.06em}
 :root[data-shape=circle][data-theme=brutalist] .dial-name{text-transform:uppercase;font-weight:900}
 :root[data-shape=circle][data-theme=brutalist] .dial-arc-label{border-radius:0;border-width:2px;font-family:Inter,sans-serif;font-weight:900}
 :root[data-shape=circle][data-theme=system] .dial-safe .dial-number{font-family:system-ui,sans-serif}
@@ -212,13 +224,23 @@
 /* Round shapes have no inherited card separators. */
 :root[data-shape=circle] .widget .header{border:0!important;box-shadow:none!important}
 :root[data-shape=circle] .widget .header::before,:root[data-shape=circle] .widget .header::after{display:none}
-:root[data-shape=circle] .widget .dial-safe{left:25%;right:25%;top:29%;bottom:25%;align-items:center;text-align:center;border:0!important;padding:0}
+:root[data-shape=circle] .widget .dial-safe{left:25%;right:25%;top:29%;bottom:max(25%,var(--circle-dial-controls,0px));align-items:center;text-align:center;border:0!important;padding:0}
 :root[data-shape=circle] .widget .dial-arc-label{border-width:1px;border-radius:.25rem;text-decoration:none}
-:root[data-shape=circle] .widget .dial-weekly{font-size:max(var(--shape-min-font),.75rem)}
+:root[data-shape=circle] .widget .dial-weekly{font-size:clamp(var(--shape-min-font),7.5cqw,.75rem)}
 
 /* The capsule spends its inner rectangle on data; controls share the right tip. */
-:root[data-shape=pill] .widget .provider-list{padding:.5rem 3rem .5rem 2rem;gap:.75rem}
-:root[data-shape=pill] .widget{--provider-surface:transparent}
+:root[data-shape=pill] .widget{
+  --provider-surface:transparent;
+  --pill-rail-width:1.5rem;
+  --pill-rail-inset:1rem;
+}
+:root[data-shape=pill] .widget:has(.history-toggle){--pill-rail-width:calc(var(--history-toggle-size) + 1.75rem)}
+:root[data-shape=pill] .widget:has(.all-limits-trigger){--pill-rail-width:var(--all-limits-rail-width)}
+:root[data-shape=pill] .widget .provider-list{
+  width:calc(100% - var(--pill-rail-width) - var(--pill-rail-inset));
+  padding:.5rem .5rem .5rem 2rem;
+  gap:.75rem;
+}
 :root[data-shape=pill] .widget .provider-card{padding:0;border:0;background:none;box-shadow:none!important;border-radius:0}
 :root[data-shape=pill] .widget .provider-card::before,:root[data-shape=pill] .widget .provider-card::after{display:none}
 :root[data-shape=pill] .widget .provider-heading h2{color:var(--provider-identity);font-size:max(var(--shape-min-font),.8125rem)}
@@ -230,7 +252,17 @@
 :root[data-shape=pill][data-small-size=true] .widget .window-top b{font-size:max(13px,1rem)}
 :root[data-shape=pill] .widget .quota-window .window-bottom{display:none}
 :root[data-shape=pill][data-large-shape=true] .widget .quota-window[data-kind=session] .window-bottom{display:flex}
-:root[data-shape=pill] .widget .header{right:1rem;top:1.5rem}
+:root[data-shape=pill] #widget:not(.has-history-panel) .header{
+  top:50%;
+  right:var(--pill-rail-inset);
+  transform:translateY(-50%);
+  width:var(--pill-rail-width);
+  justify-content:center;
+  gap:.25rem;
+  margin:0;
+  flex-wrap:wrap;
+}
+:root[data-shape=pill] #widget:not(.has-history-panel) .all-limits-trigger{order:1}
 :root[data-shape=pill] .widget .gear{min-width:0;min-height:0;width:1.5rem;height:1.5rem}
 
 /* Small removes secondary chrome before reducing core usage. */
@@ -282,7 +314,7 @@
 
 /* Dense capsules scroll horizontally rather than squeezing provider labels away. */
 :root[data-shape=pill] .widget .provider-list{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
-:root[data-shape=pill] .widget .provider-card{flex:1 0 7rem}
+:root[data-shape=pill] .widget .provider-card{flex:1 0 max(62px,7rem);overflow:auto;scrollbar-width:thin}
 
 
 /* Outer geometry belongs to the shape, never to theme content metrics. */
@@ -350,6 +382,22 @@
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .window-top{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:baseline}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] :is(.plan,.pace){display:none}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .quota-window{min-width:0;column-gap:max(8px,.75rem);row-gap:0;padding-block:0}
+/* Keep the quota row at its intrinsic height before allocating space to history. */
+:root[data-theme] #widget.widget #providers .provider-card:nth-child(n):has(>.usage-history) .windows{
+  min-height:min-content;
+  flex:0 0 auto;
+  align-content:start;
+  justify-content:start;
+}
+:root[data-shape=landscape][data-dense-shape=true] #widget.widget #providers .provider-card .ring-display{
+  min-height:max(calc(1.4 * var(--shape-min-font)),1.5rem);
+}
+:root[data-shape=square] #widget.widget #providers .provider-card[data-usage-stacked=true]{overflow:auto}
+:root[data-shape=square] #widget.widget #providers .provider-card[data-usage-stacked=true] .window-top>span{
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
 
 :root[data-theme] #widget.widget #providers .provider-card .windows{column-gap:max(8px,.75rem)}
 :root[data-theme] #widget.widget .provider-heading h2{flex-shrink:0}

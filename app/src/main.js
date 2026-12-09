@@ -436,13 +436,15 @@ function applyWidgetGeometry(open, resize = true, anchor = false) {
   const {width, height, panel} = open ? widgetGeometry.open : widgetGeometry.closed;
   root.dataset.historyOpen = String(open);
   const widget = $('#widget');
-  widget.style.setProperty('--history-panel-width', `${panel}px`);
-  widget.style.setProperty('--circle-width', `${width - panel}px`);
+  const round = ['circle', 'pill'].includes(root.dataset.shape);
+  widget.style.setProperty('--history-panel-width', isSample && round ? `min(${panel}px, 50cqw)` : `${panel}px`);
+  widget.style.setProperty('--round-base-width', `${width - panel}px`);
   widget.style.maxHeight = `${widgetGeometry.maxHeight}px`;
   document.documentElement.style.setProperty('--widget-height', `${height}px`);
   document.documentElement.style.setProperty('--portrait-height-limit', `${height}px`);
   if (isSample) {
-    if (open || placementMonitors.length) $('#app').style.width = `${width}px`;
+    if (open && round) $('#app').style.width = `min(${width}px, 100%)`;
+    else if (open || placementMonitors.length) $('#app').style.width = `${width}px`;
     else $('#app').style.removeProperty('width');
   } else if (anchor) {
     widget.setAttribute('data-history-window', '');
@@ -615,13 +617,19 @@ function updateAllLimits(providers, now) {
   if (!limitsTrigger) {
     limitsTrigger = document.createElement('button');
     limitsTrigger.className = 'all-limits-trigger';
+    limitsTrigger.type = 'button';
     limitsTrigger.setAttribute('aria-expanded', 'false');
     limitsTrigger.onclick = () => openAllLimits(true);
-    $('#widget').append(limitsTrigger);
     limitsMenu = document.createElement('button');
     limitsMenu.id = 'menu-all-limits';
     limitsMenu.textContent = 'All limits';
     menu.append(limitsMenu);
+  }
+  const standalone = ['circle', 'portrait'].includes(settings.shape);
+  const owner = standalone ? $('#widget') : $('.header');
+  if (limitsTrigger.parentElement !== owner) {
+    if (standalone) owner.append(limitsTrigger);
+    else owner.querySelector('.title-block').after(limitsTrigger);
   }
   limitGroups = visibleLimitMeters(providers, settings);
   refreshLimitsList(now);

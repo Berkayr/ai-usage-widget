@@ -179,15 +179,32 @@
   font-size: max(10px, .65rem);
   cursor: pointer;
 }
+.widget { --all-limits-rail-width: max(76px, 5rem); }
+:root[data-shape=circle] .widget {
+  --circle-control-height: clamp(20px, 1.5rem, 24px);
+  --circle-control-font: clamp(10px, .65rem, 14px);
+  --circle-limits-bottom: 5%;
+}
 .all-limits-trigger {
+  flex: none;
+  white-space: nowrap;
+}
+:root:is([data-shape=square],[data-shape=landscape],[data-shape=strip]) #widget .header:has(.all-limits-trigger) {
+  flex-basis: max-content;
+}
+.widget > .all-limits-trigger {
   position: absolute;
   z-index: 2;
   bottom: .25rem;
   left: 50%;
   transform: translateX(-50%);
-  white-space: nowrap;
 }
-:root[data-shape=circle] .all-limits-trigger { bottom: 9%; }
+:root[data-shape=circle] .widget > .all-limits-trigger {
+  bottom: var(--circle-limits-bottom);
+  height: var(--circle-control-height);
+  font-size: var(--circle-control-font);
+  padding-block: 0;
+}
 :root[data-shape=portrait][data-micro-shape=true] .widget:not(:has(section.all-limits-panel)) > .all-limits-trigger {
   position: static;
   transform: none;
@@ -233,7 +250,7 @@ dialog.all-limits-panel[open] {
 }
 :root[data-mode=light] dialog.all-limits-panel { --limits-paper: #fff; }
 :root[data-shape=portrait] .widget:has(> dialog.all-limits-panel[open]) > :not(dialog.all-limits-panel),
-.widget:has(> dialog.all-limits-panel[open]) > .all-limits-trigger {
+.widget:has(> dialog.all-limits-panel[open]) .all-limits-trigger {
   visibility: hidden;
 }
 :root[data-shape=circle] dialog.all-limits-panel { max-width: 68%; max-height: 68%; }
