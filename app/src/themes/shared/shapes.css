@@ -231,8 +231,6 @@
 :root[data-shape=pill][data-large-shape=true] .widget .quota-window[data-kind=session] .window-bottom{display:flex}
 :root[data-shape=pill] .widget .header{right:1rem;top:1.5rem}
 :root[data-shape=pill] .widget .gear{min-width:0;min-height:0;width:1.5rem;height:1.5rem}
-:root[data-shape=pill] .widget .quote-section{left:auto;right:1rem;top:4rem;width:1.5rem;justify-content:center}
-:root[data-shape=pill] .widget .quote-toggle{padding:0;width:1.5rem;height:1.5rem}
 
 /* Small removes secondary chrome before reducing core usage. */
 :root[data-small-size=true]:is([data-shape=portrait],[data-shape=landscape]) .widget :is(.footer,.plan,.pace-context,.sync-line){display:none}

@@ -15,12 +15,12 @@ export async function auditQuotes(b) {
    await api.setQuote({status:'offline',cards:[{quote:'<img src=x onerror=alert(1)> '+ 'A long fictional quote about patience and perseverance. '.repeat(40),author:'Example author',reason:'Born on this day, 1769',source_url:'javascript:alert(1)',license:'CC BY-SA 4.0'},{quote:'Second fictional quote.',author:'Another author',reason:'Daily pick',source_url:'https://en.wikiquote.org/wiki/Example',license:'CC BY-SA 4.0'}]});
    const q=document.querySelector('#quote'),toggle=q.querySelector('.quote-toggle');
    if(['square','circle'].includes(${JSON.stringify(shape)})&&document.documentElement.dataset.quotePage!=='true'){toggle.click();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}
-   if(${JSON.stringify(shape)}==='strip'){if(!q.hidden||q.children.length)throw Error('Strip quote must be hidden');return;}
+   if(['pill','strip'].includes(${JSON.stringify(shape)})){if(!q.hidden||q.children.length)throw Error('Quote must be hidden');return;}
    if(q.hidden)throw Error('Quote hidden');
    if(q.querySelector('img,script'))throw Error('Remote HTML rendered');
    const expectedLabel=({reactor:'CORE / DAILY QUOTE',terminal:'> quote','retro-lcd':'[ DAILY QUOTE ]','dot-matrix':'•• DAILY QUOTE',brutalist:'DAILY QUOTE','minimal-pace':'Daily reflection','compact-strip':'QUOTE /','circular-rings':'◉ Daily quote','frosted-glass':'Daily inspiration'})[${JSON.stringify(theme)}]||'Quote of the day';
-   if(${JSON.stringify(shape)}!=='pill'&&q.querySelector('.quote-label').textContent!==expectedLabel)throw Error('Theme quote signature');
-   if(${JSON.stringify(theme)}==='reactor'&&${JSON.stringify(shape)}!=='pill'){
+   if(q.querySelector('.quote-label').textContent!==expectedLabel)throw Error('Theme quote signature');
+   if(${JSON.stringify(theme)}==='reactor'){
     const content=getComputedStyle(q.querySelector('.quote-content')),label=getComputedStyle(q.querySelector('.quote-label'));
     if(!content.backgroundImage.includes('radial-gradient')||!content.boxShadow.includes('inset')||!content.boxShadow.includes('1px'))throw Error('Reactor quote core line/glow signature');
     if(label.textTransform!=='uppercase'||Math.abs(parseFloat(label.letterSpacing)/parseFloat(label.fontSize)-.1)>.01)throw Error('Reactor quote technical label signature');

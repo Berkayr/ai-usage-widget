@@ -301,7 +301,7 @@ sections.layout.insertAdjacentHTML(
         1 /
         3}">1/3</option></select></label><label>Screen fine-tune <output id="fit-fine-tune-out"></output><input id="fit-fine-tune" type="range" min="50" max="150" step="1"></label><label>Reserved top (px)<input id="reserved-top" type="number" min="0" max="1000" placeholder="Auto"></label><label>Reserved bottom (px)<input id="reserved-bottom" type="number" min="0" max="1000" placeholder="Auto"></label><p id="detected-area" class="setting-note"></p>`);
 
-sections['quote-content'].innerHTML += `<label class="toggle-setting">Show daily quote<input id="quote-enabled" type="checkbox"></label><p class="setting-note">A short quote or 'on this day' note shown on the widget.</p><label>Mode<select id="quote-mode"><option value="qotd">Quote of the day</option><option value="born">Born on this day</option><option value="died">Died on this day</option><option value="on-this-day">On this day</option><option value="mixed">Mixed</option></select></label><label>Position<select id="quote-position"><option value="bottom">Bottom</option><option value="top">Top</option></select></label><label class="toggle-setting">Show quote navigation<input id="quote-navigation" type="checkbox"></label><p class="setting-note">${quotePrivacy}</p>`;
+sections['quote-content'].innerHTML += `<label class="toggle-setting">Show daily quote<input id="quote-enabled" type="checkbox"></label><p id="quote-pill-note" class="setting-note" hidden>Daily quotes are unavailable in the Pill layout.</p><p class="setting-note">A short quote or 'on this day' note shown on the widget.</p><label>Mode<select id="quote-mode"><option value="qotd">Quote of the day</option><option value="born">Born on this day</option><option value="died">Died on this day</option><option value="on-this-day">On this day</option><option value="mixed">Mixed</option></select></label><label>Position<select id="quote-position"><option value="bottom">Bottom</option><option value="top">Top</option></select></label><label class="toggle-setting">Show quote navigation<input id="quote-navigation" type="checkbox"></label><p class="setting-note">${quotePrivacy}</p>`;
 const shapePicker = document.createElement('fieldset');
 shapePicker.className = 'shape-picker';
 shapePicker.innerHTML =
@@ -931,6 +931,17 @@ function renderControls() {
     const output = $(`#${id.replace('-opacity', '')}-out`) || $(`#${id}-out`);
     if (output)
       output.value = `${value}${id === 'linux-margin' ? ' px' : id === 'dot-count' ? '' : '%'}`;
+  }
+  const pill = draft.shape === 'pill';
+  $('#quote-pill-note').hidden = !pill;
+  for (const id of ['quote-enabled', 'quote-mode', 'quote-position', 'quote-navigation'])
+    $(`#${id}`).disabled = pill;
+  const quoteEnabled = $('#quote-enabled');
+  if (pill) {
+    quoteEnabled.checked = false;
+    quoteEnabled.setAttribute('aria-describedby', 'quote-pill-note');
+  } else {
+    quoteEnabled.removeAttribute('aria-describedby');
   }
   document.querySelectorAll('[data-size]').forEach(button => {
     const candidate = normalizeSize(

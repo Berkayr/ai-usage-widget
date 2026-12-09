@@ -270,7 +270,7 @@ commands run only the browser frontend with invented quotas, never the native ap
 themes, five shapes, dark/light appearance and three sizes, with long fictional
 text and an unsafe source URL. It generates `quote-sheet.png` (50 views). The
 size audit includes quotes off/on; identity checks include the quote sweep;
-contrast checks include quote pages and the pill full-text dialog. All fixtures
+contrast checks include quote pages and the full-text dialog. All fixtures
 are synthetic and the browser cannot contact Wikiquote.
 
 

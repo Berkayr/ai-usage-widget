@@ -310,7 +310,7 @@ full tooltip; author description is available in the dialog.
 
 `quotePosition` is `bottom` by default, including persisted settings that omit
 it; `top` places the reading block before providers in portrait and landscape.
-Circle and square keep their quote page; pill keeps its quote dialog.
+Circle and square keep their quote page. Pill and Strip hide daily quotes.
 Preset changes preserve `fineTune`. Large is 120%; X-Large is 150% and 2X-Large is 200%.
 The monitor preview reports requested dimensions and the largest effective
 percentage that fits its work area after margins. Oversize selections retain

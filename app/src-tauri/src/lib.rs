@@ -182,7 +182,9 @@ async fn get_queue(window: tauri::WebviewWindow) -> Result<Value, String> {
 }
 
 fn quote_if_enabled(settings: Settings, collect: impl FnOnce(&str, &[String]) -> Result<Value, String>) -> Result<Value, String> {
-    if !settings.quote_enabled { return Ok(json!({"status":"disabled","cards":[]})); }
+    if !settings.quote_enabled || matches!(settings.shape, Shape::Pill | Shape::Strip) {
+        return Ok(json!({"status":"disabled","cards":[]}));
+    }
     let mode = settings.quote_mode;
     if !["qotd","born","died","on-this-day","mixed"].contains(&mode.as_str()) { return Err("Unknown quote mode".into()); }
     collect("quote", &["--json".into(),"--mode".into(),mode])
@@ -991,8 +993,14 @@ mod settings_tests {
     }
     #[test]
     fn quote_disabled_never_starts_collector() {
-        let result = quote_if_enabled(Settings::default(), |_, _| panic!("Disabled quote started collector/network"));
-        assert_eq!(result.unwrap()["status"], "disabled");
+        for settings in [
+            Settings::default(),
+            Settings { quote_enabled: true, shape: Shape::Pill, ..Settings::default() },
+            Settings { quote_enabled: true, shape: Shape::Strip, ..Settings::default() },
+        ] {
+            let result = quote_if_enabled(settings, |_, _| panic!("Disabled quote started collector/network"));
+            assert_eq!(result.unwrap()["status"], "disabled");
+        }
     }
     #[test]
     fn provider_layout_migration_and_round_trip() {

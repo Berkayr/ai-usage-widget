@@ -7,7 +7,7 @@ import { observeUsageFit } from './usage-fit.js';
 import { applyAppearance } from './appearance.js';
 import { applyLimits, normalizeLimitVisibility, RESET_CREDIT_METER_ID, soonestResetCreditExpiry, visibleLimitMeters } from './limits.js';
 import { orderedProviders, arrangeCards, providersInSnapshot, providersWithSetupFallback } from './provider-layout.js';
-import { loadQuote, renderQuote, sampleQuote } from './quote.js';
+import { loadQuote, quoteActive, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
 import { providerIndex } from './themes/shared/identity.js';
 import { createRenderer } from './themes/shared/render.js';
@@ -31,7 +31,7 @@ let quoteData = null;
 let quoteKey = null;
 let quoteBusy = false;
 async function updateQuote() {
-  if (settings.quoteEnabled !== true) { quoteData = null; quoteKey = null; return; }
+  if (!quoteActive(renderSettings())) { quoteData = null; quoteKey = null; return; }
   const key = new Date().toLocaleDateString() + settings.quoteMode;
   if (quoteKey === key || quoteBusy) return;
   quoteBusy = true;
@@ -252,7 +252,7 @@ function nextContentChange(providers, now) {
   for (const badge of root.querySelectorAll('[data-service-until]')) {
     next = Math.min(next, Number(badge.dataset.serviceUntil));
   }
-  if (settings.quoteEnabled || $('#widget').querySelector('.history-toggle,.history-card-hint,.usage-history')) {
+  if (quoteActive(renderSettings()) || $('#widget').querySelector('.history-toggle,.history-card-hint,.usage-history')) {
     const midnight = new Date(now);
     midnight.setHours(24, 0, 0, 0);
     next = Math.min(next, midnight.getTime());

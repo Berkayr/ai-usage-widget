@@ -72,3 +72,27 @@ test('Dot Matrix keeps the sample provider titles inside the card at default and
     }
   }
 });
+
+test('Quote navigation has 24px targets and Pill hides the quote even when enabled', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  const controls = await b.call(async function () {
+    const api = window.__AI_USAGE_DEMO__;
+    await api.setSettings({theme: 'system', shape: 'portrait', scale: 100, quoteEnabled: true});
+    await api.setQuote({status: 'ok', cards: [{quote: 'First fictional quote.'}, {quote: 'Second fictional quote.'}]});
+    const nav = [...document.querySelectorAll('.quote-nav button')];
+    const targets = nav.map(button => {
+      const {width, height} = button.getBoundingClientRect();
+      return [width, height];
+    });
+    nav[1].click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const moved = document.querySelector('.quote-text').textContent === 'Second fictional quote.';
+    await api.setSettings({shape: 'pill'});
+    const quote = document.querySelector('#quote');
+    return {targets, moved, hidden: quote.hidden && !quote.childElementCount && document.documentElement.dataset.quote === 'false'};
+  });
+  assert.ok(controls.targets.length === 2 && controls.targets.flat().every(size => size >= 24));
+  assert.ok(controls.moved && controls.hidden);
+});

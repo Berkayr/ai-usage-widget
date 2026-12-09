@@ -199,6 +199,12 @@ test('Settings sidebar browser behavior', async t => {
     check($('#queue-status').textContent.includes('Queue unavailable') && !$('#queue-jobs').children.length, 'Queue read failure');
     native.fail=null;$('#queue-refresh').click();await wait();
     check($('#queue-jobs').children.length === 3, 'Queue refresh recovers');
+    $('#quote-enabled').click();
+    $('[data-shape=pill]').click();
+    check($('#quote-enabled').disabled && !$('#quote-enabled').checked && !$('#quote-pill-note').hidden, 'Pill disables quote settings');
+    $('[data-shape=portrait]').click();
+    check(!$('#quote-enabled').disabled && $('#quote-enabled').checked && $('#quote-pill-note').hidden, 'Portrait restores quote preference');
+    $('#revert').click();await wait();
     $('[data-category=history]').click();
     const layout=$('#history-panel-layout'),historyMode=$('#history-mode');
     check(layout.disabled,'Panel layout disabled outside side panel');
