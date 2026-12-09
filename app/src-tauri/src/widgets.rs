@@ -75,8 +75,14 @@ pub(crate) fn build(app: &tauri::AppHandle, id: &str) -> Result<tauri::WebviewWi
         .ok_or("Main window configuration unavailable")?.clone();
     config.label = label(Some(id))?;
     if id != MAIN_ID { config.url = tauri::WebviewUrl::App(format!("index.html?widget={id}").into()); }
-    tauri::WebviewWindowBuilder::from_config(app, &config).map_err(|e| e.to_string())?
-        .build().map_err(|e| e.to_string())
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config).map_err(|e| e.to_string())?
+        .build().map_err(|e| e.to_string())?;
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            super::clear_widget_state(&config.label);
+        }
+    });
+    Ok(window)
 }
 
 fn destroy(window: tauri::WebviewWindow) -> Result<(), String> {

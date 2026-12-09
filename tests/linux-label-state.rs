@@ -1,5 +1,34 @@
 use super::*;
 #[test]
+fn shared_destroy_cleanup_removes_only_the_destroyed_label() {
+    let gone = "widget-linux-cleanup";
+    let kept = "widget-linux-kept";
+    for states in [&LAYER, &CLOSED_LAYER, &SETTINGS_OPEN, &HINT_SHOWN] {
+        let mut states = states.lock().unwrap();
+        states.insert(gone.into(), true);
+        states.insert(kept.into(), true);
+    }
+    LAST_PLACEMENT.with(|slot| {
+        slot.borrow_mut().insert(gone.into(), ("Fake".into(), 1, 2, "top".into()));
+    });
+    PENDING_RESIZE.with(|slot| {
+        slot.borrow_mut().insert(gone.into(), (Some(340), Some(600.)));
+    });
+    MONITOR_WARNING.with(|slot| {
+        slot.borrow_mut().insert(gone.into(), None);
+    });
+    crate::clear_widget_state(gone);
+    for states in [&LAYER, &CLOSED_LAYER, &SETTINGS_OPEN, &HINT_SHOWN] {
+        let states = states.lock().unwrap();
+        assert!(!states.contains_key(gone));
+        assert_eq!(states.get(kept), Some(&true));
+    }
+    LAST_PLACEMENT.with(|slot| assert!(!slot.borrow().contains_key(gone)));
+    PENDING_RESIZE.with(|slot| assert!(!slot.borrow().contains_key(gone)));
+    MONITOR_WARNING.with(|slot| assert!(!slot.borrow().contains_key(gone)));
+    crate::clear_widget_state(kept);
+}
+#[test]
 fn labels_keep_pending_sizes_and_layer_flags_independent() {
     let mut pending = HashMap::new();
     assert!(!merge_resize(&mut pending, "widget-first", Some(340), None));

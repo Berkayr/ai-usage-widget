@@ -20,6 +20,11 @@ pub(crate) fn reset(label: &str) {
     STATES.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
 }
 
+fn is_current(label: &str, state: &Arc<State>) -> bool {
+    STATES.lock().unwrap_or_else(|e| e.into_inner()).get(label)
+        .is_some_and(|current| Arc::ptr_eq(current, state))
+}
+
 #[cfg(any(windows,test))]
 fn client_region_bounds(width: i32, height: i32, offset_x: i32, offset_y: i32) -> (i32,i32,i32,i32) {
     (offset_x, offset_y, offset_x + width, offset_y + height)
@@ -67,28 +72,38 @@ fn effective_shape(shape: Shape, onboarding: bool) -> Shape {
     if onboarding { Shape::Portrait } else { shape }
 }
 pub fn set_onboarding(window: &tauri::WebviewWindow, active: bool) {
-    if state(window.label()).onboarding.swap(active, Ordering::SeqCst) != active { request(window); }
+    let state = state(window.label());
+    if state.onboarding.swap(active, Ordering::SeqCst) == active { return; }
+    // Clear the old round mask before Win32 expands the client area.
+    #[cfg(windows)]
+    if active { let _ = apply(window, &state); }
+    schedule(window.clone(), state);
 }
 pub fn request(window: &tauri::WebviewWindow) {
-    let state = state(window.label());
+    schedule(window.clone(), state(window.label()));
+}
+
+fn schedule(window: tauri::WebviewWindow, state: Arc<State>) {
     state.revision.fetch_add(1,Ordering::SeqCst);
     if state.running.swap(true,Ordering::SeqCst) {return;}
-    let window=window.clone();
     std::thread::spawn(move || {
         loop {
             let revision=state.revision.load(Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(40));
             if revision!=state.revision.load(Ordering::SeqCst) {continue;}
             let target=window.clone();
-            let _=window.run_on_main_thread(move || { let _=apply(&target); });
+            let scheduled = state.clone();
+            let _=window.run_on_main_thread(move || {
+                if is_current(target.label(), &scheduled) { let _=apply(&target, &scheduled); }
+            });
             state.running.store(false,Ordering::SeqCst);
-            if revision!=state.revision.load(Ordering::SeqCst) {request(&window);}
+            if revision!=state.revision.load(Ordering::SeqCst) {schedule(window, state);}
             break;
         }
     });
 }
-fn apply(window: &tauri::WebviewWindow) -> Result<(),String> {
-    let shape=effective_shape(crate::settings_window::current_for(window.label()).shape, state(window.label()).onboarding.load(Ordering::SeqCst));
+fn apply(window: &tauri::WebviewWindow, state: &State) -> Result<(),String> {
+    let shape=effective_shape(crate::settings_window::current_for(window.label()).shape, state.onboarding.load(Ordering::SeqCst));
     let size=window.inner_size().map_err(|e|e.to_string())?;
     #[cfg(target_os="linux")]
     let (width,height)={use gtk::prelude::*;let widget=window.gtk_window().map_err(|e|e.to_string())?;(widget.allocated_width(),widget.allocated_height())};
@@ -106,7 +121,6 @@ fn apply(window: &tauri::WebviewWindow) -> Result<(),String> {
     let (offset_x,offset_y)=(0,0);
     #[cfg(target_os="linux")]
     crate::window_effects::apply(window, &crate::settings_window::current_for(window.label()).theme);
-    let state=state(window.label());
     let mut last=state.last.lock().unwrap_or_else(|e|e.into_inner());
     let key=(shape.clone(),width,height,offset_x,offset_y);
     if last.as_ref()==Some(&key) {return Ok(());}

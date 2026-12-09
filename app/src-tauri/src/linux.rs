@@ -146,14 +146,16 @@ pub(crate) fn configure_webview(window: &tauri::WebviewWindow) {
     });
 }
 
-pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str) {
-    let label = window.label();
+pub(crate) fn clear_widget_state(label: &str) {
     for states in [&LAYER, &CLOSED_LAYER, &SETTINGS_OPEN, &HINT_SHOWN] {
         states.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
     }
     LAST_PLACEMENT.with(|slot| { slot.borrow_mut().remove(label); });
     PENDING_RESIZE.with(|slot| { slot.borrow_mut().remove(label); });
     MONITOR_WARNING.with(|slot| { slot.borrow_mut().remove(label); });
+}
+
+pub fn initialize(window: &tauri::WebviewWindow, options: &Options, corner: &str) {
     configure_webview(window);
     let Ok(gtk) = window.gtk_window() else { return };
     crate::linux_blur::watch(window, &gtk);
@@ -240,14 +242,15 @@ pub fn resize_layer(window: &tauri::WebviewWindow, width: Option<i32>, height: O
     if height.is_some_and(|h| !h.is_finite()) { return Err("Invalid widget height".into()); }
     let target = window.clone();
     window.run_on_main_thread(move || {
+        if target.gtk_window().is_err() { return; }
         let pending = PENDING_RESIZE.with(|slot| {
             merge_resize(&mut slot.borrow_mut(), target.label(), width, height)
         });
         if pending { return; }
         // One short-lived source coalesces width/height updates; no polling timer.
         gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(40), move || {
-            let Some((width,height)) = PENDING_RESIZE.with(|slot| slot.borrow_mut().remove(target.label())) else { return; };
             let Ok(gtk) = target.gtk_window() else { return; };
+            let Some((width,height)) = PENDING_RESIZE.with(|slot| slot.borrow_mut().remove(target.label())) else { return; };
             let settings = super::settings_window::current_for(target.label());
             let list = crate::placement::configured_monitors(&target,&settings);
             let Some(monitor) = crate::placement::selected(&list, &settings) else { return; };

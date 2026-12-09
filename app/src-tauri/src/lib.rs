@@ -552,7 +552,7 @@ fn height_cap(current: u32, max_css_px: Option<f64>, factor: f64) -> Option<u32>
 // Last requested (width, height); a zero height means the user owns it.
 static REQUESTED_SIZE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (u32,u32)>>> = std::sync::LazyLock::new(std::sync::Mutex::default);
 #[tauri::command]
-fn resize_widget(window: tauri::WebviewWindow, scale: f64, width_css_px: Option<f64>, max_height_css_px: Option<f64>, onboarding: Option<bool>, corner_radius_css_px: Option<f64>) -> Result<(), String> {
+fn resize_widget(window: tauri::WebviewWindow, scale: f64, width_css_px: Option<f64>, max_height_css_px: Option<f64>, height_css_px: Option<f64>, onboarding: Option<bool>, corner_radius_css_px: Option<f64>) -> Result<(), String> {
     shape_region::set_onboarding(&window, onboarding.unwrap_or(false));
     let scale = normalize_scale(scale) / 100.0;
     // Even with content fitting off, a retained manual height must respect
@@ -562,16 +562,22 @@ fn resize_widget(window: tauri::WebviewWindow, scale: f64, width_css_px: Option<
     linux_blur::set_corner_radius(&window, corner_radius_css_px, factor);
     #[cfg(not(target_os = "linux"))]
     let _ = corner_radius_css_px;
+    let fitted = height_css_px.filter(|h| h.is_finite()).map(|h| (h.max(1.0)*factor).round() as u32);
+    #[cfg(target_os = "linux")]
+    if linux::layered(window.label()) && fitted.is_some() {
+        let width = width_css_px.unwrap_or(340.0 * scale).clamp(1.0, 10000.0).round() as i32;
+        return linux::resize_layer(&window, Some(width), height_css_px);
+    }
     let old = window.inner_size().map_err(|e|e.to_string())?;
     let requested_height = REQUESTED_SIZE.lock().map_err(|e|e.to_string())?.entry(window.label().into()).or_default().1;
     let current_height = if requested_height > 0 { requested_height } else { old.height };
     let cap = height_cap(current_height, max_height_css_px, factor);
     #[cfg(target_os = "linux")]
     if linux::layered(window.label()) { return linux::resize_layer(&window, Some((width_css_px.unwrap_or(340.0 * scale).clamp(1.0, 10000.0)).round() as i32), cap.map(|h| h as f64 / factor)); }
-    let height = cap.unwrap_or(current_height);
+    let height = fitted.or(cap).unwrap_or(current_height);
     let width=(width_css_px.unwrap_or(340.0*scale).clamp(1.0,10000.0)*factor).round() as u32;
-    REQUESTED_SIZE.lock().map_err(|e|e.to_string())?.insert(window.label().into(), (width, if requested_height > 0 || cap.is_some() { height } else { 0 }));
     let settings=settings_window::current_for(window.label()); placement::resize(&window, &settings, width, height)?;
+    REQUESTED_SIZE.lock().map_err(|e|e.to_string())?.insert(window.label().into(), (width, if requested_height > 0 || fitted.is_some() || cap.is_some() { height } else { 0 }));
     Ok(())
 }
 #[tauri::command]
@@ -625,11 +631,20 @@ fn restore_window(window: &tauri::WebviewWindow) {
         let _=window.set_position(tauri::PhysicalPosition::new(position.x+size.width as i32-width as i32,position.y));
     }
 }
+fn clear_widget_state(label: &str) {
+    REQUESTED_SIZE.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+    shape_region::reset(label);
+    settings_window::clear_preview(label);
+    #[cfg(target_os = "linux")]
+    {
+        linux::clear_widget_state(label);
+        linux_blur::clear_widget_state(label);
+    }
+}
+
 fn initialize_widget(window: &tauri::WebviewWindow) -> Result<(), String> {
     let main = window.label() == widgets::MAIN_ID;
     let settings = settings_window::current_for(window.label());
-    shape_region::reset(window.label());
-    REQUESTED_SIZE.lock().unwrap_or_else(|e|e.into_inner()).remove(window.label());
     #[cfg(not(target_os="linux"))] restore_window(window);
     #[cfg(target_os="linux")] {
         let mut options = settings.linux.clone();
@@ -742,7 +757,7 @@ fn set_linux_focus(window: tauri::WebviewWindow, open: bool, focus: Option<bool>
     let _ = (window, open, focus);
 }
 pub fn run() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,open_service_status,open_project_page,get_quote,get_queue,get_runtime_diagnostics,notifications::get_webhook_status,notifications::save_webhook_url,notifications::send_test_notification,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,export_history,set_reset_grants,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,open_service_status,open_project_page,get_quote,get_queue,get_runtime_diagnostics,notifications::get_webhook_status,notifications::save_webhook_url,notifications::send_test_notification,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,export_history,set_reset_grants,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::save_history_panel,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
 }
 
 #[cfg(test)]

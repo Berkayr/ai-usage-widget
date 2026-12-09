@@ -34,6 +34,37 @@ pub fn current_for(label: &str) -> Settings {
     let root = current();
     widgets::id_from_label(label).and_then(|id| widgets::effective(&root, id)).unwrap_or(root)
 }
+pub(crate) fn clear_preview(label: &str) {
+    PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+}
+
+#[tauri::command]
+pub(crate) fn save_history_panel(window: tauri::WebviewWindow, open: bool) -> Result<(), String> {
+    if is_previewing() { return Ok(()); }
+    let id = widgets::id_from_label(window.label())?;
+    let path = settings_path();
+    let saved = fs::read(&path).unwrap_or_default();
+    let root = if saved.is_empty() { load_settings() } else { parse_settings(&saved) };
+    let mut widget = widgets::effective(&root, id)?;
+    if widget.history.history_panel_open == open { return Ok(()); }
+    widget.history.history_panel_open = open;
+    let updated = widgets::split(&root, id, &widget)?;
+    private_write(path, encode_settings(&updated, &saved).map_err(|error| error.to_string())?)?;
+    *CURRENT.get_or_init(|| Mutex::new(load_settings())).lock().unwrap_or_else(|e| e.into_inner()) = updated.clone();
+    for (label, target) in window.app_handle().webview_windows() {
+        let Ok(target_id) = widgets::id_from_label(&label) else { continue; };
+        let (Ok(before), Ok(after)) = (widgets::effective(&root, target_id), widgets::effective(&updated, target_id)) else { continue; };
+        let value = after.history.history_panel_open;
+        if before.history.history_panel_open == value { continue; }
+        if let Some(preview) = PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&label) {
+            preview.history.history_panel_open = value;
+        }
+        if target_id != id {
+            let _ = target.emit_to(&label, "history-panel-open", value);
+        }
+    }
+    Ok(())
+}
 pub fn set_preview(app: &tauri::AppHandle, settings: Settings) -> Result<(), String> {
     user_palettes::validate(&settings.user_palettes)?;
     #[cfg(windows)]
