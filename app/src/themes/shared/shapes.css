@@ -195,7 +195,7 @@
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] .window-bottom{margin-top:0;line-height:1.4}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-compact=true] :is(.segments,.dot-bar){margin-top:1px}
 :root[data-theme=circular-rings] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true]{column-gap:4px;row-gap:1px}
-:root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .quota-window{grid-template-columns:var(--crisp-quota-columns,max-content minmax(0,1fr) max-content max-content)!important;column-gap:2px!important;min-height:0!important}
+:root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-gemini-extra-pool=true][data-usage-compact=true] .quota-window{grid-template-columns:var(--crisp-quota-columns,minmax(0,1fr) 0 max-content max-content)!important;column-gap:2px!important;min-height:0!important}
 :root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .window-bottom>.reset{max-width:100%;min-width:0;white-space:nowrap;line-height:1.4}
 :root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .quota-window{padding:0!important;row-gap:0!important}
 :root[data-theme=crisp] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .window-bottom>:not(.reset){display:none!important}
@@ -381,6 +381,7 @@
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .window-top{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:baseline}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] :is(.plan,.pace){display:none}
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-usage-stacked=true] .quota-window{min-width:0;column-gap:max(8px,.75rem);row-gap:0;padding-block:0}
+:root[data-theme] #widget.widget #providers .provider-card:nth-child(n)[data-gemini-extra-pool=true] .windows:has(.quota-window:nth-child(3)){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));grid-auto-rows:max-content;flex:0 0 auto;align-content:start;row-gap:max(calc(4px / var(--ui-scale,1)),.25rem)!important}
 /* Keep the quota row at its intrinsic height before allocating space to history. */
 :root[data-theme] #widget.widget #providers .provider-card:nth-child(n):has(>.usage-history) .windows{
   min-height:min-content;
