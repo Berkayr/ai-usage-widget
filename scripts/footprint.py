@@ -17,6 +17,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+GEMINI_STREAM_INTERVAL = 60
+GEMINI_STREAM_MIN_DURATION = 360
 
 
 def read_sample(group):
@@ -48,7 +50,15 @@ def read_sample(group):
             'pids_total': len(pids), 'pids_skipped': skipped, 'processes': processes}
 
 
-def measure(binary, enabled, duration, monitor=None):
+def write_gemini_input(path, fixture):
+    capture = datetime.now(timezone.utc).isoformat()
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps({**fixture, 'captured_at': capture}))
+    temporary.replace(path)
+    return capture
+
+
+def measure(binary, enabled, duration, monitor=None, *, stream=False):
     unit = f'ai-usage-footprint-{os.getpid()}-{os.urandom(4).hex()}.scope'
     with tempfile.TemporaryDirectory(prefix='ai-usage-footprint-') as tmp:
         root = Path(tmp)
@@ -62,8 +72,11 @@ def measure(binary, enabled, duration, monitor=None):
         # Enabled scenario exercises the passive Gemini adapter with synthetic data.
         # No provider CLI, credentials or network are needed.
         gemini = next(p for p in fixture['providers'] if p['id'] == 'gemini')
-        gemini['captured_at'] = datetime.now(timezone.utc).isoformat()
-        (root / 'state/gemini-kota.json').write_text(json.dumps(gemini))
+        gemini_path = root / 'state/gemini-kota.json'
+        initial_capture = write_gemini_input(gemini_path, gemini)
+        last_capture = initial_capture
+        input_updates = 0
+        next_update = GEMINI_STREAM_INTERVAL
         cli = root / 'home/.local/bin/agy'
         cli.parent.mkdir(parents=True)
         cli.write_text('#!/bin/sh\nexit 1\n')
@@ -107,6 +120,10 @@ def measure(binary, enabled, duration, monitor=None):
                     if child.poll() is not None:
                         raise RuntimeError(f'Scope exited {child.returncode}: {(root / "app.log").read_text()}')
                     elapsed = time.monotonic() - start
+                    if stream and elapsed >= next_update:
+                        last_capture = write_gemini_input(gemini_path, gemini)
+                        input_updates += 1
+                        next_update = elapsed + GEMINI_STREAM_INTERVAL
                     trace = (root / 'app.log').read_text()
                     if first_render is None and 'snapshot-rendered ' in trace:
                         first_render = round(elapsed, 3)
@@ -123,14 +140,22 @@ def measure(binary, enabled, duration, monitor=None):
                 active = json.loads((root / 'state/snapshot.json').read_text())
                 if not enabled and any(p['state'] != 'DISABLED' for p in active['providers']):
                     raise RuntimeError('Disabled-provider scenario did not run the collector')
-                if enabled and not any(p['id'] == 'gemini' and p['state'] == 'OK' for p in active['providers']):
+                collected = next((p for p in active['providers'] if p['id'] == 'gemini' and p['state'] == 'OK'), None)
+                if enabled and collected is None:
                     raise RuntimeError('Synthetic Gemini was not collected successfully')
+                if stream:
+                    capture = (collected or {}).get('captured_at')
+                    # The collector polls every five minutes; a fresh input file alone is not evidence.
+                    cutoff = datetime.now(timezone.utc).timestamp() - GEMINI_STREAM_MIN_DURATION
+                    if (not capture or not initial_capture < capture <= last_capture
+                            or datetime.fromisoformat(capture).timestamp() < cutoff):
+                        raise RuntimeError('Synthetic Gemini did not collect updated input near the end of the run')
                 first, last = stable[0], stable[-1]
                 before = {p['pid']: p for p in first['processes']}
                 switches = sum(max(0, p['voluntary_switches'] - before.get(p['pid'], p)['voluntary_switches'])
                                for p in last['processes'])
                 result = {'binary': binary.name, 'binary_bytes': original_size, 'binary_sha256': original_hash, 'providers_enabled': enabled,
-                          'scenario': 'synthetic passive Gemini' if enabled else 'all disabled',
+                          'scenario': 'synthetic Gemini stream' if stream else ('synthetic passive Gemini' if enabled else 'all disabled'),
                           'duration_seconds': duration, 'first_render_seconds': first_render,
                           'idle_cpu_seconds': (last['cpu_usec']-first['cpu_usec'])/1e6,
                           'idle_cpu_percent': (last['cpu_usec']-first['cpu_usec'])/1e4/(last['seconds']-first['seconds']),
@@ -139,7 +164,10 @@ def measure(binary, enabled, duration, monitor=None):
                           'sample_coverage': {'stable': len(stable), 'complete': sum(1 for s in stable if not s['pids_skipped']),
                                               'skipped_pids': sum(s['pids_skipped'] for s in stable)},
                           'samples': samples}
-                result['budget_failures'] = budget_failures(result, binary.suffix.lower() == '.appimage')
+                if stream:
+                    result['gemini_stream'] = {'input_updates': input_updates, 'initial_capture': initial_capture,
+                                               'collected_capture': capture}
+                result['budget_failures'] = [] if stream else budget_failures(result, binary.suffix.lower() == '.appimage')
                 return result
             finally:
                 subprocess.run(['systemctl', '--user', 'stop', unit], capture_output=True)
@@ -177,12 +205,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', action='append', type=Path, help='Repeat for debug/release/AppImage')
     parser.add_argument('--duration', type=int, default=180)
-    parser.add_argument('--scenario', choices=('both', 'off', 'on'), default='both')
+    parser.add_argument('--scenario', choices=('both', 'off', 'on', 'stream'), default='both')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--monitor', help='Linux connector name or legacy index')
     args = parser.parse_args()
     if args.duration < 40:
         parser.error('At least 40 seconds required (30 second warmup)')
+    if args.scenario == 'stream' and args.duration < GEMINI_STREAM_MIN_DURATION:
+        parser.error(f'Stream requires at least {GEMINI_STREAM_MIN_DURATION} seconds (five-minute collector interval)')
     binaries = args.binary or [p for p in (ROOT / 'app/src-tauri/target/debug/ai-usage',
                                          ROOT / 'app/src-tauri/target/release/ai-usage',
                                          *sorted((ROOT / 'app/src-tauri/target/release/bundle/appimage').glob('*.AppImage')))
@@ -191,8 +221,9 @@ def main():
         parser.error('No binaries found')
     results = []
     for binary in binaries:
-        for enabled in ([False, True] if args.scenario == 'both' else [args.scenario == 'on']):
-            result = measure(binary.resolve(strict=True), enabled, args.duration, args.monitor)
+        for enabled in ([False, True] if args.scenario == 'both' else [args.scenario != 'off']):
+            result = measure(binary.resolve(strict=True), enabled, args.duration, args.monitor,
+                             stream=args.scenario == 'stream')
             results.append(result)
             print(json.dumps({k: v for k, v in result.items() if k != 'samples'}), flush=True)
             if args.output:

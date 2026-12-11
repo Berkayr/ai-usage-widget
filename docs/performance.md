@@ -34,6 +34,24 @@ The enabled scenario checks that the collected provider reaches `OK`; no real
 provider CLI or network request is involved. This is an idle UI benchmark, not an
 OAuth/network latency benchmark.
 
+For a one-hour comparison, use the same release binary and monitor, and write
+each scenario to its own JSON file:
+
+```sh
+python3 scripts/footprint.py --binary app/src-tauri/target/release/ai-usage \
+  --scenario off --duration 3600 --output /tmp/ai-usage-idle.json
+python3 scripts/footprint.py --binary app/src-tauri/target/release/ai-usage \
+  --scenario stream --duration 3600 --output /tmp/ai-usage-stream.json
+```
+
+`stream` atomically refreshes the fictional Gemini capture every 60 seconds in
+the temporary quota directory; quota values stay fixed. It needs at least 360
+seconds so the five-minute collector can read updated input. The run fails if
+the collector's final Gemini capture did not advance or is more than 360 seconds
+old. `gemini_stream` records the number of input replacements, the initial
+capture and the final collected capture. The existing `idle_*` keys summarize
+the post-warmup samples here too, but the idle budgets do not gate `stream`.
+
 JSON includes binary size/hash, process tree (PID/PPID/name), sampled RSS/PSS,
 `memory.current`, full-scope CPU seconds from `cpu.stat`, and voluntary context
 switch deltas across all threads in surviving processes. Context switches are a
@@ -141,7 +159,7 @@ The soak memory limit compares the mean of the first and last quarters of sample
 
 ## Enforced acceptance budgets
 
-`footprint.py` exits 1 if either scenario exceeds **0.1% of one CPU core**,
+`footprint.py` exits 1 if either idle scenario exceeds **0.1% of one CPU core**,
 **5 seconds to first render**, or **250 MiB median idle cgroup memory for a bare
 binary**. CPU and first-render budgets also apply to AppImages. An AppImage can
 read higher because its extracted bundled libraries and file cache are charged
