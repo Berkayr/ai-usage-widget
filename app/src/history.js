@@ -391,6 +391,20 @@ export function fitHistoryPanel(root) {
     buttons.forEach(button => { button.textContent = button.dataset.compactLabel; });
   }
 }
+// Privacy-mode DOM keys can be positional. Keep focus identity out of the DOM.
+const historyCardProviders = new WeakMap();
+
+export function rememberHistoryCardFocus(root) {
+  const active = document.activeElement;
+  const id = historyCardProviders.get(active);
+  if (id === undefined || !root.contains(active)) return;
+  return () => {
+    if (active.isConnected || document.activeElement !== document.body) return;
+    [...root.querySelectorAll('.provider-card')].find(card => historyCardProviders.get(card) === id)
+      ?.focus({preventScroll:true});
+  };
+}
+
 export function mountHistory(widget, root, providers, value, state, redraw, saveOpen, now = new Date(), scopeProviders = providers, panelLayout, quotaFocus = focusedQuotaPeak(widget)) {
   const settings = {...historyDefaults,...value};
   // Panel and aggregate totals use the unpaged list while card mapping uses the current page.
@@ -473,6 +487,7 @@ export function mountHistory(widget, root, providers, value, state, redraw, save
       const hint=document.createElement('span'); hint.className='history-card-hint'; hint.textContent=open?'▴ Hide history':hasHistory(provider)?'▾ 30d history':'▾ Quota history'; card.append(hint);
       const key = providerDataKey(provider.id, i, settings);
       card.dataset.historyProvider=key;
+      historyCardProviders.set(card, provider.id);
       const toggle=()=>{state.open=open?null:provider.id; redraw(); requestAnimationFrame(()=>[...root.querySelectorAll('.provider-card')].find(c=>c.dataset.historyProvider===key)?.focus());};
       card.onclick=e=>{if (!e.target.closest('button,a,input,select,[data-quota-day]')) toggle();};
       card.onkeydown=e=>{if(e.target===card && ['Enter',' '].includes(e.key)){e.preventDefault();toggle();}};
