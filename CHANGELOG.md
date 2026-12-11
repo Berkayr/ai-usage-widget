@@ -2,6 +2,56 @@
 
 Notable changes are recorded here.
 
+## [0.6.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.5.0...v0.6.0) (2026-12-11)
+
+
+### Features
+
+* **footprint:** add a steady Gemini stream scenario for one-hour measurements ([40b5990](https://github.com/Berkayr/ai-usage-widget/commit/40b5990b7a7f4d1b38443d3b9a629609ed7e0286))
+* **history:** choose an export destination in a native dialog ([ffe59d9](https://github.com/Berkayr/ai-usage-widget/commit/ffe59d9793116ef740eac05820313b7ce41080d6))
+* **history:** make the daily quota chart keyboard navigable ([1237b44](https://github.com/Berkayr/ai-usage-widget/commit/1237b44177fe56b36f6a032995cc246d3ed62410))
+
+
+### Bug Fixes
+
+* **circle:** keep history controls clear of the dial ([0f496f9](https://github.com/Berkayr/ai-usage-widget/commit/0f496f98e247f4f23a0394f7f0f5a990b539e75e))
+* **claude:** count reset grants per expiry and skip paused ones ([55e2e28](https://github.com/Berkayr/ai-usage-widget/commit/55e2e28caf22db2509fb715b753330724da508ae))
+* **codex:** keep the first local day in the six-month chart ([2cbf06b](https://github.com/Berkayr/ai-usage-widget/commit/2cbf06b618467b477e198cfe69d8406bc47c3f41))
+* **codex:** rebuild local history when the time zone changes ([b8506eb](https://github.com/Berkayr/ai-usage-widget/commit/b8506eb4ea84fdadb7fe0c117f6960d2aef6675c))
+* **forecast:** drop a stale projection without waiting for a new snapshot ([b3a93b8](https://github.com/Berkayr/ai-usage-widget/commit/b3a93b85a6a4d44a5769c6767ef28990fbf2c987))
+* **gemini:** give extra pool rows room so labels and gauges do not overlap ([11eadfe](https://github.com/Berkayr/ai-usage-widget/commit/11eadfe4c9b279d73265e72cfb7ab4c6120de685))
+* **history:** align heatmap hour labels with their columns ([a259e3d](https://github.com/Berkayr/ai-usage-widget/commit/a259e3d7836ea4173f4c1a1163771300554086c0))
+* **history:** flag price estimates that cover priced tokens only ([f56990c](https://github.com/Berkayr/ai-usage-widget/commit/f56990c4e87acca1c19a7958900d21fa1592cb2c))
+* **history:** hide inert range buttons on a quota-only panel ([92ad133](https://github.com/Berkayr/ai-usage-widget/commit/92ad13383666694099ce493d10e4453ee7576752))
+* **history:** keep focus on range and provider controls after a redraw ([d16323c](https://github.com/Berkayr/ai-usage-widget/commit/d16323c7924eb077595043a6e684c4834087d7d0))
+* **history:** keep keyboard focus on an open history card across refreshes ([435a0a0](https://github.com/Berkayr/ai-usage-widget/commit/435a0a0b6bcc9ac75c2ace4f148c96f6c07dfc50))
+* **history:** keep the selected day mark visible in forced colors ([b45e44f](https://github.com/Berkayr/ai-usage-widget/commit/b45e44f8f69ab7f3bc718b9d552cc2accd73703d))
+* **history:** name only the sources that feed the selected days ([c4f1076](https://github.com/Berkayr/ai-usage-widget/commit/c4f1076686b767b9694b57feebeb18ec6248c5ca))
+* **history:** round range controls and align chart labels ([fa62da0](https://github.com/Berkayr/ai-usage-widget/commit/fa62da0f5b94ddcbcf85cb18f2bc7786741cee86))
+* **history:** scope the machine legend to the charted days ([6bff4fe](https://github.com/Berkayr/ai-usage-widget/commit/6bff4fe60c988698c4673c3304a520a36ec6a10b))
+* **history:** show measured days and pp in the weekly comparison ([c4d1262](https://github.com/Berkayr/ai-usage-widget/commit/c4d126291ba28592ea475175c4f0456b3216e9d7))
+* **landscape:** cap card height with history open ([fb31a88](https://github.com/Berkayr/ai-usage-widget/commit/fb31a88f5123e1b24c986ddedec4c25552afec31))
+* **layout:** keep shape controls and history panels clear of quota content ([fa7b689](https://github.com/Berkayr/ai-usage-widget/commit/fa7b6896dab9ba741bb970674aa09d3af02db38b))
+* **layout:** pair quota rows only when every label fits its column ([8697a99](https://github.com/Berkayr/ai-usage-widget/commit/8697a996de4a6201f33bf799a622954ef47c8e4a))
+* **memory:** release the quote observer and skip redraws for an already selected history range or day ([f5fbb84](https://github.com/Berkayr/ai-usage-widget/commit/f5fbb84a250515ace18edaeba76ac9cb1d4b4ea9))
+* **native:** drop label-keyed window state when a widget is destroyed ([0eea322](https://github.com/Berkayr/ai-usage-widget/commit/0eea322f501d4978c59a8cc574df8f09b8c05a55))
+* **packaging:** make the release gate check the binary AUR recipe too ([bc0bdf1](https://github.com/Berkayr/ai-usage-widget/commit/bc0bdf1ca47213cb03a3fc7cc8c9ce42fe56dc9c))
+* **placement:** keep size-only previews inside the work area and cap toast corner radius ([73e180e](https://github.com/Berkayr/ai-usage-widget/commit/73e180e922c875175cc98d88e6f3f2755b0684df))
+* **plasma:** size the popup to fit every provider card ([350d647](https://github.com/Berkayr/ai-usage-widget/commit/350d647d0e4ed3f4d1ec6e414b42a62bd702ad08))
+* **portrait:** distribute single-window card content ([5317273](https://github.com/Berkayr/ai-usage-widget/commit/531727393a6184c49feb1a10ea90afa943690395))
+* **quotes:** enlarge navigation and disable quotes in pill layout ([8d653d6](https://github.com/Berkayr/ai-usage-widget/commit/8d653d62d406671e5ac9fcf5d99b637ac86b90c2))
+* **settings:** block saving while a palette field is invalid ([4d9b367](https://github.com/Berkayr/ai-usage-widget/commit/4d9b3670e383422e522a41f0c8982aa3f0499016))
+* **settings:** report unverified reset-grant and history saves honestly ([79a9640](https://github.com/Berkayr/ai-usage-widget/commit/79a9640f0e8ae3461c441cf9906e53ac5fb43b3d))
+* **tray:** make popup corners transparent ([0c144dc](https://github.com/Berkayr/ai-usage-widget/commit/0c144dc9a040fc8f23b122ee13d0b6a88a229449))
+* **widget:** stop text selection and native drag on the widget surface ([b82a77d](https://github.com/Berkayr/ai-usage-widget/commit/b82a77d2022a543e2db7b8f19d50e67ff76b5a2b))
+
+
+### Performance Improvements
+
+* **history:** toggle the panel without re-rendering cards and coalesce resizes ([fea5229](https://github.com/Berkayr/ai-usage-widget/commit/fea5229bb0b879976d5de707c3b191300684c3fa))
+* **webkit:** load shared layout once and skip redundant fit passes on panel toggle ([cd5259b](https://github.com/Berkayr/ai-usage-widget/commit/cd5259b077285927a58769f6796c8133882c7fcd))
+* **widget:** skip redraws for timestamp-only snapshots and keep the history panel ([8576ac8](https://github.com/Berkayr/ai-usage-widget/commit/8576ac879abf0bddff8aab889194649f2a5d0d7d))
+
 ## [0.5.0](https://github.com/Berkayr/ai-usage-widget/compare/v0.4.0...v0.5.0) (2026-12-07)
 
 
