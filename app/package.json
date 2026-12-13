@@ -18,6 +18,6 @@
     "@fontsource/dotgothic16": "^5.2.6",
     "@fontsource/jetbrains-mono": "^5.2.6",
     "@tauri-apps/cli": "^2.13.0",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }
