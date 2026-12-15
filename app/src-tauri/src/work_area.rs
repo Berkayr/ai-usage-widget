@@ -50,6 +50,8 @@ fn query_kwin() -> Option<Vec<Area>> {
         let _=dbus(&connection,"/Scripting","org.kde.kwin.Scripting","unloadScript",Some(&(script_name.as_str(),).to_variant()));
         let _=std::fs::remove_file(path);
         let _=connection.unregister_object(registration);
+        // gio frees the handler from an idle on this context; without it the context and its eventfd leak.
+        while context.iteration(false) {}
         loaded
     }).ok().flatten()
 }
@@ -139,5 +141,20 @@ pub fn fallback_edges(index: i32) -> ([i32;4], &'static str) {
 panelVisibility=1",1),[0;4]);
         assert_eq!(panel_edges(applets,"[PlasmaViews][Panel 7][Defaults]
 panelVisibility=2",1),[0;4]);
+    }
+    fn eventfds() -> usize {
+        std::fs::read_dir("/proc/self/fd").map(|dir| dir.flatten().filter(|e| std::fs::read_link(e.path()).is_ok_and(|t| t.to_string_lossy().contains("eventfd"))).count()).unwrap_or(0)
+    }
+    #[test]
+    fn failed_kwin_queries_release_their_main_context() {
+        // A private bus without KWin: every query registers, fails and unregisters.
+        let bus=gio::TestDBus::new(gio::TestDBusFlags::NONE);
+        bus.up();
+        let before=eventfds();
+        for _ in 0..30 { assert!(query_kwin().is_none()); }
+        let leaked=eventfds().saturating_sub(before);
+        // Leave the singleton connection alone; the bus watcher stops the daemon at exit.
+        std::mem::forget(bus);
+        assert!(leaked<10, "{leaked} eventfds left after 30 queries");
     }
 }
