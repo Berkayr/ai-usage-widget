@@ -64,15 +64,19 @@ def _sample_lines(path, cutoff, today=None, *, include_future_days=False, strict
                 if "date" in row:
                     if today is not None and (daily := daily_row(row, start, date.max if include_future_days else today)):
                         yield daily, raw.rstrip(b"\r\n") + b"\n"
+                    elif strict and daily_row(row, date.min, date.max) is None:
+                        raise OSError(f"Malformed quota history at line {line_number}")
                     continue
                 stamp = _sample_number(row.get("t"))
-                if any(row.get(key) is not None and not isinstance(row[key], str)
-                       for key in ("pool", "limit", "account_key")):
+                if (stamp is None or not isinstance(row.get("p"), str) or not isinstance(row.get("w"), str)
+                        or _sample_number(row.get("u")) is None
+                        or any(row.get(key) is not None and not isinstance(row[key], str)
+                               for key in ("pool", "limit", "account_key"))
+                        or not (_date(row.get("r")) or (row.get("history_only") is True and row.get("r") is None))):
+                    if strict:
+                        raise OSError(f"Malformed quota history at line {line_number}")
                     continue
-                if (stamp is not None and stamp >= cutoff
-                        and isinstance(row.get("p"), str) and isinstance(row.get("w"), str)
-                        and _sample_number(row.get("u")) is not None
-                        and (_date(row.get("r")) or (row.get("history_only") is True and row.get("r") is None))):
+                if stamp >= cutoff:
                     yield row, raw.rstrip(b"\r\n") + b"\n"
     except FileNotFoundError:
         return
@@ -156,7 +160,7 @@ def read_daily_quota(now, *, strict=False):
             daily.append(row)
         elif row["t"] <= stamp:
             samples.append(row)
-    return daily or fold_samples([], samples, today)
+    return daily or fold_samples([], sorted(samples, key=lambda row: row["t"]), today)
 
 
 def append_samples(providers, now):
@@ -183,13 +187,19 @@ def append_observations(providers, now):
                                 for row in old_daily if "last_capture" in row}
             captures = {(_series_key(row), row["t"]) for row, _ in old_samples}
             added = []
+            daily_added = []
             for row in incoming:
                 key = _sample_key(row)
                 capture = row["t"]
                 if row.get("captured"):
                     series = daily_key(row)
                     capture_key = _series_key(row), capture
-                    if capture_key in captures or capture <= captured_through.get(series, float("-inf")):
+                    if capture_key in captures:
+                        continue
+                    if capture <= captured_through.get(series, float("-inf")):
+                        # The daily rollup can prove recent novelty even when the raw row is gone.
+                        if stamp - RECENT_AGE <= capture:
+                            daily_added.append(row)
                         continue
                     captures.add(capture_key)
                     if series[2] is not None:
@@ -198,6 +208,7 @@ def append_observations(providers, now):
                     continue
                 if len(raw := _encode(row)) <= MAX_BYTES:
                     added.append((row, raw))
+                    daily_added.append(row)
                     keys.add(key)
             samples = sorted(
                 (item for item in old_samples + added
@@ -206,8 +217,12 @@ def append_observations(providers, now):
                 key=lambda item: item[0]["t"],
             )
             raw_rows = list(reversed(list(_retained(samples, MAX_BYTES))))
-            backfill = [] if old_daily else [row for row, _ in old_samples if row["t"] <= stamp]
-            daily = fold_samples(old_daily, backfill + [row for row, _ in added], today)
+            backfill = [] if old_daily else sorted(
+                (row for row, _ in old_samples if row["t"] <= stamp), key=lambda row: row["t"])
+            daily = fold_samples(old_daily, backfill + daily_added, today)
+            for row in daily:
+                if row.get("last_capture", stamp) < stamp - RECENT_AGE:
+                    row.pop("capture_tail", None)
             daily_rows = list(_retained([(row, _encode(row)) for row in reversed(daily)], MAX_DAILY_BYTES))
             retained = raw_rows + daily_rows
             if retained != previous or path.stat().st_size != sum(len(raw) for _, raw in retained):

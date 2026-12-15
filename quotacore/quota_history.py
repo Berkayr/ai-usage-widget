@@ -10,6 +10,7 @@ import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from statistics import mean
+from typing import Any
 
 from .numbers import number
 from .paths import atomic_file, data_path, desktop_settings, file_lock, setting_enabled
@@ -20,6 +21,7 @@ HISTORY_DAYS = 180
 FIELDS = ("date", "provider", "window", "peak_used_percent", "samples_count", "source")
 SOURCE = "quota-samples"
 MAX_DAILY_BYTES = 512 * 1024
+CAPTURE_TAIL_SIZE = 16
 
 
 def window_key(window, pool=None):
@@ -44,6 +46,18 @@ def _valid_series(window):
     return window_key(base) is not None and (not separator or re.fullmatch(r"[a-f0-9]{64}", suffix))
 
 
+def _read_capture_tail(value, last_capture):
+    # The first item is an inclusive replay floor, not necessarily a known sample.
+    if not isinstance(value, list) or not 2 <= len(value) <= CAPTURE_TAIL_SIZE + 1:
+        return None
+    floor, *captures = value
+    ordered = captures if floor is None else value
+    if (all(type(stamp) in (int, float) and number(stamp) is not None for stamp in ordered)
+            and all(a < b for a, b in zip(ordered, ordered[1:])) and captures[-1] == last_capture):
+        return value
+    return None
+
+
 def daily_row(row, start, today):
     """Read only the fields used for history from a stored daily record."""
     try:
@@ -55,9 +69,11 @@ def daily_row(row, start, today):
     if (start <= day <= today and isinstance(provider, str) and provider in PROVIDERS
             and _valid_series(window) and peak is not None and 0 <= peak <= 100
             and type(count) is int and count > 0):
-        result = dict(zip(FIELDS, (day.isoformat(), provider, window, peak, count, SOURCE)))
+        result: dict[str, Any] = dict(zip(FIELDS, (day.isoformat(), provider, window, peak, count, SOURCE)))
         if (stamp := number(row.get("last_capture"))) is not None:
             result["last_capture"] = stamp
+            if (tail := _read_capture_tail(row.get("capture_tail"), stamp)) is not None:
+                result["capture_tail"] = tail
         return result
     return None
 
@@ -87,12 +103,25 @@ def fold_samples(daily, samples, today):
         if not 0 <= peak <= 100:
             continue
         previous = rows.get(key)
+        tail = None
+        if sample.get("captured"):
+            stamp = sample["t"]
+            # Old rollups have only a high-water mark, so their earlier coverage is unknown.
+            prior = previous or {}
+            floor, *captures = prior.get("capture_tail", [prior.get("last_capture")])
+            if (floor is not None and stamp <= floor) or stamp in captures:
+                continue
+            captures = sorted([*captures, stamp])
+            tail = [floor, *captures][-CAPTURE_TAIL_SIZE - 1:]
         rows[key] = dict(zip(FIELDS, (*key, max(peak, previous["peak_used_percent"]) if previous else peak,
                                      previous["samples_count"] + 1 if previous else 1, SOURCE)))
-        if sample.get("captured"):
-            rows[key]["last_capture"] = max(sample["t"], (previous or {}).get("last_capture", sample["t"]))
+        if tail is not None:
+            rows[key]["last_capture"] = tail[-1]
+            rows[key]["capture_tail"] = tail
         elif previous and "last_capture" in previous:
             rows[key]["last_capture"] = previous["last_capture"]
+            if "capture_tail" in previous:
+                rows[key]["capture_tail"] = previous["capture_tail"]
     return sorted(rows.values(), key=lambda row: (row["date"], row["provider"], row["window"]), reverse=True)
 
 

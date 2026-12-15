@@ -238,12 +238,16 @@ def _newest_providers(prior, result):
 
 
 def _quota_history(args):
-    from .forecast import read_daily_quota
+    from .forecast import SAMPLE_FILE, read_daily_quota
     from .quota_history import export_history, local_day, summaries
 
     now = datetime.now(timezone.utc)
     today = local_day(now.timestamp())
     try:
+        if args.out is not None:
+            source = data_path(SAMPLE_FILE)
+            if Path(os.path.realpath(args.out)) == Path(os.path.realpath(source)):
+                raise OSError("output path is the quota history source; choose a different file")
         rows = [row for row in read_daily_quota(now, strict=args.export is not None)
                 if args.provider in (None, row["provider"])]
         if args.summary:

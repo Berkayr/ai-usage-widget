@@ -153,6 +153,32 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(list(path.parent.iterdir()), [path])
         self.assertEqual(self.run_cli("--export", "csv", "--days", "0", check=False).returncode, 2)
 
+    def test_export_cannot_replace_its_sample_log(self):
+        source = self.root / SAMPLE_FILE
+        self.save_legacy_samples([(self.now, "claude", "five", 42)])
+        original = source.read_bytes()
+        for fmt in ("csv", "json"):
+            with self.subTest(fmt=fmt):
+                source.write_bytes(original)
+                result = self.run_cli("--export", fmt, "--out", str(source), check=False)
+                self.assertEqual(source.read_bytes(), original)
+                self.assertEqual((result.returncode, result.stdout), (2, b""))
+                self.assertIn(b"output path is the quota history source", result.stderr)
+                self.assertEqual(json.loads(self.run_cli("--export", "json").stdout),
+                                 [row(self.today, 42)])
+
+    @unittest.skipIf(os.name == "nt", "symlink creation may require elevated privileges")
+    def test_export_rejects_sample_log_through_aliased_directory(self):
+        source = self.root / SAMPLE_FILE
+        self.save_legacy_samples([(self.now, "claude", "five", 42)])
+        original = source.read_bytes()
+        alias = self.root / "alias"
+        alias.symlink_to(self.root, target_is_directory=True)
+        result = self.run_cli("--export", "json", "--out", str(alias / SAMPLE_FILE), check=False)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual((result.returncode, result.stdout), (2, b""))
+        self.assertIn(b"output path is the quota history source", result.stderr)
+
     def test_export_rejects_malformed_source_without_publishing(self):
         source = self.root / SAMPLE_FILE
         self.save_legacy_samples([(self.now, "claude", "five", 42)])
@@ -175,6 +201,29 @@ class ExportTests(unittest.TestCase):
                         self.assertEqual(existing.read_bytes(), b"previous export")
                         self.assertFalse(new.exists())
                         self.assertEqual(source.read_bytes(), original)
+
+    def test_export_rejects_malformed_objects_but_ignores_out_of_range_records(self):
+        source = self.root / SAMPLE_FILE
+        self.save_legacy_samples([(self.now, "claude", "five", 42),
+                                  (self.now - timedelta(days=181), "claude", "five", 99)])
+        expired = row(self.today - timedelta(days=181), 77)
+        valid = source.read_bytes() + json.dumps(expired).encode() + b"\n"
+        source.write_bytes(valid)
+        self.assertEqual(json.loads(self.run_cli("--export", "json").stdout), [row(self.today, 42)])
+        for bad in ({}, {"t": self.now.timestamp(), "p": "claude", "w": "five", "u": "9",
+                         "r": self.now.isoformat()}, {**row(self.today, 42), "samples_count": True},
+                    {**row(self.today, 42), "date": "2026-02-31"}):
+            for fmt in ("csv", "json"):
+                with self.subTest(bad=bad, fmt=fmt):
+                    original = valid + json.dumps(bad).encode() + b"\n"
+                    source.write_bytes(original)
+                    target = self.root / f"existing.{fmt}"
+                    target.write_bytes(b"previous export")
+                    result = self.run_cli("--export", fmt, "--out", str(target), check=False)
+                    self.assertEqual((result.returncode, result.stdout), (2, b""))
+                    self.assertIn(b"Malformed quota history at line 4", result.stderr)
+                    self.assertEqual(target.read_bytes(), b"previous export")
+                    self.assertEqual(source.read_bytes(), original)
 
     def test_summary_still_uses_valid_neighbor_after_malformed_line(self):
         day = self.now - timedelta(days=1)
@@ -212,6 +261,104 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(len({entry["window"] for entry in results}), 2)
         self.assertEqual({(entry["peak_used_percent"], entry["samples_count"]) for entry in results},
                          {(50, 1), (80, 1)})
+
+    def write_captured_quota(self, capture, used, *, hidden=False):
+        window = {"id": "five", "used_percent": used,
+                  "resets_at": (self.now + timedelta(hours=2)).isoformat()}
+        if hidden:
+            window["hidden_by_default"] = True
+        provider = {"id": "claude", "state": "OK", "captured_at": capture.isoformat(),
+                    "windows": [window]}
+        with patch.object(cli, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = self.now
+            return cli.store_snapshot({"generated_at": self.now.isoformat(),
+                                       "providers": [provider]})["providers"][0]
+
+    def test_late_capture_updates_daily_peak_without_replacing_current_quota(self):
+        # Noon on the previous local day keeps both observations in one day in CI.
+        self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=1)
+        earlier = self.now - timedelta(minutes=10)
+        newer = self.now - timedelta(minutes=5)
+        observations = {"A": (earlier, 82), "B": (newer, 35)}
+        for order, expected in [("AB", (82, 2)), ("BA", (82, 2)), ("ABA", (82, 2)),
+                                ("BAA", (82, 2)), ("B", (35, 1))]:
+            with self.subTest(order=order), TemporaryDirectory() as home:
+                with patch.dict(os.environ, QUOTACORE_HOME=home):
+                    provider = self.write_captured_quota(earlier - timedelta(days=1), 30)
+                    for key in order:
+                        provider = self.write_captured_quota(*observations[key])
+                    self.assertEqual(provider["windows"][0]["used_percent"], 35)
+                    self.assertEqual(provider["quota_history"]["today"], expected[0])
+                    disk = json.loads((Path(home) / "snapshot.json").read_text())
+                    self.assertEqual(disk["providers"][0], provider)
+                    json_rows = json.loads(self.run_cli("--export", "json").stdout)
+                    csv_rows = list(csv.DictReader(io.StringIO(self.run_cli("--export", "csv").stdout.decode())))
+                    self.assertEqual(json_rows[0], row(self.now.date(), expected[0], count=expected[1]))
+                    self.assertEqual(csv_rows[0], {key: str(value) for key, value in json_rows[0].items()})
+
+    def test_rollup_keeps_replay_guard_when_raw_captures_are_pruned(self):
+        self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0)
+        earlier, newer = self.now - timedelta(seconds=30), self.now
+        self.write_captured_quota(newer, 35, hidden=True)
+        self.now += timedelta(minutes=2)
+        append_samples([], self.now)
+        source = self.root / SAMPLE_FILE
+        self.assertTrue(all("date" in json.loads(line) for line in source.read_text().splitlines()))
+        self.write_captured_quota(earlier, 82, hidden=True)
+        self.write_captured_quota(earlier, 82, hidden=True)
+        self.write_captured_quota(newer, 99, hidden=True)
+        result = read_daily_quota(self.now)[0]
+        self.assertEqual((result["peak_used_percent"], result["samples_count"]), (82, 2))
+
+    def test_old_rollup_without_capture_tail_does_not_count_uncertain_replays(self):
+        self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0)
+        source = self.root / SAMPLE_FILE
+        old = {**row(self.now.date(), 42, count=3),
+               "last_capture": (self.now - timedelta(minutes=5)).timestamp()}
+        source.write_text(json.dumps(old) + "\n")
+        self.write_captured_quota(self.now, 35)
+        self.write_captured_quota(self.now - timedelta(minutes=7), 99)
+        self.write_captured_quota(self.now - timedelta(minutes=3), 82)
+        result = read_daily_quota(self.now)[0]
+        self.assertEqual((result["peak_used_percent"], result["samples_count"]), (82, 5))
+
+    def test_capture_tail_floor_rejects_replay_after_window_fills(self):
+        from quotacore.quota_history import CAPTURE_TAIL_SIZE
+
+        self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0)
+        first = self.now - timedelta(minutes=5)
+        for offset in range(CAPTURE_TAIL_SIZE + 1):
+            self.write_captured_quota(first + timedelta(seconds=offset * 2), 35, hidden=True)
+        self.write_captured_quota(first, 99, hidden=True)
+        self.write_captured_quota(first + timedelta(seconds=1), 82, hidden=True)
+        result = read_daily_quota(self.now)[0]
+        self.assertEqual((result["peak_used_percent"], result["samples_count"]), (82, CAPTURE_TAIL_SIZE + 2))
+
+    def test_late_capture_at_the_age_limit_counts_but_older_capture_does_not(self):
+        from quotacore.forecast import RECENT_AGE
+
+        self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0)
+        limit = self.now - timedelta(seconds=RECENT_AGE)
+        self.write_captured_quota(self.now, 35)
+        self.write_captured_quota(limit - timedelta(seconds=1), 99)
+        self.write_captured_quota(limit, 82)
+        result = read_daily_quota(self.now)[0]
+        self.assertEqual((result["peak_used_percent"], result["samples_count"]), (82, 2))
+
+    def test_raw_history_backfill_counts_more_samples_than_the_replay_tail_holds(self):
+        from quotacore.quota_history import CAPTURE_TAIL_SIZE
+
+        self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0)
+        count = CAPTURE_TAIL_SIZE + 2
+        raw = [{"t": (self.now - timedelta(seconds=offset)).timestamp(), "p": "claude",
+                "w": "five", "u": offset, "r": self.now.isoformat(), "captured": True}
+               for offset in range(count)]
+        (self.root / SAMPLE_FILE).write_text("\n".join(map(json.dumps, raw)) + "\n")
+        for persist in (False, True):
+            if persist:
+                append_samples([], self.now)
+            result = read_daily_quota(self.now)[0]
+            self.assertEqual((result["peak_used_percent"], result["samples_count"]), (count - 1, count))
 
     def test_purge_removes_snapshot_summary_and_cached_refresh_cannot_restore_it(self):
         cached = {"generated_at": self.now.isoformat(), "providers": [{

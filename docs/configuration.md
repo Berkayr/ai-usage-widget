@@ -364,6 +364,10 @@ weeks have data. A streak counts consecutive days with a positive measured
 peak and can end today or yesterday. **Daily peaks** always shows the last 14
 local dates, newest first.
 
+A late reading can update its capture day's peak without replacing the current
+reading. Out-of-order readings count only within the last 90 minutes and when
+the retained capture timestamps can distinguish them from repeats.
+
 **Settings → History → Export CSV** and **Export JSON** open a native Save dialog
 with a dated filename. The dialog starts in the last folder used for a successful
 export, or Downloads when available. Settings shows the saved path. Canceling
@@ -376,8 +380,9 @@ quotacore history --export json [--days N] [--provider PROVIDER] [--out PATH]
 ```
 
 The same options work with `python3 -m quotacore`. Export defaults to all
-retained providers and dates. `--days` accepts 1–180, including today. Each row
-has `date`, `provider`, `window`, `peak_used_percent`,
+retained providers and dates. `--days` accepts 1–180, including today. Choose a
+separate destination: export cannot replace the local `usage-samples.jsonl`
+source. Each row has `date`, `provider`, `window`, `peak_used_percent`,
 `samples_count`, and `source` (`quota-samples`). Empty history gives a CSV
 header or an empty JSON array. If a nonblank source line is not a readable JSON
 object, export reports the line number and produces no output file or partial
