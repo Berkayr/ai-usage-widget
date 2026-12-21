@@ -191,23 +191,23 @@ def _open_nonblocking(path, flags):
     return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
 
-def _read_snapshot(path: Path) -> dict[str, Any] | None:
+def _read_snapshot(path: Path, *, include_expired: bool = False) -> dict[str, Any] | None:
     with open(path, encoding="utf-8-sig", opener=_open_nonblocking) as handle:
         info = os.fstat(handle.fileno())
         if not S_ISREG(info.st_mode):
             raise OSError("Not a regular quota file")
         data = json.load(handle)
-    return _snapshot_record(data, info.st_mtime)
+    return _snapshot_record(data, info.st_mtime, include_expired=include_expired)
 
 
-def read_snapshot(path: Path | None = None) -> dict[str, Any] | None:
+def read_snapshot(path: Path | None = None, *, include_expired: bool = False) -> dict[str, Any] | None:
     try:
-        return _read_snapshot(path if path is not None else snapshot_path())
+        return _read_snapshot(path if path is not None else snapshot_path(), include_expired=include_expired)
     except (OSError, ValueError, RecursionError):
         return None
 
 
-def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
+def _snapshot_record(data: Any, modified_at: float, *, include_expired: bool = False) -> dict[str, Any] | None:
     if not isinstance(data, dict):
         raise ValueError("Expected a quota snapshot object")
     capture_field = "checked_at"
@@ -273,7 +273,7 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
         age = datetime.now(timezone.utc).timestamp() - datetime.fromisoformat(captured).timestamp()
     except (ValueError, TypeError):
         age = float("inf")
-    if age < 0 or age > 7 * 24 * 60 * 60:
+    if age < 0 or (not include_expired and age > 7 * 24 * 60 * 60):
         return None
     record = provider_record("gemini", "Google Gemini", plan=plan, state="OK", source=source,
                              captured_at=captured, last_success_at=captured, windows=windows)
@@ -286,9 +286,14 @@ def _snapshot_record(data: Any, modified_at: float) -> dict[str, Any] | None:
 
 def write_snapshot(path: Path, result: dict[str, Any]) -> None:
     with file_lock(path):
-        previous = read_snapshot(path)
+        # A stored plan can outlive the quota measurements.
+        previous = read_snapshot(path, include_expired=True)
         captured = timestamp(result["checked_at"])
         if previous is None or (captured is not None and previous["captured_at"] <= captured):
+            plan = result.get("plan")
+            if not isinstance(plan, str) or not plan.strip() or not can_write_snapshot_value(plan):
+                previous_plan = previous["plan"] if previous else None
+                result = {**result, "plan": previous_plan if previous_plan and previous_plan.strip() else None}
             atomic_json(path, result)
 
 

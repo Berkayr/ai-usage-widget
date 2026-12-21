@@ -49,9 +49,11 @@ class GeminiProviderTests(unittest.TestCase):
     def test_delayed_hook_and_refresh_keep_the_newer_snapshot(self):
         now = datetime.now(timezone.utc)
         older = (now - timedelta(minutes=2)).isoformat()
-        newer = {"checked_at": (now - timedelta(minutes=1)).isoformat(),
+        newer = {"checked_at": (now - timedelta(minutes=1)).isoformat(), "plan": "Example tier",
                  "windows": [{"id": "session", "used_percent": 50}]}
-        payload = json.dumps(usage(group("Core", bucket("session"))))
+        older_usage = usage(group("Core", bucket("session")))
+        older_usage["command"]["data"]["plan_tier"] = "Older tier"
+        payload = json.dumps(older_usage)
         parse = gemini.windows_from_usage
 
         def publish_newer_during_normalization(data):
@@ -70,6 +72,15 @@ class GeminiProviderTests(unittest.TestCase):
                 code = hooks.run_hook("agy") if writer == "hook" else self.refresh(payload)
                 self.assertEqual(code, 0)
                 self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), newer)
+
+    def test_refresh_preserves_plan_from_expired_hook_snapshot(self):
+        self.write_snapshot({"checked_at": (datetime.now(timezone.utc) - timedelta(days=8)).isoformat(),
+                             "plan": "Example tier", "windows": [{"id": "session", "used_percent": 50}]})
+        self.assertIsNone(gemini.read_snapshot())
+        self.assertEqual(self.refresh(json.dumps(usage(group("Core", bucket("session"))))), 0)
+        record = gemini.read_snapshot()
+        self.assertEqual(record["plan"], "Example tier")
+        self.assertEqual(record["windows"][0]["used_percent"], 25)
 
     def test_usage_keeps_quota_with_unrepresentable_durations(self):
         windows, _ = gemini.windows_from_usage(usage(group(

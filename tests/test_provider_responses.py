@@ -160,6 +160,23 @@ class ProviderResponseTests(unittest.TestCase):
             del payload["command"]["data"]["plan_tier"]
             completed.stdout = json.dumps(payload)
             self.assertEqual(gemini.refresh_gemini(), 0)
+            self.assertEqual(gemini.read()["plan"], "Google AI Pro")
+
+            for invalid in ({"bad": "plan"}, "\ud800", " "):
+                payload["command"]["data"]["plan_tier"] = invalid
+                completed.stdout = json.dumps(payload)
+                self.assertEqual(gemini.refresh_gemini(), 0)
+                self.assertEqual(gemini.read()["plan"], "Google AI Pro")
+
+            payload["command"]["data"]["plan_tier"] = "Example tier"
+            completed.stdout = json.dumps(payload)
+            self.assertEqual(gemini.refresh_gemini(), 0)
+            self.assertEqual(gemini.read()["plan"], "Example tier")
+
+            snapshot_path.return_value.unlink()
+            del payload["command"]["data"]["plan_tier"]
+            completed.stdout = json.dumps(payload)
+            self.assertEqual(gemini.refresh_gemini(), 0)
             self.assertIsNone(gemini.read()["plan"])
 
             del payload["command"]["data"]["groups"]
