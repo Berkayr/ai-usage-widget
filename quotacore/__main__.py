@@ -447,6 +447,12 @@ def _run(argv: list[str] | None) -> int:
     status_mode = status_parser.add_mutually_exclusive_group()
     status_mode.add_argument("--line", action="store_true")
     status_mode.add_argument("--json", action="store_true")
+    status_mode.add_argument("--panel", action="store_true", help="show every visible limit with a usage bar")
+    status_mode.add_argument("--watch", type=int, nargs="?", const=5, metavar="SECONDS",
+                             help="keep the panel open and redraw it (default: every 5 seconds)")
+    status_parser.add_argument("--no-color", action="store_true", help="panel without ANSI color")
+    status_parser.add_argument("--ascii", action="store_true", help="panel with ASCII bars and separators")
+    status_parser.add_argument("--width", type=int, help="panel width in columns (defaults to the terminal)")
     quote_parser = sub.add_parser("quote", help="explicitly request daily Wikiquote cards")
     quote_parser.add_argument("--mode", choices=("qotd", "born", "died", "on-this-day", "mixed"), default="qotd")
     quote_parser.add_argument("--json", action="store_true")
@@ -630,6 +636,14 @@ def _run(argv: list[str] | None) -> int:
         from .hooks import run_hook
         return run_hook(args.provider, _parse_chain(args.chain_cmd, hook_parser), chain_shell=args.chain_shell)
     elif args.command == "status":
+        if args.width is not None and args.width <= 0:
+            status_parser.error("--width must be positive")
+        if args.watch is not None and args.watch <= 0:
+            status_parser.error("--watch must be positive")
+        if args.panel or args.watch is not None:
+            from .panel import print_panel, watch_panel
+            options = {"no_color": args.no_color, "ascii_only": args.ascii, "width": args.width}
+            return watch_panel(args.watch, **options) if args.watch is not None else print_panel(**options)
         from .statusline import render_status
         print(render_status(args.json))
     elif args.command == "pace":

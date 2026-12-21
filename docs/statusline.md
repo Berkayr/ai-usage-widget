@@ -63,6 +63,27 @@ For persistent options, put `statusline.json` beside `snapshot.json` in the [col
 
 Explicit flags override file settings. Invalid configuration uses the defaults and displays `!cfg` when space permits.
 
+## Quota panel in a terminal
+
+`quotacore status --panel` prints every visible limit with a usage bar, its reset countdown and its projected time to limit. `quotacore status --watch` keeps that panel open and redraws it from the stored snapshot every 5 seconds, or every `SECONDS` with `--watch SECONDS`. Press `q`, Esc or Ctrl+C to close it.
+
+```text
+Claude Code · Pro
+  5 hour  ███████░░░░░░░░░░░░░   34%  resets 2h39 · limit in ~1h18m
+  7 day   ████████████░░░░░░░░   61%  resets 1d14h
+
+OpenAI Codex · Plus · cached 12m ago
+  5 hour  ██░░░░░░░░░░░░░░░░░░    8%  resets 3h27
+```
+
+The panel never contacts a provider. It follows the widget's saved pool visibility and **Hide account details**. `--no-color`, `--ascii` and `--width N` work as they do for the statusline.
+
+To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`:
+
+```tmux
+bind u display-popup -E -w 72 -h 20 'python3 -m quotacore status --watch'
+```
+
 ## tmux, Starship, and Zellij
 
 `quotacore status --line` reads only the stored snapshot and prints one entry per enabled provider. Each entry displays the primary visible quota window and its stored limit countdown when available. For example, a Gemini window past its reset time displays `GM ~0%`. `quotacore status --json` prints an array with `provider`, `window`, `used`, `resets_at`, and `forecast` for each visible window. A rolled window with a known usage value reports `used: 0` and `forecast: null`. Use either command in a terminal status plugin.

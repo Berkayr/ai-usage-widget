@@ -1,0 +1,194 @@
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from quotacore import __main__ as cli
+from quotacore import panel
+from quotacore.paths import atomic_json
+
+NOW = datetime(2030, 1, 8, tzinfo=timezone.utc)
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def window(wid, kind, label, used, minutes, now=NOW, **extra):
+    return {"id": wid, "kind": kind, "label": label, "used_percent": used,
+            "resets_at": (now + timedelta(minutes=minutes)).isoformat(), **extra}
+
+
+class PanelTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        env = patch.dict(os.environ, QUOTACORE_HOME=temp.name, XDG_CONFIG_HOME=temp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        forecast = {"will_last": False, "exhausts_at": (NOW + timedelta(minutes=78)).isoformat()}
+        self.providers = [
+            {"id": "claude", "label": "Claude Code", "plan": "Pro", "state": "OK", "windows": [
+                window("five_hour", "session", "5 hour", 38, 229, forecast=forecast),
+                window("seven_day", "weekly", "7 day", 85, 4000),
+                window("extra", "other", "Hidden extra", 11, 90, hidden_by_default=True)]},
+            {"id": "gemini", "label": "Google Gemini", "state": "OK", "windows": [
+                window("gm", "weekly", "Gemini weekly", 12, 90),
+                window("other", "weekly", "Partner pool", 64, 90, pool={"id": "partner", "label": "Partner"})]},
+        ]
+
+    def panel(self, **options):
+        atomic_json(self.root / "snapshot.json", {"providers": self.providers, "generated_at": NOW.isoformat()})
+        return panel.render_panel(now=NOW, **{"color": False, **options})
+
+    def settings(self, **values):
+        with patch.object(panel, "desktop_settings", return_value=values):
+            return self.panel()
+
+    def test_every_visible_window_has_usage_reset_and_forecast(self):
+        text = self.panel()
+        self.assertIn("Claude Code · Pro\n", text)
+        self.assertRegex(text, r"5 hour +█{8}░{12} +38%  resets 3h49 · limit in ~1h18m")
+        self.assertRegex(text, r"7 day +█{17}░{3} +85%  resets 2d18h\n")
+        self.assertNotIn("Hidden extra", text)
+
+    def test_hidden_pools_stay_hidden(self):
+        self.assertIn("Partner pool", self.panel())
+        text = self.settings(limitVisibility={"gemini/partner": False})
+        self.assertNotIn("Partner pool", text)
+        self.assertIn("Gemini weekly", text)
+
+    def test_privacy_mode_hides_names_and_still_honours_pool_choices(self):
+        self.providers.append({"id": "team-secret", "label": "Secret Org", "plan": "Secret plan", "state": "OK",
+                               "windows": [window("s", "session", "Secret window", 5, 60)]})
+        text = self.settings(limitVisibility={"gemini/partner": False}, privacy={"hide_account": True})
+        self.assertNotIn("Secret", text)
+        self.assertNotIn("Pro", text)
+        self.assertNotIn("64%", text)
+        self.assertIn("Claude Code", text)
+
+    def test_unknown_usage_is_never_drawn_as_zero(self):
+        self.providers = [
+            {"id": "claude", "label": "Claude Code", "state": "AUTH_REQUIRED", "windows": [
+                window("five_hour", "session", "5 hour", 38, 229)]},
+            {"id": "codex", "label": "OpenAI Codex", "state": "OK", "windows": [
+                window("primary", "session", "5 hour", None, 60)]},
+            {"id": "copilot", "label": "GitHub Copilot", "state": "NOT_INSTALLED", "windows": []}]
+        text = self.panel()
+        self.assertIn("Claude Code · Sign-in needed", text)
+        self.assertIn("OpenAI Codex · No visible limits", text)
+        self.assertNotIn("%", text)
+        self.assertNotIn("Copilot", text)
+
+    def test_cached_and_reset_windows_are_marked(self):
+        self.providers = [{"id": "codex", "label": "OpenAI Codex", "state": "STALE", "stale": True,
+                           "captured_at": (NOW - timedelta(minutes=42)).isoformat(),
+                           "windows": [window("primary", "session", "5 hour", 70, -3)]}]
+        text = self.panel()
+        self.assertIn("OpenAI Codex · cached 42m ago", text)
+        self.assertRegex(text, r"~0%  awaiting refresh")
+
+    def test_balance_only_accounts_show_the_amount(self):
+        self.providers = [{"id": "openrouter", "label": "OpenRouter", "state": "OK", "windows": [],
+                           "meters": [{"id": "balance", "label": "Credit balance", "unit": "USD", "remaining": 12.48}]}]
+        self.assertRegex(self.panel(), r"Credit balance +12\.48 USD remaining")
+
+    def test_bars_keep_started_and_unfinished_quotas_distinct(self):
+        for used, filled in ((0, 0), (.4, 1), (50, 10), (99.6, 19), (100, 20)):
+            with self.subTest(used=used):
+                self.assertEqual(panel._bar(used, 20, True).count("#"), filled)
+
+    def test_lines_fit_every_width(self):
+        self.providers[0]["label"] = "Claude 使用量 with a very long account label"
+        for width in range(16, 100):
+            for line in self.panel(width=width).split("\n"):
+                self.assertLessEqual(panel._cells(line), width, (width, line))
+            self.assertIn("38%", self.panel(width=width))
+
+    def test_narrow_terminals_keep_the_whole_forecast(self):
+        text = self.panel(width=40)
+        self.assertRegex(text, r"38%\n +resets 3h49\n +limit in ~1h18m\n")
+
+    def test_color_and_ascii_are_optional(self):
+        self.assertIn("\x1b[31m", self.panel(color=True))
+        self.assertNotIn("\x1b", self.panel())
+        self.providers[1]["windows"][0]["label"] = "Gemini Models · weekly"
+        for width in (0, 24):
+            self.assertTrue(self.panel(ascii_only=True, width=width).isascii())
+
+    def test_control_characters_never_reach_the_terminal(self):
+        self.providers[0]["label"] = "Claude\x1b[2J\nCode"
+        self.providers[0]["windows"][0]["label"] = "5\x1b]0;x\x07 hour"
+        self.assertNotRegex(self.panel(), r"[\x00-\x09\x0b-\x1f\x7f]")
+
+    def test_missing_snapshot_explains_the_next_step(self):
+        self.assertIn("quotacore write", panel.render_panel(color=False, now=NOW))
+
+    def test_cli_prints_the_panel_without_collecting(self):
+        self.panel()
+        stdout = io.StringIO()
+        with redirect_stdout(stdout), patch.object(cli, "collect", side_effect=AssertionError("network")):
+            self.assertEqual(cli.main(["status", "--panel", "--width", "60"]), 0)
+        self.assertIn("Claude Code", stdout.getvalue())
+        self.assertNotIn("\x1b", stdout.getvalue())
+
+    def test_watch_refuses_a_pipe(self):
+        errors = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(errors):
+            self.assertEqual(cli.main(["status", "--watch"]), 2)
+        self.assertIn("--panel", errors.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
+    def test_watch_redraws_new_data_and_restores_the_terminal(self):
+        import pty
+        import select
+        import termios
+
+        now = datetime.now(timezone.utc)
+
+        def write(used):
+            atomic_json(self.root / "snapshot.json", {"generated_at": now.isoformat(), "providers": [
+                {"id": "claude", "label": "Claude Code", "state": "OK",
+                 "windows": [window("five_hour", "session", "5 hour", used, 200, now)]}]})
+
+        def read_until(pattern):
+            seen, deadline = "", time.monotonic() + 15
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], .1)[0]:
+                    try:
+                        seen += os.read(master, 65536).decode("utf-8", "replace")
+                    except OSError:
+                        break
+                if re.search(pattern, seen):
+                    return seen
+            self.fail(f"{pattern!r} not in {seen!r}")
+
+        write(21)
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        before = termios.tcgetattr(slave)
+        process = subprocess.Popen([sys.executable, "-m", "quotacore", "status", "--watch", "1"], cwd=ROOT,
+                                   stdin=slave, stdout=slave, stderr=slave, env={**os.environ, "TERM": "xterm"})
+        try:
+            self.assertIn("\x1b[?1049h", read_until("21%"))
+            write(22)
+            read_until("22%")
+            os.write(master, b"q")
+            read_until(r"\x1b\[\?1049l")
+            self.assertEqual(process.wait(timeout=5), 0)
+            self.assertEqual(termios.tcgetattr(slave), before)
+        finally:
+            process.kill()
+            process.wait()
+            os.close(slave)
+
+
+if __name__ == "__main__":
+    unittest.main()
