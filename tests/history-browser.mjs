@@ -775,6 +775,12 @@ test('Usage history browser behavior', async t => {
       pressed:chart.querySelector('[aria-pressed=true]')?.dataset.day,tabStops:chart.querySelectorAll('[tabindex="0"]').length,
       total:details.querySelector('.history-day-total')?.textContent,
       rows:Object.fromEntries([...details.querySelectorAll('dt')].map(label=>[label.textContent,label.nextElementSibling.textContent])),
+      sources:[...details.querySelectorAll('dl>div')].map(row=>row.querySelector('.history-day-source')?.textContent ?? null),
+      mixed:Boolean(details.querySelector('.history-day-mixed')),
+      namesFit:[...details.querySelectorAll('dt')].every(label=>{
+        const range=document.createRange();range.selectNodeContents(label);
+        return range.getClientRects().length===1;
+      }),
       disabled:buttons.map(button=>button.disabled),focus:document.activeElement.dataset.dayStep,
       width:panel.getBoundingClientRect().width,overflow:body.scrollWidth>body.clientWidth,
       targets:buttons.map(button=>[button.offsetWidth,button.offsetHeight]),
@@ -807,6 +813,9 @@ test('Usage history browser behavior', async t => {
   assert.equal(selected.tabStops,1);
   assert.equal(selected.total,'Total · 20,000 tokens · partial');
   assert.deepEqual(selected.rows,{'Claude Code':'12,000 tokens','OpenAI Codex':'No data','Google Gemini':'8,000 tokens'});
+  assert.deepEqual(selected.sources,['Local logs',null,'Local logs']);
+  assert.equal(selected.mixed,false);
+  assert.equal(selected.namesFit,true);
   assert.deepEqual(selected.disabled,[false,false]);
   assert.equal(selected.width,250);
   assert.equal(selected.overflow,false);
@@ -825,6 +834,10 @@ test('Usage history browser behavior', async t => {
   assert.equal(first.pressed,dates[0]);
   assert.equal(first.total,'Total · 6,000 tokens');
   assert.equal(first.rows['OpenAI Codex'],'0 tokens');
+  assert.deepEqual(first.sources,['Local logs','Account-wide','Local logs']);
+  assert.equal(first.mixed,true);
+  assert.equal(first.fits,true);
+  await capture('day-details-mixed-250px');
   assert.deepEqual(first.disabled,[true,false]);
   assert.equal(first.focus,'1');
   await key(' ','Space',32,' ');

@@ -143,7 +143,7 @@ Choose a layout in **Settings → History**:
 - **Click a card:** expand one card for a 30-day chart and Today / 7d / 30d totals; Enter or Space works too.
 - **Side panel:** an attached panel with a provider selector and Today, 7 days, 30 days, 3 months and 6 months views for token charts. A standalone quota summary keeps its own fixed periods. The arrow remembers the panel's open state.
 
-In the side panel, select a day in a multi-day **All tools** chart to see its total and a per-tool breakdown. Use the Left and Right arrow keys, Home or End to move between days. Empty slots are selectable and show **No data**.
+In the side panel, select a day in a multi-day **All tools** chart to see its total and a per-tool breakdown. Each count is marked **Account-wide** or **Local logs**, and a note appears if the total mixes both. Use the Left and Right arrow keys, Home or End to move between days. Empty slots are selectable and show **No data**.
 
 Claude history comes only from Claude Code logs available on **this computer**, not account-wide activity. **Read Claude Code logs** is off by default and requires Save to enable. It reads local usage records to summarize tokens; it does not store or transmit conversation text or create a separate history database. Aggregated usage metadata is included in the local quota snapshot. Turning permission off stops future reads; refresh replaces the previous snapshot.
 

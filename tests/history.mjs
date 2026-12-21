@@ -91,7 +91,27 @@ test('day details sum reported tokens and distinguish an absent account day from
   tools[2].history.daily.push({date,tokens:101,source:'local',partial:true});
   const fallback = dayDetails(tools,date);
   assert.match(fallback, /Total · 20,101 tokens · partial/);
-  assert.match(fallback, /<dt>OpenAI Codex<\/dt><dd>101 tokens · local only<\/dd>/);
+  assert.match(fallback, /<dt>OpenAI Codex<\/dt><dd>101 tokens · partial<\/dd>/);
+});
+test('day details name the source of each count and flag a total that mixes them',()=>{
+  const dates = ['2026-10-30','2026-10-31','2026-11-01'];
+  const tools = [
+    {id:'claude',history:{scope:'local',missing_days_unknown:true,daily:[{date:dates[0],tokens:5},{date:dates[1],tokens:7}]}},
+    {id:'codex',history:{scope:'account',local:true,daily:[
+      {date:dates[0],tokens:0},{date:dates[1],tokens:9,source:'local'},{date:dates[2],tokens:3},
+    ]}},
+  ];
+  const read = date => {
+    const html = dayDetails(tools,date);
+    return {
+      sources:[...html.matchAll(/<dt>(\w+)<\/dt><dd>[^<]*<\/dd>(?:<dd class="history-day-source">([^<]*)<\/dd>)?/g)]
+        .map(([,name,source])=>[name,source]),
+      mixed:html.includes('Total mixes account-wide and local counts.'),
+    };
+  };
+  assert.deepEqual(read(dates[0]),{sources:[['claude','Local logs'],['codex','Account-wide']],mixed:true},'a measured zero has a source');
+  assert.deepEqual(read(dates[1]),{sources:[['claude','Local logs'],['codex','Local logs']],mixed:false},'the fallback row overrides the account scope');
+  assert.deepEqual(read(dates[2]),{sources:[['claude',undefined],['codex','Account-wide']],mixed:false},'a day without data has no source');
 });
 test('daily chart keeps valid measurements next to malformed rows', () => {
   const history = {scope: 'account', daily: [

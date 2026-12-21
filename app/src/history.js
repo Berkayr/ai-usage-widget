@@ -135,11 +135,13 @@ export function bars(history, days, machines = false, now, selectable = false) {
 export function dayDetails(tools, date) {
   const rows = tools.map(({history})=>dailyRow(history,date,dailyEntries(history).get(date)));
   const format = value => `${value.toLocaleString('en-US')} ${value === 1 ? 'token' : 'tokens'}`;
-  return `<h3>Day details · <time datetime="${esc(date)}">${esc(date)}</time></h3><p class="history-day-total">Total · ${totalLabel(rows,format)}</p><dl>${tools.map((tool,i)=>{
-    const row = rows[i];
-    const value = row.tokens != null && row.source === 'local'
-      ? `${format(number(row.tokens))} · local only` : totalLabel([row],format);
-    return `<div><dt>${esc(tool.label || tool.id)}</dt><dd>${value}</dd></div>`;
+  const sources = rows.map((row,i)=>rowScope(tools[i].history?.scope,row));
+  const mixed = sources.includes('local') && sources.includes('account');
+  return `<h3>Day details · <time datetime="${esc(date)}">${esc(date)}</time></h3><p class="history-day-total">Total · ${totalLabel(rows,format)}</p>${
+    mixed ? '<p class="history-day-mixed">Total mixes account-wide and local counts.</p>' : ''}<dl>${tools.map((tool,i)=>{
+    const source = {local:'Local logs', account:'Account-wide'}[sources[i]];
+    return `<div><dt>${esc(tool.label || tool.id)}</dt><dd>${totalLabel([rows[i]],format)}</dd>${
+      source ? `<dd class="history-day-source">${source}</dd>` : ''}</div>`;
   }).join('')}</dl>`;
 }
 
@@ -291,13 +293,17 @@ function providerDetails(provider, settings, days, panel, now) {
     (tokenHistory ? details(provider.history, settings, days, panel, now) : '');
 }
 
+function rowScope(scope, row) {
+  if (!hasTokenCount(row.tokens)) return null;
+  return scope === 'local' || row.source === 'local' ? 'local' : scope === 'account' ? 'account' : null;
+}
 export function combinedDailyScope(series) {
   let local = false, account = false;
   for (const {scope, rows} of series) {
     for (const row of rows) {
-      if (!hasTokenCount(row.tokens)) continue;
-      if (scope === 'local' || row.source === 'local') local = true;
-      else if (scope === 'account') account = true;
+      const source = rowScope(scope,row);
+      if (source === 'local') local = true;
+      else if (source === 'account') account = true;
       if (local && account) return 'Local + account';
     }
   }
