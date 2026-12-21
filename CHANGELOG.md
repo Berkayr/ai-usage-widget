@@ -453,9 +453,9 @@ Notable changes are recorded here.
 * update for 10 themes, new sizes and settings layout ([c5dacad](https://github.com/Berkayr/ai-usage-widget/commit/c5dacad8fb32a576c43dfb9b196be5b2563490d6))
 * update settings categories and Pastel Pink theme ([5bdb11a](https://github.com/Berkayr/ai-usage-widget/commit/5bdb11a60bf44425c262d64006b255dcf95a094d))
 
-## [Unreleased]
+### Historical notes from the v0.1.0 tag
 
-### Added
+#### Added
 
 - Settings widget picker with monitor selection, naming, category resets, inline removal, shared-field notes, and Save/Revert across all widgets.
 - Optional per-widget settings records with validated monitor placement, inherited display overrides and widget-aware load/save commands.
@@ -472,14 +472,14 @@ Notable changes are recorded here.
 - Provider opt-in, palette editing/import/export, layout and placement settings.
 - Panel integration sources for Plasma, GNOME Shell, Waybar, Polybar and i3blocks.
 
-### Fixed
+#### Fixed
 
 - Additional widgets keep their own corner, position lock and screen reservations on Linux and Windows.
 - Match KDE blur corners to the theme radius for Portrait, Landscape and Square without changing the input mask.
 
 - Prefer the ext background-effect protocol on newer KWin sessions and restrict Wayland/X11 blur to the shared window shape mask.
 
-### Changed
+#### Changed
 
 - Route widget commands, native shape/blur/placement state, window geometry files and frontend preferences by widget identity while retaining legacy main files and Main taskbar behavior.
 
