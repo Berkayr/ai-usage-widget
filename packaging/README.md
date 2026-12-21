@@ -20,7 +20,7 @@ python3 -m venv .venv
 
 In panel config examples, replace `python3` with the absolute `.venv/bin/python` path, or use a distribution package that installs quotacore for system Python. In GNOME's extension argv an absolute path is required; shell aliases and `~` are not expanded. Do not use pip to override distribution-managed Python packages.
 
-Run `python3 -m quotacore daemon --interval 300` with the same interpreter to keep the shared snapshot fresh when the widget is closed. Panel readers only read `snapshot.json`; they do not call providers or touch credentials. `QUOTACORE_HOME` overrides the state directory; otherwise it is `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Configure the writer and panels to use the same directory.
+Run `python3 -m quotacore daemon --interval 300` with the same interpreter to keep the shared snapshot fresh when the widget is closed. Panel readers only read `snapshot.json`; they do not call providers or touch credentials. `QUOTACORE_HOME` overrides the state directory (use an absolute path, because each command resolves a relative one from its own working directory); otherwise it is `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Configure the writer and panels to use the same directory.
 
 Gemini passive reads never start agy. Run `python3 -m quotacore refresh-gemini` explicitly to write quotacore's own Gemini cache, then `python3 -m quotacore write`; or feed agy's status-line hook into `python3 -m quotacore hook agy`. No dependency on a personal script or `~/.cache/gemini-kota.json` exists. On Linux graphical launchers, agy is also discovered under `~/.local/bin` when absent from PATH.
 
