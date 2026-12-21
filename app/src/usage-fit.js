@@ -72,7 +72,10 @@ export function fitUsage(root) {
     delete card.dataset.usageInlineReset;
     card.style.removeProperty('padding-bottom');
     card.style.removeProperty('padding-inline');
-    for (const plan of card.querySelectorAll('.plan')) plan.style.removeProperty('visibility');
+    for (const plan of card.querySelectorAll('.plan')) {
+      delete plan.dataset.usagePlan;
+      plan.style.removeProperty('visibility');
+    }
     if (document.documentElement.dataset.shape === 'portrait') {
       card.style.removeProperty('min-height');
       card.style.removeProperty('max-height');
@@ -129,6 +132,45 @@ export function fitUsage(root) {
   const padding = parseFloat(getComputedStyle(root).paddingBottom);
   if (debt > 0 && debt <= padding) root.style.paddingBottom = `${padding - debt}px`;
   fitHeader(root.closest('.widget'));
+  cards.forEach(restorePlan);
+}
+
+function restorePlan(card) {
+  if (!card.dataset.usageCompact && !card.dataset.usageStacked) return;
+  const plan = card.querySelector('.plan:not(.reset-credit-badge)');
+  if (!plan || card.dataset.usageMetadata === 'hidden') return;
+  const heading = plan.closest('.provider-heading');
+  const elements = [card, ...card.querySelectorAll('*')].filter(el => el !== plan);
+  const geometry = el => {
+    const {x, y, width, height} = el.getBoundingClientRect();
+    return [x, y, width, height, el.clientWidth, el.clientHeight, el.scrollWidth, el.scrollHeight];
+  };
+  const before = elements.map(geometry);
+  plan.dataset.usagePlan = 'true';
+  const visibility = plan.style.visibility;
+  plan.style.removeProperty('visibility');
+  const box = plan.getBoundingClientRect();
+  const inside = el => {
+    const bounds = el.getBoundingClientRect();
+    return box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
+  };
+  const overlaps = rect => box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+  const range = document.createRange();
+  range.selectNodeContents(plan);
+  const text = range.getBoundingClientRect();
+  const style = getComputedStyle(plan);
+  const clipped = text.left < box.left + parseFloat(style.borderLeftWidth)
+    || text.right > box.right - parseFloat(style.borderRightWidth);
+  const collision = [...card.querySelectorAll('h2,.provider-name,.status-badge,.service-badge,.heading-reset,.reset,.reset-credit-badge,.reset-credit-line')].some(el => {
+    range.selectNodeContents(el);
+    return overlaps(el.getBoundingClientRect()) || [...range.getClientRects()].some(overlaps);
+  });
+  // Keep the badge only when every other fitted box and its overflow stay unchanged.
+  if (!box.width || !box.height || boxOverflows(plan) || clipped || !inside(plan.parentElement) || !inside(heading) || !inside(card) || collision
+      || elements.some((el, i) => geometry(el).some((value, j) => value !== before[i][j]))) {
+    delete plan.dataset.usagePlan;
+    plan.style.visibility = visibility;
+  }
 }
 
 // Native resizing uses the shared geometry even in a short viewport.

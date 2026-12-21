@@ -7,6 +7,52 @@ import {browser} from './helpers/browser.mjs';
 const sample = JSON.parse(await readFile(new URL('../docs/tools/fixtures/quotas.json', import.meta.url)));
 const sampleTime = Date.parse(sample.generated_at);
 
+test('Compact portrait cards restore a whole plan only when the fitted heading has room', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 340, height: 760, deviceScaleFactor: 1, mobile: false});
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `Date.now = () => ${sampleTime}`});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  const results = await b.call(async function (snapshot) {
+    const api = window.__AI_USAGE_DEMO__;
+    await api.setSettings({theme: 'liquid-glass', shape: 'portrait', sizeMode: 'fixed',
+      sizePreset: 'Medium', fineTune: 82, quoteEnabled: true});
+    const results = [];
+    for (const plan of ['Pro', 'An exceptionally long fictional subscription plan that cannot fit in this heading']) {
+      await api.setSnapshot({...snapshot, providers: snapshot.providers.map(provider =>
+        provider.id === 'claude' ? {...provider, plan} : provider)});
+      const card = document.querySelector('[data-provider=claude]');
+      const badge = card.querySelector('.plan:not(.reset-credit-badge)');
+      const geometry = () => [card, ...card.querySelectorAll('*:not(.plan)')].map(el => {
+        const {x, y, width, height} = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return [x, y, width, height, style.fontSize, style.padding, el.scrollWidth, el.scrollHeight];
+      });
+      const visible = badge.checkVisibility({visibilityProperty: true});
+      const whole = badge.scrollWidth <= badge.clientWidth && badge.scrollHeight <= badge.clientHeight;
+      const box = badge.getBoundingClientRect();
+      const heading = badge.closest('.provider-heading');
+      const bounds = heading.getBoundingClientRect();
+      const clear = !visible || (box.top >= bounds.top && box.bottom <= bounds.bottom
+        && box.left >= bounds.left && box.right <= bounds.right
+        && [...heading.querySelectorAll('h2,.status-badge,.service-badge,.heading-reset')].every(el => {
+          const other = el.getBoundingClientRect();
+          return box.right <= other.left || box.left >= other.right || box.bottom <= other.top || box.top >= other.bottom;
+        }));
+      const before = geometry();
+      badge.style.display = 'none';
+      const unchanged = JSON.stringify(before) === JSON.stringify(geometry());
+      badge.style.removeProperty('display');
+      results.push({compact: card.dataset.usageCompact, visible, whole, clear, unchanged});
+    }
+    return results;
+  }, sample);
+  assert.deepEqual(results, [
+    {compact: 'true', visible: true, whole: true, clear: true, unchanged: true},
+    {compact: 'true', visible: false, whole: true, clear: true, unchanged: true},
+  ]);
+});
+
 test('Crisp keeps reset credit text within the padded card interior', async t => {
   const b = await browser();
   t.after(() => b.close());
