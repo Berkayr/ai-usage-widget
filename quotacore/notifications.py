@@ -76,14 +76,23 @@ def _window_visible(widgets, provider_id, pool, extra):
     return False
 
 
-def _visible_windows(snapshot, settings, now):
+def _visibility(settings):
     raw_hidden = settings.get("hiddenProviders")
     hidden = raw_hidden if isinstance(raw_hidden, list) else []
     widgets = list(_widget_visibility(settings))
+
+    def visible(provider_id, pool, extra):
+        return (provider_id not in hidden and f"{provider_id}~{pool}" not in hidden
+                and _window_visible(widgets, provider_id, pool, extra))
+    return visible
+
+
+def _visible_windows(snapshot, settings, now):
+    visible = _visibility(settings)
     for provider in _objects(snapshot.get("providers")):
         provider_id = provider.get("id")
         if (not isinstance(provider_id, str) or provider_id not in METADATA
-                or provider_id in hidden or provider.get("state") != "OK" or _unreliable(provider)):
+                or provider.get("state") != "OK" or _unreliable(provider)):
             continue
         provider_stamp = _date(provider.get("captured_at") or provider.get("last_success_at"))
         if not _fresh(provider_stamp, now):
@@ -91,8 +100,8 @@ def _visible_windows(snapshot, settings, now):
         account = account_key(provider)
         for window in _objects(provider.get("windows")):
             pool = _pool(provider, window)["id"]
-            extra = pool != "main" or window.get("hidden_by_default") or window.get("limit_extra")
-            if f"{provider_id}~{pool}" in hidden or not _window_visible(widgets, provider_id, pool, extra):
+            extra = bool(pool != "main" or window.get("hidden_by_default") or window.get("limit_extra"))
+            if not visible(provider_id, pool, extra):
                 continue
             used = _sample_number(window.get("used_percent"))
             captured = _date(window["captured_at"]) if "captured_at" in window else provider_stamp
@@ -105,7 +114,7 @@ def _visible_windows(snapshot, settings, now):
             if provider_id == "claude" and pool == "main":
                 identity = CLAUDE_WINDOW_ALIASES.get(identity, identity)
             key = identity_digest(provider_id, pool, identity, account)
-            yield key, provider_id, window, used, captured, reset
+            yield key, (provider_id, pool, extra), window, used, captured, reset
 
 
 def _window_label(window, length):
@@ -190,34 +199,49 @@ def _evaluate(window, used, captured, reset, prior, options, now):
              "fired": sorted(fired), "pending_100": pending}
     if past_deadline and reset is None and old_used is not None:
         state["pre_reset_used"] = old_used
-    return events, state, length
+    return events, state, length, rolled
 
 
 def decide(previous, snapshot, settings, now):
     """Return events and next state without modifying any input. Pass local, aware time."""
+    events, state, _ = _decide(previous, snapshot, settings, now)
+    return [event for event, _ in events], state
+
+
+def _decide(previous, snapshot, settings, now):
+    """Pair each event with its limit, and return the limits that entered a new period."""
     options = _object(settings.get("notifications"))
     if options.get("enabled") is not True or not _fresh(_date(snapshot.get("generated_at")), now):
-        return [], previous
-    events, state, seen = [], dict(previous), set()
-    for key, provider, window, used, captured, reset in _visible_windows(snapshot, settings, now):
+        return [], previous, set()
+    events, state, seen, renewed = [], dict(previous), set(), set()
+    for key, card, window, used, captured, reset in _visible_windows(snapshot, settings, now):
         if key in seen:
             continue
         seen.add(key)
         result = _evaluate(window, used, captured, reset, _object(previous.get(key)), options, now)
         if result is None:
             continue
-        selected, state[key], length = result
+        selected, state[key], length, rolled = result
+        if rolled:
+            renewed.add(key)
         for kind, level in selected:
-            event = {"provider": METADATA[provider]["label"], "window": _window_label(window, length),
+            event = {"provider": METADATA[card[0]]["label"], "window": _window_label(window, length),
                      "used_percent": used, "resets_at": reset.astimezone(timezone.utc).isoformat() if reset else None,
                      "kind": kind}
             if level is not None:
                 event["level"] = level
-            events.append(event)
+            events.append((event, {"limit": key, "card": card}))
     if seen and state.pop(RECOVERING, False):
         # Both copies were lost. Establish a fresh baseline without replaying alerts.
         events = []
-    return events, state
+    return events, state, renewed
+
+
+def _current_deliveries(pending, visible, renewed):
+    """Drop queued alerts about a finished period or a limit hidden in every widget."""
+    return {key: entry for key, entry in _object(pending).items()
+            if not isinstance(entry, dict) or "limit" not in entry
+            or (entry["limit"] not in renewed and visible(*entry["card"]))}
 
 
 def _revision(state):
@@ -275,7 +299,9 @@ def record_refresh(snapshot, now):
     try:
         with file_lock(path):
             previous = _previous(path)
-            events, state = decide(previous, snapshot, settings, now)
+            events, state, renewed = _decide(previous, snapshot, settings, now)
+            if PENDING in state:
+                state = dict(state, **{PENDING: _current_deliveries(state[PENDING], _visibility(settings), renewed)})
             if events:
                 pending = dict(_object(state.get(PENDING)))
                 options = _object(settings.get("notifications"))
@@ -283,13 +309,13 @@ def record_refresh(snapshot, now):
                 if _object(options.get("webhook")).get("enabled") is True:
                     channels.append("webhook")
                 target = _webhook_target_id() if "webhook" in channels else None
-                for event in events:
-                    pending[uuid4().hex] = {"event": event, "channels": channels,
+                for event, source in events:
+                    pending[uuid4().hex] = {"event": event, "channels": channels, **source,
                                             **({"webhook_target": target} if target else {})}
                 state[PENDING] = pending
             if state != previous:
                 _write_state(path, state)
-            return events
+            return [event for event, _ in events]
     except OSError:
         print("Unable to update notification state.", file=sys.stderr)
         return []

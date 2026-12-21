@@ -354,6 +354,47 @@ class StorageTests(unittest.TestCase):
                 self.assertEqual([call.args[0]["level"] for call in desktop.call_args_list], [70, 90])
                 self.assertEqual(pending_events(), [])
 
+    def pending_retries(self, *followup, **changes):
+        """Fail one webhook alert at 100%, then return what desktop and webhook get after later refreshes."""
+        start = datetime.now().astimezone()
+        end = start + timedelta(minutes=5)
+        opts = settings(webhook={"enabled": True}, thresholds=[100], forecast=False)
+        for path in self.root.glob("notification-*"):
+            path.unlink()
+        (self.root / "settings.json").write_text(json.dumps(opts))
+        with patch.object(delivery, "send_desktop", return_value=True) as desktop, \
+                patch.object(delivery, "_webhook_target", return_value=("https://example.test", None)), \
+                patch.object(delivery, "send_webhook", return_value=False) as webhook:
+            record_refresh(snapshot(start, 60, reset=end), start)
+            record_refresh(snapshot(start, 100, reset=end), start)
+            delivery.deliver(pending_events())
+            desktop.reset_mock()
+            webhook.reset_mock()
+            (self.root / "settings.json").write_text(json.dumps(opts | changes))
+            for minutes, used, reset in followup:
+                now = start + timedelta(minutes=minutes)
+                record_refresh(snapshot(now, used, reset=end + timedelta(minutes=reset)), now)
+            delivery.deliver(pending_events())
+            return [[call.args[-1]["kind"] for call in channel.call_args_list] for channel in (desktop, webhook)]
+
+    def test_new_period_drops_undelivered_alerts_of_the_old_one(self):
+        self.assertEqual(self.pending_retries((4, 100, 0)), [[], ["threshold"]])
+        self.assertEqual(self.pending_retries((6, 2, 300)), [["reset"], ["reset"]])
+        # The deadline moved before it passed, so the reading still belongs to the same period.
+        self.assertEqual(self.pending_retries((4, 100, 60), (6, 100, 60)), [[], ["threshold"]])
+
+    def test_hiding_a_limit_everywhere_drops_its_undelivered_alerts(self):
+        hidden = {"limitVisibility": {"claude/main": False}}
+        shown = {"limitVisibility": {"claude/main": True}}
+        for changes, expected in (
+                (hidden, []),
+                ({"hiddenProviders": ["claude"]}, []),
+                ({"hiddenProviders": ["claude~main"]}, []),
+                (hidden | {"widgets": [{"overrides": shown}]}, ["threshold"]),
+                (shown, ["threshold"])):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.pending_retries((1, 100, 0), **changes), [[], expected])
+
     def test_live_refresh_can_alert_after_clock_rewind_without_replacing_newer_snapshot(self):
         end = NOW + timedelta(hours=5)
         (self.root / "settings.json").write_text(json.dumps(settings()))
