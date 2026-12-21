@@ -7,7 +7,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 IDS = ("claude", "codex", "gemini", "copilot", "openrouter", "deepseek", "jetbrains", "zai", "moonshot", "siliconflow", "openai_admin", "anthropic_admin")
 DEFAULT_ORDER = list(IDS)
@@ -120,17 +120,24 @@ def read_json_store(path: Path) -> dict[str, Any]:
         return {}
 
 
-def update_secret(key: str, value: str | None) -> None:
+def update_secrets(change: Callable[[dict[str, Any]], None]) -> None:
     path = config_dir() / "secrets.json"
     with file_lock(path):
         values = read_json_store(path)
         if not all(isinstance(item, str) for item in values.values()):
             raise ValueError("Expected string keys")
+        change(values)
+        atomic_json(path, values)
+
+
+def update_secret(key: str, value: str | None) -> None:
+    def replace(values: dict[str, Any]) -> None:
         if value is None:
             values.pop(key, None)
         else:
             values[key] = value
-        atomic_json(path, values)
+
+    update_secrets(replace)
 
 
 def _config_int(value: Any, default: int) -> int:

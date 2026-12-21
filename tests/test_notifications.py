@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from quotacore import __main__ as cli
 from quotacore import notification_delivery as delivery
-from quotacore.notifications import KINDS, STATE_FILE, decide, record_refresh
+from quotacore.notifications import KINDS, STATE_FILE, decide, pending_events, record_refresh
 
 NOW = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
 
@@ -238,7 +238,7 @@ class StorageTests(unittest.TestCase):
             initial = []
             cli.write_snapshot(initial)
             with patch.object(delivery, "send_desktop", return_value=True) as desktop, \
-                    patch.object(delivery, "saved_webhook", return_value="https://example.test"), \
+                    patch.object(delivery, "_webhook_target", return_value=("https://example.test", None)), \
                     patch.object(delivery, "send_webhook", side_effect=[False, True, True, True]) as webhook:
                 self.assertFalse(delivery.deliver(initial)["results"]["webhook"])
                 retry = []
@@ -295,7 +295,10 @@ class StorageTests(unittest.TestCase):
         path.write_text('{"claude":"other-key"}')
         self.assertTrue(delivery.set_webhook(url))
         self.assertFalse(delivery.set_webhook("http://example.test/rejected"))
-        self.assertEqual(json.loads(path.read_text()), {"claude": "other-key", delivery.WEBHOOK_KEY: url})
+        saved = json.loads(path.read_text())
+        target = saved.pop(delivery.WEBHOOK_TARGET_KEY)
+        self.assertEqual(saved, {"claude": "other-key", delivery.WEBHOOK_KEY: url})
+        self.assertNotIn("hidden", target)
         if os.name != "nt":
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         output = io.StringIO()
@@ -314,6 +317,42 @@ class StorageTests(unittest.TestCase):
             self.assertIn("test webhook notification failed", stderr.getvalue())
         self.assertTrue(delivery.set_webhook(None))
         self.assertEqual(json.loads(path.read_text()), {"claude": "other-key"})
+
+    def test_pending_webhook_alert_stays_with_its_destination(self):
+        first, second = "https://first.test/a", "https://second.test/b"
+        changes = {
+            "same URL saved again": ([first], [(first, 70), (first, 70), (first, 90)]),
+            "replaced": ([second], [(first, 70), (second, 90)]),
+            "removed, then replaced": ([None, second], [(first, 70), (second, 90)]),
+        }
+        (self.root / "settings.json").write_text(json.dumps(settings(forecast=False, webhook={"enabled": True})))
+        now = datetime.now().astimezone()
+        end = now + timedelta(hours=1)
+        for name, (urls, expected) in changes.items():
+            with self.subTest(name):
+                for path in self.root.glob("notification-*"):
+                    path.unlink()
+                delivery.set_webhook(None)
+                self.assertTrue(delivery.set_webhook(first))
+                sent = []
+
+                def send(url, _kind, event):
+                    sent.append((url, event["level"]))
+                    return len(sent) > 1
+
+                with patch.object(delivery, "send_desktop", return_value=True) as desktop, \
+                        patch.object(delivery, "send_webhook", side_effect=send):
+                    record_refresh(snapshot(now, 60, reset=end), now)
+                    record_refresh(snapshot(now, 72, reset=end), now)
+                    delivery.deliver(pending_events())
+                    self.assertNotIn("first.test", (self.root / STATE_FILE).read_text())
+                    for url in urls:
+                        self.assertTrue(delivery.set_webhook(url))
+                    record_refresh(snapshot(now, 91, reset=end), now)
+                    delivery.deliver(pending_events())
+                self.assertEqual(sorted(sent), sorted(expected))
+                self.assertEqual([call.args[0]["level"] for call in desktop.call_args_list], [70, 90])
+                self.assertEqual(pending_events(), [])
 
     def test_live_refresh_can_alert_after_clock_rewind_without_replacing_newer_snapshot(self):
         end = NOW + timedelta(hours=5)

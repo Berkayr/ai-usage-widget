@@ -8,10 +8,11 @@ import subprocess
 import sys
 import threading
 from urllib import error, parse, request
+from uuid import uuid4
 from xml.sax.saxutils import escape
 
-from .notifications import KINDS, _quiet, acknowledge, desktop_settings, dry_run, pending_deliveries
-from .paths import atomic_json, config_dir, data_path, file_lock, read_json_store, update_secret
+from .notifications import KINDS, WEBHOOK_TARGET_KEY, _quiet, acknowledge, desktop_settings, dry_run, pending_deliveries
+from .paths import atomic_json, config_dir, data_path, file_lock, read_json_store, update_secrets
 from .providers.common import NoRedirect, close_error
 
 WEBHOOK_KEY = "notification_webhook"
@@ -33,21 +34,33 @@ def valid_webhook_url(url):
         return False
 
 
-def saved_webhook():
-    path = config_dir() / "secrets.json"
+def _webhook_target():
+    """Return the saved URL with the opaque id of the destination it belongs to."""
     try:
-        data = read_json_store(path)
+        data = read_json_store(config_dir() / "secrets.json")
         url = data.get(WEBHOOK_KEY)
-        return url if valid_webhook_url(url) else None
+        return url if valid_webhook_url(url) else None, data.get(WEBHOOK_TARGET_KEY)
     except (OSError, ValueError, RecursionError):
-        return None
+        return None, None
+
+
+def saved_webhook():
+    return _webhook_target()[0]
 
 
 def set_webhook(url):
     if url is not None and not valid_webhook_url(url):
         return False
     try:
-        update_secret(WEBHOOK_KEY, url)
+        def replace(values):
+            # Pending alerts carry this id, so a new destination never receives the old one's alerts.
+            if url is None:
+                values.pop(WEBHOOK_KEY, None)
+                values.pop(WEBHOOK_TARGET_KEY, None)
+            elif url != values.get(WEBHOOK_KEY):
+                values.update({WEBHOOK_KEY: url, WEBHOOK_TARGET_KEY: uuid4().hex})
+
+        update_secrets(replace)
         return True
     except (OSError, ValueError, RecursionError):
         return False
@@ -217,13 +230,15 @@ def _failures(results):
 def _deliver_pending(events, settings, desktop_only):
     webhook = settings.get("webhook")
     webhook_enabled = isinstance(webhook, dict) and webhook.get("enabled") is True
-    url = saved_webhook() if webhook_enabled else None
     ids = list(dict.fromkeys(event["_id"] for event in events if isinstance(event.get("_id"), str)))
     results = {}
     quiet = _quiet(settings, datetime.now().astimezone())
     # Serialize transport across collectors without holding the observation lock during I/O.
     with file_lock(data_path("notification-worker")):
-        for key, entry in pending_deliveries(ids):
+        deliveries = pending_deliveries(ids)
+        # Read the destination after the queue: an alert that does not match belongs to an earlier one.
+        url, target = _webhook_target() if webhook_enabled else (None, None)
+        for key, entry in deliveries:
             event = entry["event"]
             if desktop_only:
                 channels = [name for name in entry["channels"] if name == "desktop"]
@@ -233,7 +248,7 @@ def _deliver_pending(events, settings, desktop_only):
                 if settings.get("enabled") is not True or settings.get(event["kind"]) is not True:
                     acknowledge(key, channel)
                     continue
-                if channel == "webhook" and not webhook_enabled:
+                if channel == "webhook" and (not webhook_enabled or entry.get("webhook_target") != target):
                     acknowledge(key, channel)
                     continue
                 if quiet:

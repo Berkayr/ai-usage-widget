@@ -7,7 +7,7 @@ from uuid import uuid4
 from .forecast import MAX_MINUTES, _objects, _sample_number
 from .limit_meters import _pool
 from .pace import _date, window_length
-from .paths import atomic_json, data_path, desktop_settings, file_lock, read_json_store
+from .paths import atomic_json, config_dir, data_path, desktop_settings, file_lock, read_json_store
 from .providers import METADATA
 from .schema import CLAUDE_WINDOW_ALIASES, account_key, identity_digest
 
@@ -15,6 +15,7 @@ STATE_FILE = "notification-state.json"
 PENDING = "_pending"
 REVISION = "_revision"
 RECOVERING = "_recovering"
+WEBHOOK_TARGET_KEY = "notification_webhook_target"
 MAX_AGE = timedelta(minutes=10)
 KINDS = ("threshold", "forecast", "reset", "use_or_lose")
 SAFE_WINDOW_LABELS = {
@@ -259,6 +260,13 @@ def _write_state(path, state):
     atomic_json(path, update)
 
 
+def _webhook_target_id():
+    try:
+        return read_json_store(config_dir() / "secrets.json").get(WEBHOOK_TARGET_KEY)
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
 def record_refresh(snapshot, now):
     settings = desktop_settings()
     if _object(settings.get("notifications")).get("enabled") is not True:
@@ -274,8 +282,10 @@ def record_refresh(snapshot, now):
                 channels = ["desktop"]
                 if _object(options.get("webhook")).get("enabled") is True:
                     channels.append("webhook")
+                target = _webhook_target_id() if "webhook" in channels else None
                 for event in events:
-                    pending[uuid4().hex] = {"event": event, "channels": channels}
+                    pending[uuid4().hex] = {"event": event, "channels": channels,
+                                            **({"webhook_target": target} if target else {})}
                 state[PENDING] = pending
             if state != previous:
                 _write_state(path, state)
