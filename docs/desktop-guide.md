@@ -204,7 +204,8 @@ If the OpenAI or Anthropic spend refresh fails, the stale total can come from an
 
 The command queue is experimental and available only on Linux. Add jobs from the
 command line, for example with
-`python3 -m quotacore queue add -- codex exec "Review the tests"`.
+`quotacore queue add -- codex exec "Review the tests"` after a DEB or RPM
+install. From a source checkout, use `python3 -m quotacore` instead of `quotacore`.
 **Settings → Queue** shows read-only job status.
 
 Run the worker as the user who added the jobs. It runs each command from the

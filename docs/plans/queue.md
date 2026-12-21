@@ -4,7 +4,9 @@
 
 Enable Claude or Codex tracking first and keep the existing snapshot collector
 running. From the project directory, add a command with
-`python3 -m quotacore queue add --provider codex --when reset -- codex exec "Review the tests"`.
+`quotacore queue add --provider codex --when reset -- codex exec "Review the tests"`.
+DEB and RPM packages install the `quotacore` command; from a source checkout,
+use `python3 -m quotacore` instead.
 Codex and `reset` are the defaults. Quote a percentage rule such as
 `--when 'percent<80'` to protect the angle bracket from the calling shell.
 
