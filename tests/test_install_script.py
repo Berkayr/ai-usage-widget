@@ -66,8 +66,8 @@ class InstallScriptTests(unittest.TestCase):
         self.assertFalse((self.home / ".local/share/icons/hicolor/128x128/apps/ai-usage.svg").exists())
         self.assertFalse((self.home / ".local/share/icons/hicolor/128x128/apps/ai-usage.png").exists())
 
-    def launch_from_menu(self, home, fuse):
-        """Install a fixture under home and open its entry with a real desktop reader."""
+    def install_launch_fixture(self, home, fuse):
+        """Install an app under home that records how it was started."""
         marker = self.root / "launch.json"
         marker.unlink(missing_ok=True)
         name = "linux-x86_64-ai-usage_0.1.0_amd64.AppImage"
@@ -84,10 +84,15 @@ class InstallScriptTests(unittest.TestCase):
         env = {**self.env, "HOME": str(home)}
         result = subprocess.run(["sh", str(SCRIPT), "--from-dir", str(self.source)], env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        return result, env, marker, home / ".local/bin/ai-usage.AppImage"
+
+    def launch_from_menu(self, home, fuse):
+        """Open the installed entry with a real desktop reader."""
+        _, env, marker, app = self.install_launch_fixture(home, fuse)
         subprocess.run(["gio", "launch", str(home / ".local/share/applications/ai-usage.desktop")], env=env, check=True, capture_output=True)
         for _ in range(100):
             if marker.exists() and marker.read_text():
-                return json.loads(marker.read_text()), home / ".local/bin/ai-usage.AppImage"
+                return json.loads(marker.read_text()), app
             time.sleep(0.05)
         self.fail(f"menu entry did not start the app under {home!r}")
 
@@ -97,6 +102,18 @@ class InstallScriptTests(unittest.TestCase):
             for fuse in (True, False):
                 with self.subTest(label=label, fuse=fuse):
                     (argv, extract), app = self.launch_from_menu(self.root / "homes" / label, fuse)
+                    self.assertEqual(argv, [str(app)])
+                    self.assertEqual(extract, None if fuse else "1")
+
+    def test_printed_terminal_command_starts_app_like_the_menu_entry(self):
+        for label in ("normal", "with space", "dollar$HOME", "quo'te", 'dou"ble', "back\\slash"):
+            for fuse in (True, False):
+                with self.subTest(label=label, fuse=fuse):
+                    result, env, marker, app = self.install_launch_fixture(self.root / "terminal" / label, fuse)
+                    command = next(line.strip() for line in result.stdout.splitlines() if line.startswith("  "))
+                    ran = subprocess.run(["sh", "-c", command], env=env, text=True, capture_output=True)
+                    self.assertEqual(ran.returncode, 0, ran.stderr)
+                    argv, extract = json.loads(marker.read_text())
                     self.assertEqual(argv, [str(app)])
                     self.assertEqual(extract, None if fuse else "1")
 

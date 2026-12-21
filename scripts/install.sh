@@ -96,10 +96,14 @@ main() {
       fi
       # env avoids a second shell parse and GIO's literal lookup of argv[0], which fails on %%.
       EXEC_LINE=\"$(printf '%s' "$BIN_DIR/ai-usage.AppImage" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')\"
-      if ldconfig -p 2>/dev/null | grep -q 'libfuse.so.2'; then EXEC_LINE="env $EXEC_LINE"; else EXEC_LINE="env APPIMAGE_EXTRACT_AND_RUN=1 $EXEC_LINE"; fi
+      if ldconfig -p 2>/dev/null | grep -q 'libfuse.so.2'; then RUN_ENV=; else RUN_ENV='APPIMAGE_EXTRACT_AND_RUN=1 '; fi
+      EXEC_LINE="env $RUN_ENV$EXEC_LINE"
       { printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=AI Usage' "Exec=$EXEC_LINE"; [ -z "$ICON_LINE" ] || printf '%s\n' "$ICON_LINE"; printf '%s\n' 'Categories=Utility;' 'Terminal=false'; } > "$DESKTOP_DIR/ai-usage.desktop"
       chmod 644 "$DESKTOP_DIR/ai-usage.desktop"
-      echo "AI Usage is installed. Open it from your app menu (AI Usage) or run: $BIN_DIR/ai-usage.AppImage. Uninstall with: curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall."
+      echo "AI Usage is installed. Open it from your app menu (AI Usage) or run:"
+      # $HOME stays literal so the command survives pasting whatever the home path contains.
+      printf '  %s"$HOME/.local/bin/ai-usage.AppImage"\n' "$RUN_ENV"
+      echo "Uninstall with: curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall."
       ;;
   esac
 }
