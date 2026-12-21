@@ -362,7 +362,8 @@ quota windows and pools. Averages include only measured days, and gaps display
 available daily peaks and shows a difference in percentage points when both
 weeks have data. A streak counts consecutive days with a positive measured
 peak and can end today or yesterday. **Daily peaks** always shows the last 14
-local dates, newest first.
+local dates, from oldest on the left to newest on the right. Keyboard focus
+starts on the newest day.
 
 A late reading can update its capture day's peak without replacing the current
 reading. Out-of-order readings count only within the last 90 minutes and when
