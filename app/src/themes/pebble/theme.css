@@ -20,6 +20,7 @@
 :root[data-theme=pebble] #widget.widget > footer.footer {display:none}
 
 :root[data-theme=pebble]:is([data-shape=square],[data-shape=landscape]) .widget .provider-heading {padding:.25rem}
+:root[data-theme=pebble][data-shape=pill] .widget .provider-heading {padding:0}
 
 :root[data-theme=pebble] .widget .segments {flex-shrink:0}
 :root[data-theme=pebble][data-color-mode=mono] .widget .segments::before {background:var(--textPrimary);box-shadow:none}

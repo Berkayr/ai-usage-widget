@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {RESET_CREDIT_METER_ID} from '../app/src/limits.js';
+import {fittedGeometry, normalizeSize} from '../app/src/sizing.js';
 import {browser} from './helpers/browser.mjs';
 
 const sample = JSON.parse(await readFile(new URL('../docs/tools/fixtures/quotas.json', import.meta.url)));
@@ -311,6 +312,41 @@ test('Quote navigation has 24px targets and Pill hides the quote even when enabl
   });
   assert.ok(controls.targets.length === 2 && controls.targets.flat().every(size => size >= 24));
   assert.ok(controls.moved && controls.hidden);
+});
+
+test('Pill cards show whole names and percentages beside the All limits button', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  const monitor = {name: 'fixture', x: 0, y: 0, width: 1536, height: 960, scale: 1.25, primary: true, detectedBottom: 44};
+  const providers = sample.providers.filter(p => ['claude', 'codex', 'gemini'].includes(p.id));
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  for (const size of [{sizePreset: 'Small', fineTune: 82, sizeMode: 'screen'}, {sizePreset: 'Medium', fineTune: 100, sizeMode: 'fixed'}]) {
+    for (const theme of ['system', 'dot-matrix', 'pastel', 'pebble']) {
+      const settings = {...size, theme, shape: 'pill', fitFraction: 1, fitHeight: true, position: 'Free',
+        showExtraWindows: true, historyEnabled: false, linux: {layer: 'bottom', margin: 23, monitor: monitor.name}};
+      const {width, height} = fittedGeometry(normalizeSize(settings), 3, monitor, 'linux');
+      await b.cdp('Emulation.setDeviceMetricsOverride',
+        {width: Math.round(width), height: Math.round(height), deviceScaleFactor: 1, mobile: false});
+      const layout = await b.call(async function (settings, snapshot, monitor) {
+        const api = window.__AI_USAGE_DEMO__;
+        await api.setWorkArea([monitor], 'linux');
+        await api.setSettings(settings);
+        await api.setSnapshot(snapshot);
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const list = document.querySelector('.provider-list');
+        const range = document.createRange();
+        return {button: Boolean(document.querySelector('.all-limits-trigger')), cards: list.children.length,
+          overflow: list.scrollWidth - list.clientWidth,
+          clipped: [...list.querySelectorAll('.provider-name, .window-top > b')].filter(el => {
+            range.selectNodeContents(el);
+            const box = el.closest('.provider-name') ?? list;
+            return range.getBoundingClientRect().right > box.getBoundingClientRect().right + 1;
+          }).map(el => el.textContent)};
+      }, settings, {...sample, providers}, monitor);
+      assert.deepEqual(layout, {button: true, cards: 3, overflow: 0, clipped: []}, `${theme} ${size.sizePreset}`);
+    }
+  }
 });
 
 test('All limits and history controls have space in compact widget shapes', async t => {

@@ -320,7 +320,7 @@
 
 /* Dense capsules scroll horizontally rather than squeezing provider labels away. */
 :root[data-shape=pill] .widget .provider-list{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
-:root[data-shape=pill] .widget .provider-card{flex:1 0 max(62px,7rem);overflow:auto;scrollbar-width:thin}
+:root[data-shape=pill] .widget .provider-card{flex:1 0 max(62px,5.75rem);overflow:auto;scrollbar-width:thin}
 
 
 /* Outer geometry belongs to the shape, never to theme content metrics. */

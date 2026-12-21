@@ -17,6 +17,10 @@
 :root[data-theme=pastel][data-mode=light] .widget {color-scheme:light}
 :root[data-theme=pastel] .widget .provider-card {border:0;border-radius:16px;box-shadow:inset 0 0 22px color-mix(in srgb,var(--accent) 12%,transparent);padding:var(--size-card-pad)}
 :root[data-theme=pastel] .widget .provider-heading h2 {color:var(--accent);font-size:max(var(--shape-min-font),.8125rem);font-weight:650;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,var(--bgCard));padding:.25rem .625rem}
+:root[data-theme=pastel][data-shape=landscape][data-small-size=true] .widget .provider-heading h2 {padding-inline:.4rem}
+/* The chip already carries the provider color, so narrow pill cards drop the marker. */
+:root[data-theme=pastel][data-shape=pill] .widget .provider-heading h2 {padding-inline:.4rem}
+:root[data-theme=pastel][data-shape=pill] .widget .provider-heading h2::before {display:none}
 :root[data-theme=pastel] .widget .segments {height:6px}
 :root[data-theme=pastel] .widget .provider-card {--pastel-start:#c34387;--pastel-mid:#ca4b90;--pastel-end:#ce5695}
 :root[data-theme=pastel] .widget .provider-card[data-identity="1"] {--pastel-start:#c94373;--pastel-mid:#ce4e76;--pastel-end:#d25978}
