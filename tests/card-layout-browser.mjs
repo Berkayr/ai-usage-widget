@@ -234,6 +234,30 @@ test('Single-window portrait cards distribute their contents and expanded landsc
   assert.ok(layout.bottom <= layout.cardBottom);
 });
 
+test('Landscape and Square widgets fill the height reserved for an open usage panel', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  for (const shape of ['landscape', 'square']) {
+    const layout = await b.call(async function (shape) {
+      const api = window.__AI_USAGE_DEMO__;
+      const widget = document.querySelector('#widget');
+      const height = selector => document.querySelector(selector).getBoundingClientRect().height;
+      await api.setSettings({theme: 'system', shape, scale: 100, quoteEnabled: false,
+        historyEnabled: true, historyMode: 'panel', historyPanelOpen: true});
+      const open = {reserved: parseFloat(widget.style.getPropertyValue('--widget-height')),
+        widget: height('#widget'), panel: height('.history-panel')};
+      await api.setSettings({historyPanelOpen: false});
+      return {open, closed: height('#widget')};
+    }, shape);
+    assert.equal(layout.open.reserved, 560, `${shape}: ${JSON.stringify(layout)}`);
+    assert.equal(layout.open.widget, layout.open.reserved, `${shape}: ${JSON.stringify(layout)}`);
+    assert.ok(layout.open.panel > 540, `${shape}: ${JSON.stringify(layout)}`);
+    assert.equal(layout.closed, 340, `${shape}: ${JSON.stringify(layout)}`);
+  }
+});
+
 test('Quote navigation has 24px targets and Pill hides the quote even when enabled', async t => {
   const b = await browser();
   t.after(() => b.close());
