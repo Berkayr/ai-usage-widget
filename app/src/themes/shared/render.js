@@ -4,7 +4,7 @@ import { providerLogo } from '../../icons/provider-logos.js';
 import { expiryCountdown, expiryLevel, nextExpiryLevelChange, normalizeLimitVisibility, resetCreditExpiryList, resetCreditKey, resetCreditMeter, soonestResetCreditExpiry } from '../../limits.js';
 import { providerEmptyState, hasMeterData, meterText, providerWindow } from './provider-state.js';
 import { escapeHtml as esc, safeState } from './safety.js';
-import { severity, countdown, resetClockAttribute, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
+import { severity, resetLabel, resetClockAttribute, pctOf, shortWindowLabel, hiddenStates, providerNames, dotCount, dots } from '../dot-matrix/render.js';
 import { forecastLine, paceDelta, paceDescription, pacePosition, paceSegment, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
 import { creditClockLabel } from '../../widget-clock.js';
 
@@ -29,7 +29,7 @@ function row(window, type, { separateCard, shape, forecast, now, settings }) {
   const limit = settings.showForecast !== false ? timeToLimit(window, forecast, now) : null;
   const tooltip = limit ? ` title="${esc(`${limit.label}. ${limit.detail}`)}"` : '';
   const delta = settings.showPaceDelta === true && ['portrait', 'landscape'].includes(shape) ? paceDelta(forecast) : '';
-  return `<div class="quota-window" data-kind="${esc(window.kind || 'quota')}"><div class="window-top"><span>${esc(text)}</span><b data-severity="${pct === null ? 'unknown' : severity(pct)}"${tooltip}>${pct === null ? '—' : `${window.estimated ? '~' : ''}${Math.round(pct)}%`}</b></div>${meter(window,type,position)}<div class="window-bottom">${forecastLine(limit)}<span class="reset"${resetClockAttribute(window.resets_at, now)}>${esc(countdown(window.resets_at, now))}${delta}</span></div></div>`;
+  return `<div class="quota-window" data-kind="${esc(window.kind || 'quota')}"><div class="window-top"><span>${esc(text)}</span><b data-severity="${pct === null ? 'unknown' : severity(pct)}"${tooltip}>${pct === null ? '—' : `${window.estimated ? '~' : ''}${Math.round(pct)}%`}</b></div>${meter(window,type,position)}<div class="window-bottom">${forecastLine(limit)}<span class="reset"${resetClockAttribute(window.resets_at, now, settings.localResetTime)}>${esc(resetLabel(window.resets_at, now, settings.localResetTime))}${delta}</span></div></div>`;
 }
 function rings(windows, separateCard, paceAt) {
   const rank = w => w.kind === 'session' ? 0 : w.kind === 'weekly' ? 1 : 2;
@@ -99,7 +99,7 @@ export function createRenderer(type) {
         windows.some(window => window.pool?.id && window.pool.id !== 'main');
       const forecastAt = w => windowForecast(p, w, now);
       const headingReset = providerWindow({windows})?.resets_at;
-      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"${geminiExtraPool ? ' data-gemini-extra-pool="true"' : ''}><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${serviceBadge(p, settings, now, name)}${badge}<small class="heading-reset"${resetClockAttribute(headingReset, now)}>${windows.length ? esc(countdown(headingReset, now)) : ''}</small></div>${type === 'circular-rings' ? rings(windows, separateCard, w => pacePosition(forecastAt(w), settings)) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, { separateCard, shape, forecast: forecastAt(w), now, settings })).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}${creditLine}</article>`;
+      return `<article class="provider-card ${p.stale ? 'is-stale' : ''}"${geminiExtraPool ? ' data-gemini-extra-pool="true"' : ''}><div class="provider-heading"><div><h2>${providerLogo(p.baseId || p.id)}<span class="provider-name">${esc(name)}</span></h2>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ''}${creditBadge}</div>${serviceBadge(p, settings, now, name)}${badge}<small class="heading-reset"${resetClockAttribute(headingReset, now, settings.localResetTime)}>${windows.length ? esc(resetLabel(headingReset, now, settings.localResetTime)) : ''}</small></div>${type === 'circular-rings' ? rings(windows, separateCard, w => pacePosition(forecastAt(w), settings)) : ''}<div class="windows" style="--window-count:${windows.length}">${windows.map(w => row(w, type, { separateCard, shape, forecast: forecastAt(w), now, settings })).join('')}</div>${meters}${empty ? `<div class="empty-window" role="status"><strong>${esc(empty.title)}</strong><small>${esc(empty.detail)}</small></div>` : ''}${creditLine}</article>`;
     }).join('') || `<div class="no-data"><strong>${noData ? 'NO DATA YET' : 'NO ACTIVE PROVIDERS'}</strong><small>${noData ? 'Waiting for the first reading' : 'Open Settings, then Providers'}</small></div>`;
   };
 }

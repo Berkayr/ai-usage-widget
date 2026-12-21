@@ -42,7 +42,7 @@ Overrides accept only `theme`, `shape`, `scale`, `sizePreset`, `fineTune`,
 `backgroundOpacity`, `colorMode`, `dotCount`, `accentEdge`, `historyEnabled`,
 `historyMode`, `historyCost`, `historyModels`, `historyHeatmap`, `historyMachines`,
 `historyPanelLayout`, `historyPanelOpen`, `showExtraWindows`, `showForecast`,
-`showPaceMarker`, `showPaceDelta`, `limitVisibility`,
+`showPaceMarker`, `showPaceDelta`, `localResetTime`, `limitVisibility`,
 `separatePools`, `widgetProviders`, `featuredProvider`, `featuredPosition`,
 `quoteEnabled`, `quoteMode`, `quotePosition`, `quoteNavigation`,
 `position`, `lockPosition`, `placementEditing`, `reservedTop`, `reservedBottom`,
@@ -92,6 +92,7 @@ Older application versions discard `widgets` when saving the settings file.
 | `showForecast` | `true` | Show the projected time to a quota limit when fresh data predicts it will be reached before reset. |
 | `showPaceMarker` | `true` | Mark the share of the quota window that has elapsed on meters with room. |
 | `showPaceDelta` | `false` | Show percentage points ahead of or behind even pace beside the reset countdown on wide Portrait and Landscape cards. |
+| `localResetTime` | `false` | Show when each quota resets as a local clock time, with the weekday or date when it is not today, instead of a countdown. The format follows the system locale. |
 | `limitVisibility` | `{}` | Per-pool overrides keyed as `<provider>/<pool>` (`true` to show, `false` to hide, absent for automatic); non-boolean values are ignored. |
 | `separatePools` | `false` | Show each visible non-main pool as its own card next to its base provider. |
 | `linux` | See below | Linux layer-shell controls; hidden when unsupported. |

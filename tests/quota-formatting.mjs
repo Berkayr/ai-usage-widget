@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {countdown, dots, pctOf, severity, shortWindowLabel} from '../app/src/themes/dot-matrix/render.js';
+import {countdown, dots, pctOf, resetLabel, severity, shortWindowLabel} from '../app/src/themes/dot-matrix/render.js';
 import {colorContrast, defaultProviderColors, providerColors, providerIndex} from '../app/src/themes/shared/identity.js';
 
 test('quota percentages preserve unknown data and clamp finite observations', () => {
@@ -59,4 +59,19 @@ test('provider colors stay tied to provider identity and use readable defaults',
     assert.deepEqual(providerColors(settings, background), expected);
   }
   assert.notDeepEqual(defaultProviderColors('#171a20'), defaultProviderColors('#f8f9fc'));
+});
+
+test('local reset labels name the day only when it is not today', () => {
+  const now = new Date(2026, 11, 7, 20, 0);
+  const label = (...reset) => resetLabel(new Date(...reset).toISOString(), now.getTime(), true);
+  const time = (hour, minute) => new Date(2026, 11, 7, hour, minute)
+    .toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  const day = (date, options) => new Date(2026, 11, date).toLocaleDateString([], options);
+  assert.equal(label(2026, 11, 7, 23, 59), time(23, 59));
+  assert.equal(label(2026, 11, 8, 0, 0), `${day(8, {weekday: 'short'})} ${time(0, 0)}`);
+  assert.equal(label(2026, 11, 13, 23, 59), `${day(13, {weekday: 'short'})} ${time(23, 59)}`);
+  assert.equal(label(2026, 11, 14, 9, 5), `${day(14, {month: 'short', day: 'numeric'})} ${time(9, 5)}`);
+  assert.equal(label(2026, 11, 7, 20, 0), 'Awaiting refresh');
+  for (const value of [null, undefined, 'invalid date']) assert.equal(resetLabel(value, now.getTime(), true), 'RESET UNKNOWN');
+  assert.equal(resetLabel(new Date(2026, 11, 7, 21, 5), now.getTime()), '1h 5m');
 });

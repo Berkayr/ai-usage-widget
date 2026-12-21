@@ -863,6 +863,16 @@ try {
       results.testedCount++;
     }
 
+    const resetTime = $s('input#local-reset-time');
+    const countdownText = $w('.reset')?.textContent;
+    resetTime.click();
+    await settle();
+    expect(bus.previews.at(-1)?.localResetTime === true && $w('.reset')?.textContent !== countdownText,
+      'local-reset-time', 'Widget shows the reset clock time');
+    resetTime.click();
+    await settle();
+    results.testedCount++;
+
     // 11. Widget Controls and Shortcuts
     // Gear button
     const gearBtn = $w('button#gear');

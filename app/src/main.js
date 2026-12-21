@@ -88,7 +88,7 @@ const docsFixture = query.has('sample') ? window.__QUOTA_DOCS_FIXTURE__ : null;
 const defaultTaskbar = { enabled: false, providers: ['claude', 'codex', 'gemini'], window: 'session', showBars: false, offsetX: 0, style: 'transparent', theme: 'auto' };
 const systemAppearance = matchMedia('(prefers-color-scheme: light)');
 const historyState = {};
-let settings = { ...historyDefaults, quoteEnabled:false, quoteMode:'qotd', quotePosition:'bottom', quoteNavigation:true, theme: 'system', appearance: 'auto', colorMode: 'calm', dotCount: 20, matchPhysicalSize: false, accentEdge: 'off', taskbar: { ...defaultTaskbar }, palette: 'default', accent: null, background: null, widgetOpacity: 100, backgroundOpacity: 100, showExtraWindows: false, showForecast: true, showPaceMarker: true, showPaceDelta: false, limitVisibility: {}, separatePools: false, fitHeight: true, scale: 100, position: 'Top right' };
+let settings = { ...historyDefaults, quoteEnabled:false, quoteMode:'qotd', quotePosition:'bottom', quoteNavigation:true, theme: 'system', appearance: 'auto', colorMode: 'calm', dotCount: 20, matchPhysicalSize: false, accentEdge: 'off', taskbar: { ...defaultTaskbar }, palette: 'default', accent: null, background: null, widgetOpacity: 100, backgroundOpacity: 100, showExtraWindows: false, showForecast: true, showPaceMarker: true, showPaceDelta: false, localResetTime: false, limitVisibility: {}, separatePools: false, fitHeight: true, scale: 100, position: 'Top right' };
 try { settings.showExtraWindows = localStorage.getItem(storageKey('showExtraWindows')) === 'true'; } catch {}
 let shapePage = 0;
 let currentSnapshot = null;
@@ -665,7 +665,7 @@ function updateAllLimits(providers, now) {
 
 function refreshLimitsList(now) {
   if (!limitsPanel) return;
-  const markup = limitsMarkup(limitGroups, now);
+  const markup = limitsMarkup(limitGroups, now, settings.localResetTime);
   if (markup === lastLimitsMarkup) return;
   const list = limitsPanel.querySelector('.all-limits-list');
   const scroll = list.scrollTop;
@@ -689,7 +689,7 @@ function openAllLimits(allowInline = false) {
   limitsPanel.className = 'all-limits-panel';
   limitsPanel.id = 'all-limits-panel';
   limitsPanel.setAttribute('aria-labelledby', 'all-limits-title');
-  lastLimitsMarkup = limitsMarkup(limitGroups);
+  lastLimitsMarkup = limitsMarkup(limitGroups, Date.now(), settings.localResetTime);
   limitsPanel.innerHTML = `<header><h2 id="all-limits-title">All limits</h2><button type="button">Close</button></header>
     <div class="all-limits-list" tabindex="0">${lastLimitsMarkup}</div>`;
   limitsPanel.querySelector('button').onclick = closeAllLimits;

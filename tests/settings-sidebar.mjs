@@ -159,7 +159,8 @@ test('Settings sidebar browser behavior', async t => {
       input.click(); await wait();
       check(native.previews.at(-1)[group][key] === false, id + ' previews turning off');
     }
-    const forecastToggles = [['show-forecast','showForecast',true], ['show-pace-marker','showPaceMarker',true], ['show-pace-delta','showPaceDelta',false]];
+    const forecastToggles = [['show-forecast','showForecast',true], ['show-pace-marker','showPaceMarker',true], ['show-pace-delta','showPaceDelta',false],
+      ['local-reset-time','localResetTime',false]];
     for (const [id, key, initial] of forecastToggles) {
       const input = $('#' + id);
       check(input.checked === initial && input.closest('#category-general'), key + ' default in Widget content');

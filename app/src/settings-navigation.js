@@ -98,6 +98,7 @@ const descriptions = {
   'show-forecast':'Show how soon a quota is projected to run out before reset.',
   'show-pace-marker':'Mark how much quota would be used at an even pace.',
   'show-pace-delta':'Show the difference from an even pace on wide Portrait and Landscape cards.',
+  'local-reset-time':'Show the clock time and day of each reset instead of a countdown.',
   'separate-pools':'Give each visible additional pool its own provider card.',
   'quote-enabled':'Fetch a daily quote when enabled; see the privacy note below.',
   'quote-position':'Place the quote above or below usage.',

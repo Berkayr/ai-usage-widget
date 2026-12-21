@@ -1,5 +1,5 @@
 import { escapeHtml as esc, safeState } from './safety.js';
-import { countdown, pctOf, severity } from '../dot-matrix/render.js';
+import { resetLabel, pctOf, severity } from '../dot-matrix/render.js';
 import { expiryCountdown, expiryLevel, resetCreditExpiryList, RESET_CREDIT_METER_ID, soonestResetCreditExpiry } from '../../limits.js';
 
 const line = value => String(value ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
@@ -22,7 +22,7 @@ function limitLabel(row) {
     /^(7|week)/i.test(name) ? scope + (scope ? 'weekly' : 'Weekly') : scope + '5-hour');
 }
 
-function rowMarkup(row, label, now) {
+function rowMarkup(row, label, now, local) {
   const isResetCredit = row.id === RESET_CREDIT_METER_ID && Number.isSafeInteger(row.remaining) && row.remaining >= 0;
   if (isResetCredit) label = `Reset credits: ${row.remaining.toLocaleString()}`;
   const unit = line(row.unit);
@@ -38,7 +38,7 @@ function rowMarkup(row, label, now) {
   const reset = Date.parse(row.resets_at);
   const resetDate = new Date(reset);
   const resetMarkup = Number.isFinite(reset)
-    ? `<time datetime="${resetDate.toISOString()}" title="Resets ${esc(resetDate.toLocaleString())}">${esc(countdown(resetDate, now))}</time>`
+    ? `<time datetime="${resetDate.toISOString()}" title="Resets ${esc(resetDate.toLocaleString())}">${esc(resetLabel(resetDate, now, local))}</time>`
     : unit === '%' ? '<span>Reset time unavailable</span>' : '';
   const expiryList = isResetCredit && row.remaining > 0 ? resetCreditExpiryList(row, now) : [];
   const reportedExpiry = !isResetCredit && typeof row.expires_at === 'string' ? Date.parse(row.expires_at) : NaN;
@@ -71,7 +71,7 @@ function rowMarkup(row, label, now) {
   return `<li><div class="all-limits-row-top"${meterExpiryLevel ? ` data-expiry="${meterExpiryLevel}"` : ''}><strong>${esc(label)}</strong>${percent}</div>${bar}${resetMarkup}${expiryMarkup}${grantsMarkup}${details.length ? `<span>${esc(details.join(' · '))}</span>` : ''}</li>`;
 }
 
-export function limitsMarkup(groups, now = Date.now()) {
+export function limitsMarkup(groups, now = Date.now(), local = false) {
   if (!groups.length) return '<p>No limits reported</p>';
   return groups.map(({provider, pools}) => {
     const state = safeState(provider.state);
@@ -82,7 +82,7 @@ export function limitsMarkup(groups, now = Date.now()) {
       const scope = name.toLowerCase();
       const showHeading = pool.id !== 'main' && scope !== label.toLowerCase() &&
         labels.some(text => text.toLowerCase() !== scope && !text.toLowerCase().startsWith(scope + ' · '));
-      return `${showHeading ? `<h4>${esc(name)}</h4>` : ''}<ul>${pool.meters.map((row, index) => rowMarkup(row, labels[index], now)).join('')}</ul>`;
+      return `${showHeading ? `<h4>${esc(name)}</h4>` : ''}<ul>${pool.meters.map((row, index) => rowMarkup(row, labels[index], now, local)).join('')}</ul>`;
     }).join('')}</section>`;
   }).join('');
 }

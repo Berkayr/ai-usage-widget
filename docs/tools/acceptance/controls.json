@@ -1281,6 +1281,15 @@
     "selector": "input#show-pace-delta"
   },
   {
+    "id": "local-reset-time",
+    "where": "general",
+    "setting": "localResetTime",
+    "effect": "Shows each reset as a local clock time instead of a countdown",
+    "modes": "all",
+    "disabledWhen": "never",
+    "selector": "input#local-reset-time"
+  },
+  {
     "id": "size-mode",
     "where": "layout",
     "setting": "sizeMode",

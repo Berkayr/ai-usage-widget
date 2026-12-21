@@ -88,6 +88,53 @@ test('the widget clock updates labels in place and sleeps while hidden', async t
   assert.ok(await b.evaluate(reactorActive));
 });
 
+test('local reset times change at midnight and at the reset', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+    let now = new Date(2026, 11, 7, 23, 59, 50).getTime();
+    const timers = new Map();
+    let nextTimer = 0;
+    const NativeDate = Date;
+    window.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    };
+    window.setTimeout = (run, delay, ...args) => {
+      timers.set(++nextTimer, {at: now + delay, run: () => run(...args)});
+      return nextTimer;
+    };
+    window.clearTimeout = id => timers.delete(id);
+    window.advanceClock = ms => {
+      now += ms;
+      for (const [id, timer] of [...timers])
+        if (timer.at <= now && timers.delete(id)) timer.run();
+    };
+    window.__QUOTA_DOCS_FIXTURE__ = {
+      settings: {theme: 'system', shape: 'portrait', historyEnabled: false},
+      snapshot: {generated_at: new Date(now).toISOString(), providers: [{id: 'claude', state: 'OK', windows: [
+        {id: 'session', kind: 'session', used_percent: 36, resets_at: new Date(2026, 11, 8, 0, 30).toISOString()},
+        {id: 'weekly', kind: 'weekly', used_percent: 53, resets_at: new Date(2026, 11, 10, 9, 5).toISOString()},
+      ]}]},
+    };
+  })()`});
+  await b.navigate('/?sample=a1', 'document.querySelector(".provider-card") && window.__AI_USAGE_DEMO__');
+  const labels = () => b.evaluate('[...document.querySelectorAll(".quota-window .reset")].map(e => e.textContent)');
+  const text = (day, hour, minute, options) => b.call((day, hour, minute, options) => {
+    const reset = new Date(2026, 11, day, hour, minute);
+    const time = reset.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+    return options ? `${reset.toLocaleDateString([], options)} ${time}` : time;
+  }, day, hour, minute, options);
+  const weekday = {weekday: 'short'};
+  assert.deepEqual(await labels(), ['0h 30m', '2d 9h']);
+  await b.evaluate('window.__AI_USAGE_DEMO__.setSettings({localResetTime: true})');
+  assert.deepEqual(await labels(), [await text(8, 0, 30, weekday), await text(10, 9, 5, weekday)]);
+  await b.evaluate('advanceClock(10_000)');
+  assert.deepEqual(await labels(), [await text(8, 0, 30), await text(10, 9, 5, weekday)]);
+  await b.evaluate('advanceClock(30 * 60_000); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  assert.equal((await labels())[0], 'Awaiting refresh');
+});
+
 async function openHistoryWidget(b, creditMinutes) {
   await b.cdp('Emulation.setDeviceMetricsOverride', {
     width: 680, height: 1254, deviceScaleFactor: 1.25, mobile: false,

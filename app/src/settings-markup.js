@@ -87,6 +87,7 @@ export const settingsMarkup = `
     <label class="toggle-setting">Show time to limit<input id="show-forecast" type="checkbox"></label>
     <label class="toggle-setting">Show even-pace marker<input id="show-pace-marker" type="checkbox"></label>
     <label class="toggle-setting">Show pace difference<input id="show-pace-delta" type="checkbox"></label>
+    <label class="toggle-setting">Show local reset time<input id="local-reset-time" type="checkbox"></label>
     <label class="toggle-setting">Start at login<input id="start-at-login" type="checkbox" disabled>
     </label>
     <label class="toggle-setting">Tray icon<input id="tray-enabled" type="checkbox"></label>

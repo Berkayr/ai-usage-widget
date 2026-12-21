@@ -100,6 +100,7 @@ export const defaults = {
   privacy : {hide_account:false},
   showPaceMarker : true,
   showPaceDelta : false,
+  localResetTime : false,
   limitVisibility : {},
   separatePools : false,
   notifications : {
@@ -285,7 +286,7 @@ for (const id of ['appearance', 'palette', 'accent', 'background',
 for (const id of ['scale', 'position', 'fit-height', 'show-extra-windows'])
   move(id, 'layout');
 for (const id of ['show-forecast', 'show-pace-marker', 'show-pace-delta',
-                  'hide-account', 'status-badge-enabled'])
+                  'local-reset-time', 'hide-account', 'status-badge-enabled'])
   move(id, 'general');
 sections.layout.append($('.scale-presets'));
 sections.layout.insertAdjacentHTML(
@@ -640,7 +641,8 @@ $('#notify-test').onclick = async () => {
 };
 sectionBlock(sections.general, 'Privacy', [control('hide-account'), control('status-badge-enabled')]);
 sectionBlock(sections.general, 'Widget content', [
-  control('show-extra-windows'), control('show-forecast'), control('show-pace-marker'), control('show-pace-delta')
+  control('show-extra-windows'), control('show-forecast'), control('show-pace-marker'), control('show-pace-delta'),
+  control('local-reset-time')
 ]);
 sections.quote.append(...sections['quote-content'].children);
 sections.layout.querySelector('h1').remove();
@@ -1051,6 +1053,7 @@ export const bindings = {
   'status-badge-enabled' : 'status_badge.enabled',
   'show-pace-marker' : 'showPaceMarker',
   'show-pace-delta' : 'showPaceDelta',
+  'local-reset-time' : 'localResetTime',
   'separate-pools' : 'separatePools',
   'notify-enabled': 'notifications.enabled',
   'notify-threshold': 'notifications.threshold',

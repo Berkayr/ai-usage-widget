@@ -17,9 +17,18 @@ function countdown(value, now = Date.now()) {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
 }
-export function resetClockAttribute(value, now) {
+export function resetLabel(value, now = Date.now(), local = false) {
+  const reset = new Date(value ?? NaN);
+  if (!local || !(reset.getTime() > now)) return countdown(value, now);
+  const time = reset.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  if (reset.getTime() < new Date(now).setHours(24, 0, 0, 0)) return time;
+  // A weekday alone is ambiguous once it can also mean today.
+  const day = reset.getTime() < new Date(now).setHours(7 * 24, 0, 0, 0) ? {weekday: 'short'} : {month: 'short', day: 'numeric'};
+  return `${reset.toLocaleDateString([], day)} ${time}`;
+}
+export function resetClockAttribute(value, now, local = false) {
   const at = new Date(value).getTime();
-  return value && at > now ? ` data-reset-at="${at}"` : '';
+  return value && at > now ? ` data-reset-at="${at}"${local ? ' data-reset-local' : ''}` : '';
 }
 function dots(pct, quotaWindow = {}, count = dotCount(), position = null) {
   if (!Number.isFinite(pct)) return `<div class="dot-bar unknown" aria-label="Usage unknown">${'<i></i>'.repeat(count)}</div>`;

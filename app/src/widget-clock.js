@@ -1,4 +1,4 @@
-import { countdown } from './themes/dot-matrix/render.js';
+import { resetLabel } from './themes/dot-matrix/render.js';
 import { forecastClock } from './themes/shared/forecast.js';
 import { expiryCountdown } from './limits.js';
 
@@ -28,14 +28,15 @@ export function updateUsageClock(root, now, update) {
   for (const element of root.querySelectorAll('[data-reset-at],[data-forecast-at]')) {
     const reset = element.dataset.resetAt;
     const at = Number(reset ?? element.dataset.forecastAt);
-    next = Math.min(next, nextLabelAt(at, now, !reset));
+    const local = element.dataset.resetLocal !== undefined;
+    next = Math.min(next, local ? Math.min(at, new Date(now).setHours(24, 0, 0, 0)) : nextLabelAt(at, now, !reset));
     // The warning threshold can fall between two rounded forecast labels.
     if (!reset && at - now >= hour) next = Math.min(next, minuteAtOrAfter(at - hour + 1));
     if (!update) continue;
 
     const text = element.firstChild;
     const projection = reset ? null : forecastClock(at, now);
-    const label = projection ? projection.label : countdown(at, now);
+    const label = projection ? projection.label : resetLabel(at, now, local);
     if (text.data !== label) {
       resized ||= text.length !== label.length;
       text.data = label;
