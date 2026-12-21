@@ -204,6 +204,13 @@
 :root[data-theme=layer] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true]::after{inset:4px 4px 0 4px!important}
 :root[data-theme=layer] #widget.widget .provider-card:nth-child(n)[data-usage-compact=true] .quota-window+.quota-window{padding-top:1px;border-top-width:1px}
 
+/* A provider without quota windows shows its first balance where limits would be. */
+:root:is([data-shape=square],[data-shape=pill]) .widget .windows:empty:has(+.balance-row){display:none}
+:root:is([data-shape=square],[data-shape=pill]) .widget .windows:empty+.balance-row:nth-child(n){display:flex;flex-direction:row;flex:1 1 0;align-items:center;justify-content:space-between;min-height:0;margin:0;padding:0;border:0;font-size:max(var(--shape-min-font),.6875rem);white-space:nowrap}
+:root:is([data-shape=square],[data-shape=pill]) .widget .balance-row>span{overflow:hidden;text-overflow:ellipsis}
+:root:is([data-shape=square],[data-shape=pill]) .widget .balance-row>b{flex:none;font-size:max(var(--shape-min-font),1rem);color:var(--textPrimary)}
+:root[data-shape=circle][data-theme] .dial-safe .dial-number.dial-balance{font-size:clamp(var(--shape-min-font),10cqw,1.5rem)!important}
+
 /* Full-width square rows retain both windows at every preset. */
 .heading-reset{display:none}
 :root[data-shape=square] .widget .provider-list{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(var(--provider-count),minmax(0,1fr));gap:.375rem;padding-bottom:0}

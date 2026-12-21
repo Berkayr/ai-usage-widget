@@ -258,6 +258,37 @@ test('Landscape and Square widgets fill the height reserved for an open usage pa
   }
 });
 
+test('Balance-only providers show their credit in compact shapes', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 480, height: 360, deviceScaleFactor: 1, mobile: false});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  const problems = await b.call(async function (snapshot) {
+    const api = window.__AI_USAGE_DEMO__;
+    const balance = {id: 'openrouter', label: 'OpenRouter', state: 'OK', stale: false, category: 'api-balance', windows: [],
+      meters: [{id: 'balance', label: 'Credit balance', unit: 'USD', remaining: 1234.56}, {id: 'spent', label: 'Spent', unit: 'USD', used: 7}]};
+    await api.setSnapshot({...snapshot, providers: [snapshot.providers.find(p => p.id === 'claude'), balance]});
+    const problems = [];
+    for (const theme of ['system', 'brutalist', 'crisp', 'pebble', 'circular-rings', 'layer', 'reactor', 'glyph', 'terminal', 'retro-lcd'])
+      for (const shape of ['square', 'pill', 'circle'])
+        for (const scale of [100, 80]) {
+          await api.setSettings({theme, shape, scale, sizeMode: 'fixed', quoteEnabled: false, historyEnabled: false,
+            showExtraWindows: false, featuredProvider: 'openrouter'});
+          const value = document.querySelector(shape === 'circle' ? '.dial-number' : '[data-provider=openrouter] .balance-row b');
+          const area = value?.closest('.provider-card,.dial-safe').getBoundingClientRect();
+          const range = document.createRange();
+          if (value) range.selectNodeContents(value);
+          const text = range.getBoundingClientRect();
+          const shown = [...document.querySelectorAll('.balance-row')].filter(row => row.checkVisibility());
+          if (value?.textContent !== '$1234.56' || !text.width || text.left < area.left - 1 || text.right > area.right + 1 ||
+            text.top < area.top - 1 || text.bottom > area.bottom + 1 || shown.length !== (shape === 'circle' ? 0 : 1))
+            problems.push([theme, shape, scale, value?.textContent, shown.length, [text.left, text.right, area.left, area.right].map(Math.round)]);
+        }
+    return problems;
+  }, sample);
+  assert.deepEqual(problems, []);
+});
+
 test('Quote navigation has 24px targets and Pill hides the quote even when enabled', async t => {
   const b = await browser();
   t.after(() => b.close());

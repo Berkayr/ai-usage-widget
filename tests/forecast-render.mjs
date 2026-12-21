@@ -123,3 +123,11 @@ test('display settings independently disable their forecast elements', () => {
   assert.match(render({settings:{showPaceMarker:false}}), /forecast-line/);
   assert.doesNotMatch(render({shape:'circle', settings:{showForecast:false, showPaceMarker:false}}), /forecast-line|ring-pace-mark/);
 });
+
+test('the card heading counts down to the only known quota reset', () => {
+  const heading = options => render(options).match(/class="heading-reset"[^>]*>([^<]*)</)[1];
+  assert.equal(heading({}), '3h 0m');
+  assert.equal(heading({quota: {kind: 'weekly'}}), '3h 0m');
+  assert.equal(heading({quota: {resets_at: null}}), 'RESET UNKNOWN');
+  assert.equal(heading({provider: {id: 'openrouter', windows: [], meters: [{label: 'Credit balance', unit: 'USD', remaining: 4}]}}), '');
+});

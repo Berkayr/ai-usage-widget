@@ -4,7 +4,7 @@ import { featuredProvider } from '../../provider-layout.js';
 import { providerIndex, identityColor, identityPatterns } from './identity.js';
 import { escapeHtml as esc, pctOf, countdown, resetClockAttribute, severity, shortWindowLabel, providerNames } from '../dot-matrix/render.js';
 import { createRenderer } from './render.js';
-import { providerEmptyState } from './provider-state.js';
+import { hasMeterData, meterText, providerEmptyState, providerWindow } from './provider-state.js';
 import { forecastLine, paceDescription, pacePosition, ringPaceMark, timeToLimit, windowForecast } from './forecast.js';
 const renderers = new Map();
 // Width, cap and segmentation form a stable signature for each dial theme.
@@ -22,7 +22,7 @@ export const dialStyles = {
 };
 const usage = w => pctOf(w || {});
 const label = p => providerNames[p.id] || p.label || p.id || 'Provider';
-const providerWindow = p => (p.windows || []).find(w => w.kind === 'session') || (p.windows || [])[0];
+const balance = p => p.windows?.length ? undefined : (p.meters || []).find(hasMeterData);
 function endpoint(w, r) {
   const p = usage(w) ?? 0, level = severity(p);
   if (level === 'normal') return '';
@@ -65,12 +65,17 @@ function center(hero, count, limitAt, now, noData) {
   if (empty && value === null) {
     return `<div class="dial-safe" title="${esc(empty.detail)}"><strong class="dial-number">—</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-reset">${esc(empty.title)}</small></div>`;
   }
+  const credit = balance(hero.p);
+  if (credit) {
+    return `<div class="dial-safe"><strong class="dial-number dial-balance">${esc(meterText(credit))}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${esc(credit.label || 'Balance')}</small></div>`;
+  }
   const line = forecastLine(limitAt(hero.p, hero.w));
   const reset = hero.w?.resets_at;
   return `<div class="dial-safe"><strong class="dial-number">${value === null?'—':`${hero.w?.estimated?'~':''}${Math.round(value)}%`}</strong><div class="dial-name">${esc(label(hero.p))}</div><small class="dial-weekly">${secondaryRowsText(hero)}</small><small class="dial-reset"${resetClockAttribute(reset, now)}>${esc(countdown(reset, now))}</small>${line}</div>`;
 }
 function quotaTracks(providers, items) {
   if (providers.length !== 1) return items;
+  if (balance(providers[0])) return items;
   const wins = providers[0].windows || [];
   if (!wins.length || (wins.length === 2 && wins.some(w => w.kind === 'session') && wins.some(w => w.kind === 'weekly'))) {
     return ['session','weekly'].map(kind => ({p:providers[0],w:wins.find(w => w.kind === kind)}));
@@ -95,10 +100,10 @@ export function renderRound(root, snapshot, settings, now = Date.now(), noData =
   const style = dialStyles[settings.theme] || dialStyles.system;
   const context = {style,settings,multi:providers.length>1,color};
   const core = settings.theme === 'reactor' ? '<div class="reactor-core" aria-hidden="true"></div>' : '';
-  const description = tracks.map(({p,w,position,limit}) => `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%${paceDescription(position)}${limit ? `, ${limit.label}. ${limit.detail}` : ''}`).join(', ');
+  const description = tracks.map(({p,w,position,limit}) => balance(p) ? `${label(p)} ${meterText(balance(p))}` : `${label(p)} ${w?.kind || 'quota'} ${w?.estimated?'~':''}${usage(w) ?? 'unknown'}%${paceDescription(position)}${limit ? `, ${limit.label}. ${limit.detail}` : ''}`).join(', ');
   const width = style.width * (settings.colorMode === 'vivid' ? 1.12 : 1);
   const badges = providers.map(p => serviceBadge(p, settings, now, label(p))).join('');
-  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${arcLabels(tracks,color,settings)}${center(hero,providers.length,limitAt,now,noData)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
+  root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${providers.length === 1 && balance(providers[0]) ? '' : arcLabels(tracks,color,settings)}${center(hero,providers.length,limitAt,now,noData)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
 }
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {

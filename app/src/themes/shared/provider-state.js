@@ -13,6 +13,13 @@ const setup = {
   anthropic_admin: 'Configure an Anthropic administrator key (ANTHROPIC_ADMIN_KEY).',
 };
 export const hasMeterData = meter => ['remaining', 'used', 'limit'].some(key => Number.isFinite(meter?.[key]));
+export function meterText(meter) {
+  const key = ['remaining', 'used', 'limit'].find(name => Number.isFinite(meter?.[name]));
+  if (!key) return '—';
+  const amount = meter.unit === 'USD' ? `$${meter[key].toFixed(2)}` : `${meter[key]} ${meter.unit}`;
+  return key === 'remaining' ? amount : `${amount} ${key}`;
+}
+export const providerWindow = provider => (provider.windows || []).find(w => w.kind === 'session') || (provider.windows || [])[0];
 export function providerEmptyState(provider, hasData) {
   const state = String(provider.state).toUpperCase();
   const hint = setup[provider.id] || 'Check provider setup in Settings.';
