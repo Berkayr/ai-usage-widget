@@ -44,8 +44,25 @@ def _agy(payload: Any) -> dict[str, Any] | None:
     if not windows:
         quota = payload.get("quota")
         if isinstance(quota, dict):
-            groups = [{"buckets": [{"id": key, **(value if isinstance(value, dict) else {})} for key, value in quota.items()]}]
+            buckets = {key: {"id": key, **(value if isinstance(value, dict) else {})} for key, value in quota.items()}
+            groups = []
+            for prefix, name in (("gemini", "Gemini Models"), ("3p", "Claude and GPT models")):
+                group = []
+                for duration in ("weekly", "5h"):
+                    key = f"{prefix}-{duration}"
+                    if key in buckets and "window" not in buckets[key]:
+                        group.append({**buckets.pop(key), "window": duration})
+                if group:
+                    groups.append({"name": name, "buckets": group})
+            legacy = {"buckets": list(buckets.values())}
+            if buckets and (not groups or groups[0]["name"] != "Gemini Models"):
+                groups.insert(0, legacy)
+                buckets.clear()
             windows, plan = windows_from_usage({"command": {"data": {"groups": groups, "plan_tier": payload.get("plan_tier")}}})
+            if buckets:
+                # Preserve legacy labels and duration inference alongside the named pools.
+                legacy_windows, _ = windows_from_usage({"command": {"data": {"groups": [legacy]}}})
+                windows.extend(legacy_windows)
     if not windows:
         return None
     return {"checked_at": checked_at, "plan": plan, "windows": windows}

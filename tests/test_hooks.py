@@ -111,6 +111,36 @@ class HookTests(unittest.TestCase):
                                  [("fixture", 25.0)])
                 self.assertFalse(hooks.data_path("gemini-kota.json").exists())
 
+    def test_current_agy_hook_matches_grouped_usage(self):
+        quota = {
+            "3p-5h": {"remaining_fraction": 1},
+            "3p-weekly": {"remaining_fraction": 1},
+            "gemini-5h": {"remaining_fraction": 1, "reset_time": "2030-01-01T19:32:25Z", "reset_in_seconds": 17999},
+            "gemini-weekly": {"remaining_fraction": 0.8, "reset_time": "2030-01-06T00:46:17Z", "reset_in_seconds": 468831},
+        }
+        payload = {"version": "1.6.1", "product": "antigravity", "plan_tier": "Example tier", "quota": quota}
+        groups = [
+            {"name": name, "buckets": [
+                {"id": f"{prefix}-{duration}", "window": duration, **quota[f"{prefix}-{duration}"]}
+                for duration in ("weekly", "5h")
+            ]}
+            for prefix, name in (("gemini", "Gemini Models"), ("3p", "Claude and GPT models"))
+        ]
+        expected, plan = gemini.windows_from_usage({"command": {"data": {"groups": groups, "plan_tier": "Example tier"}}})
+        result = hooks._agy(payload)
+        self.assertEqual(result["windows"], expected)
+        self.assertEqual(result["plan"], plan)
+
+        quota["unknown"] = {"remaining_fraction": 0.75}
+        quota["legacy"] = {"remaining_fraction": 0.5, "window": "2h"}
+        windows = {window["id"]: window for window in hooks._agy(payload)["windows"]}
+        self.assertEqual(windows["unknown"]["used_percent"], 25)
+        self.assertEqual(windows["unknown"]["kind"], "other")
+        self.assertEqual(windows["unknown"]["label"], "Gemini · unknown")
+        self.assertEqual(windows["unknown"]["pool"], {"id": "main", "label": "Gemini"})
+        self.assertEqual(windows["legacy"]["window_minutes"], 120)
+        self.assertEqual(windows["legacy"]["pool"]["id"], "main")
+
     @unittest.skip("The normalized output limit and oversized-input policy need a compatibility decision")
     def test_agy_normalization_bounds_published_snapshot_size(self):
         group = {"name": "x" * 8192, "buckets": [
