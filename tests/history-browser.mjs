@@ -64,6 +64,36 @@ test('rapid history toggles preserve cards and apply the final native geometry',
   assert.equal(result.animation, 'none');
 });
 
+test('a settings preview during an in-flight save keeps the last history toggle', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(${installHistoryIdleFixture})()`});
+  await b.navigate('/', 'document.querySelector(".history-panel") && historyIdle.counts().render >= 2');
+  const result = await b.call(async () => {
+    const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const toggle = document.querySelector('.history-toggle');
+    const state = () => [toggle.getAttribute('aria-expanded'), document.querySelectorAll('.history-panel').length];
+    await wait();
+    historyIdle.holdSave();
+    toggle.click();
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const saves = historyIdle.historySaves();
+    await historyIdle.preview();
+    await wait();
+    const during = state();
+    historyIdle.releaseSave();
+    await wait();
+    const after = state();
+    await historyIdle.preview();
+    await wait();
+    return {saves, during, after, later: state()};
+  });
+  assert.deepEqual(result.saves, [false]);
+  assert.deepEqual(result.during, ['false', 0]);
+  assert.deepEqual(result.after, ['false', 0]);
+  assert.deepEqual(result.later, ['true', 1], 'a preview after the save applies normally');
+});
+
 test('a theme storm keeps one active stylesheet and skips identical requests', async t => {
   const b = await browser();
   t.after(() => b.close());

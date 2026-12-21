@@ -491,6 +491,7 @@ function applyWidgetGeometry(open, resize = true, anchor = false) {
 let historyFrame = 0;
 let historyRevision = 0;
 let historySaveTimer = 0;
+let historySavesPending = 0;
 let historyEnterTimer = 0;
 let enteringPanel;
 function revealHistoryPanel() {
@@ -533,7 +534,10 @@ function renderHistoryToggle() {
 function saveHistoryOpen() {
   clearTimeout(historySaveTimer);
   historySaveTimer = 0;
-  void invoke('save_history_panel', {open: settings.historyPanelOpen}).catch(error => showToast(String(error)));
+  historySavesPending++;
+  void invoke('save_history_panel', {open: settings.historyPanelOpen})
+    .catch(error => showToast(String(error)))
+    .finally(() => { historySavesPending--; });
 }
 
 function changeHistoryOpen(open, persist = true) {
@@ -595,7 +599,8 @@ const refreshFeedback = createRefreshFeedback(async () => {
 async function activateTheme(id, next) {
   const request = ++themeRequest;
   const historyVersion = historyRevision;
-  const savingHistory = historySaveTimer !== 0;
+  // A preview read before the save finished still holds the old panel state.
+  const savingHistory = historySaveTimer !== 0 || historySavesPending > 0;
   const resolvedId = themeId(id);
   const loaded = theme?.id === resolvedId ? null : await loadTheme(resolvedId, {includeShared:false});
   if (disposed || request !== themeRequest) return;
