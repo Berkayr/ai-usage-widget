@@ -48,8 +48,11 @@ python3 scripts/footprint.py --binary app/src-tauri/target/release/ai-usage \
 the temporary quota directory; quota values stay fixed. It needs at least 360
 seconds so the five-minute collector can read updated input. The run fails if
 the collector's final Gemini capture did not advance or is more than 360 seconds
-old. `gemini_stream` records the number of input replacements, the initial
-capture and the final collected capture. The existing `idle_*` keys summarize
+old. It also fails if observed collector progress stalls for more than 365
+seconds (300-second poll + 60-second input refresh + 5-second sampling turn),
+including startup and the end of the run. Only newer `OK` captures from this
+run count. `gemini_stream` records input replacements, the initial and final
+capture, `observed_advances` and `max_no_advance_seconds`. The existing `idle_*` keys summarize
 the post-warmup samples here too, but the idle budgets do not gate `stream`.
 
 JSON includes binary size/hash, process tree (PID/PPID/name), sampled RSS/PSS,

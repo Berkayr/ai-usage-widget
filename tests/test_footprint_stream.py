@@ -11,7 +11,8 @@ from scripts import footprint
 
 
 class FootprintStreamTests(unittest.TestCase):
-    def run_measurement(self, *, stream, enabled=True, collect_again=True, duration=360):
+    def run_measurement(self, *, stream, enabled=True, collect_again=True, duration=360,
+                        collections=(300,), invalid_updates=None):
         start = datetime.now(timezone.utc) - timedelta(hours=2)
         elapsed = 0
         root = None
@@ -40,6 +41,7 @@ class FootprintStreamTests(unittest.TestCase):
 
         def sleep(seconds):
             nonlocal elapsed
+            assert root is not None
             elapsed += seconds
             path = root / 'state/gemini-kota.json'
             observed = (json.loads(path.read_text())['captured_at'], path.stat().st_ino)
@@ -47,7 +49,9 @@ class FootprintStreamTests(unittest.TestCase):
                 if captures:
                     self.assertNotEqual(captures[-1][1], observed[1])
                 captures.append(observed)
-            if elapsed == 300 and collect_again:
+            if invalid_updates and elapsed in invalid_updates:
+                (root / 'state/snapshot.json').write_text(invalid_updates[elapsed])
+            if elapsed in collections and collect_again:
                 collect()
 
         sample = lambda _: {'cpu_usec': elapsed * 2000, 'memory_bytes': 1,
@@ -74,6 +78,7 @@ class FootprintStreamTests(unittest.TestCase):
         self.assertEqual(len(captures), 6)
         self.assertEqual(result['gemini_stream'], {
             'input_updates': 5, 'initial_capture': captures[0], 'collected_capture': collected[-1],
+            'observed_advances': 1, 'max_no_advance_seconds': 300,
         })
         self.assertNotEqual(captures[0], collected[-1])
         self.assertEqual(result['budget_failures'], [])
@@ -85,6 +90,30 @@ class FootprintStreamTests(unittest.TestCase):
     def test_stream_rejects_collection_that_stopped_before_the_end(self):
         with self.assertRaisesRegex(RuntimeError, 'did not collect updated input'):
             self.run_measurement(stream=True, duration=3600)
+
+    def test_stream_rejects_middle_gap_even_with_fresh_final_snapshot(self):
+        with self.assertRaisesRegex(RuntimeError, 'Gemini collection gap'):
+            self.run_measurement(stream=True, duration=3600, collections=(300, 3300))
+
+    def test_stream_rejects_late_first_advance(self):
+        with self.assertRaisesRegex(RuntimeError, 'Gemini collection gap'):
+            self.run_measurement(stream=True, duration=3600, collections=(3300,))
+
+    def test_stream_measures_regular_hour_with_transient_unreadable_snapshot(self):
+        result, _, _ = self.run_measurement(
+            stream=True, duration=3600, collections=range(300, 3600, 300),
+            invalid_updates={295: '{', 595: '[]', 895: '{"providers":[null]}'})
+        self.assertEqual(result['gemini_stream']['observed_advances'], 11)
+        self.assertEqual(result['gemini_stream']['max_no_advance_seconds'], 300)
+
+    def test_stream_allows_one_sampling_turn_at_collection_gap_limit(self):
+        result, _, _ = self.run_measurement(stream=True, duration=600, collections=(365,))
+        self.assertEqual(result['gemini_stream']['max_no_advance_seconds'], 365)
+
+    def test_stream_does_not_count_an_unissued_capture_as_progress(self):
+        fake = '{"providers":[{"id":"gemini","state":"OK","captured_at":"2099-01-01T00:00:00+00:00"}]}'
+        with self.assertRaisesRegex(RuntimeError, 'Gemini collection gap'):
+            self.run_measurement(stream=True, duration=600, collections=(370,), invalid_updates={300: fake})
 
     def test_idle_scenarios_keep_fixed_input_and_existing_budgets(self):
         for enabled, label in ((False, 'all disabled'), (True, 'synthetic passive Gemini')):

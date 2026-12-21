@@ -19,6 +19,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 GEMINI_STREAM_INTERVAL = 60
 GEMINI_STREAM_MIN_DURATION = 360
+SAMPLE_INTERVAL = 5
+GEMINI_STREAM_MAX_GAP = GEMINI_STREAM_MIN_DURATION + SAMPLE_INTERVAL
 
 
 def read_sample(group):
@@ -58,6 +60,22 @@ def write_gemini_input(path, fixture):
     return capture
 
 
+def read_collected_capture(path):
+    try:
+        snapshot = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    providers = snapshot.get('providers') if isinstance(snapshot, dict) else None
+    if not isinstance(providers, list):
+        return None
+    for provider in providers:
+        if isinstance(provider, dict) and provider.get('id') == 'gemini' and provider.get('state') == 'OK':
+            capture = provider.get('captured_at')
+            if isinstance(capture, str):
+                return capture
+    return None
+
+
 def measure(binary, enabled, duration, monitor=None, *, stream=False):
     unit = f'ai-usage-footprint-{os.getpid()}-{os.urandom(4).hex()}.scope'
     with tempfile.TemporaryDirectory(prefix='ai-usage-footprint-') as tmp:
@@ -76,6 +94,7 @@ def measure(binary, enabled, duration, monitor=None, *, stream=False):
         initial_capture = write_gemini_input(gemini_path, gemini)
         last_capture = initial_capture
         input_updates = 0
+        issued_captures = {initial_capture}
         next_update = GEMINI_STREAM_INTERVAL
         cli = root / 'home/.local/bin/agy'
         cli.parent.mkdir(parents=True)
@@ -115,6 +134,8 @@ def measure(binary, enabled, duration, monitor=None, *, stream=False):
             child = subprocess.Popen(command, env=env, stdout=log, stderr=log)
             start = time.monotonic()
             first_render = None
+            advance_times = [0.0]
+            latest = initial_capture
             try:
                 while time.monotonic() - start < duration:
                     if child.poll() is not None:
@@ -122,8 +143,14 @@ def measure(binary, enabled, duration, monitor=None, *, stream=False):
                     elapsed = time.monotonic() - start
                     if stream and elapsed >= next_update:
                         last_capture = write_gemini_input(gemini_path, gemini)
+                        issued_captures.add(last_capture)
                         input_updates += 1
                         next_update = elapsed + GEMINI_STREAM_INTERVAL
+                    if stream:
+                        observed = read_collected_capture(root / 'state/snapshot.json')
+                        if observed and observed in issued_captures and observed > latest:
+                            latest = observed
+                            advance_times.append(elapsed)
                     trace = (root / 'app.log').read_text()
                     if first_render is None and 'snapshot-rendered ' in trace:
                         first_render = round(elapsed, 3)
@@ -133,7 +160,11 @@ def measure(binary, enabled, duration, monitor=None, *, stream=False):
                         sample = read_sample(Path('/sys/fs/cgroup') / info.lstrip('/'))
                         sample['seconds'] = round(elapsed, 3)
                         samples.append(sample)
-                    time.sleep(1 if elapsed < 10 else 5)
+                    time.sleep(1 if elapsed < 10 else SAMPLE_INTERVAL)
+                if stream:
+                    advances = len(advance_times) - 1
+                    endpoints = [*advance_times, time.monotonic() - start]
+                    max_gap = max(end - begin for begin, end in zip(endpoints, endpoints[1:]))
                 stable = [s for s in samples if s['seconds'] >= 30]
                 if len(stable) < 2 or first_render is None:
                     raise RuntimeError(f'No stable rendered UI: {(root / "app.log").read_text()}')
@@ -147,9 +178,11 @@ def measure(binary, enabled, duration, monitor=None, *, stream=False):
                     capture = (collected or {}).get('captured_at')
                     # The collector polls every five minutes; a fresh input file alone is not evidence.
                     cutoff = datetime.now(timezone.utc).timestamp() - GEMINI_STREAM_MIN_DURATION
-                    if (not capture or not initial_capture < capture <= last_capture
+                    if (not isinstance(capture, str) or capture not in issued_captures or capture <= initial_capture
                             or datetime.fromisoformat(capture).timestamp() < cutoff):
                         raise RuntimeError('Synthetic Gemini did not collect updated input near the end of the run')
+                    if max_gap > GEMINI_STREAM_MAX_GAP:
+                        raise RuntimeError(f'Gemini collection gap {max_gap:.1f}s exceeds {GEMINI_STREAM_MAX_GAP}s')
                 first, last = stable[0], stable[-1]
                 before = {p['pid']: p for p in first['processes']}
                 switches = sum(max(0, p['voluntary_switches'] - before.get(p['pid'], p)['voluntary_switches'])
@@ -166,7 +199,8 @@ def measure(binary, enabled, duration, monitor=None, *, stream=False):
                           'samples': samples}
                 if stream:
                     result['gemini_stream'] = {'input_updates': input_updates, 'initial_capture': initial_capture,
-                                               'collected_capture': capture}
+                                               'collected_capture': capture, 'observed_advances': advances,
+                                               'max_no_advance_seconds': round(max_gap, 3)}
                 result['budget_failures'] = [] if stream else budget_failures(result, binary.suffix.lower() == '.appimage')
                 return result
             finally:
