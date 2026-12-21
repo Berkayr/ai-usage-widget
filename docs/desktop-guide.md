@@ -30,7 +30,7 @@ Disable **Start at login** in Settings first. Then uninstall the app:
 - **Windows 11:** Open **Settings → Apps → Installed apps → AI Usage → Uninstall**. Windows 10 uses **Apps & features**.
 - **Debian / Ubuntu:** Run `sudo apt remove ai-usage`.
 - **Fedora:** Run `sudo dnf remove ai-usage`.
-- **Script-installed AppImage:** Run `sh scripts/install.sh --uninstall` from a checkout.
+- **Script-installed AppImage:** Run `curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall`, or `sh scripts/install.sh --uninstall` from a checkout.
 
 Uninstalling keeps settings and quota state. To erase them, use the paths in the [configuration guide](configuration.md), including any XDG or `QUOTACORE_HOME` overrides. On a default Linux setup these are `~/.config/ai-usage`, `~/.config/quotacore` and `~/.local/state/quotacore`. The app's WebView may also leave data under `~/.local/share/ai-usage`. Remove panel integrations separately from their desktop or bar configuration.
 
@@ -155,7 +155,7 @@ Codex uses **account-wide** daily totals where available. Enable **Read Codex se
 
 Open **Settings → History** and select **Side panel** to see a provider’s
 14-day average, peak and daily peaks, usage streaks, and week comparison.
-The comparison shows how many measured days contributed to each week. The difference is in percentage points (`pp`), not relative percent change.
+The comparison uses only the weekdays measured in both weeks and shows how many there are. The difference is in percentage points (`pp`), not relative percent change.
 The same summary is available in **Click a card** after two measured days.
 Tab to **Daily peaks** and use Left or Right to show a day's date and value. Home and End jump to the first and last day.
 Use **Export CSV** or **Export JSON** in **Settings → History** and select
