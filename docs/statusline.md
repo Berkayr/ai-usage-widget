@@ -8,7 +8,7 @@ Add the following entry to `~/.claude/settings.json`. Use a Python environment t
 {"statusLine": {"type": "command", "command": "python3 -m quotacore statusline", "refreshInterval": 30}}
 ```
 
-On Windows, use `py -3 -m quotacore statusline` as the command. Claude Code supplies the statusline JSON on stdin. The command displays fresh usage for each Claude window supplied by Claude Code and falls back to the local snapshot for windows missing from stdin. It also writes the same local observation as `quotacore hook claude`, so one command handles both jobs.
+On Windows, use `py -3 -m quotacore statusline` as the command. The DEB and RPM packages install a launcher, so use `quotacore statusline` there. Claude Code supplies the statusline JSON on stdin. The command displays fresh usage for each Claude window supplied by Claude Code and falls back to the local snapshot for windows missing from stdin. It also writes the same local observation as `quotacore hook claude`, so one command handles both jobs.
 
 ### Keep an existing statusline
 
@@ -37,7 +37,7 @@ CL 38% 3h49 · ~1h18m · W 72%
 CL 30% 2h59 · W 60% ~2d00h
 ```
 
-Forecasts and reset countdowns of 24 hours or more use days and whole hours, such as `2d16h`. After a window's reset time passes, the displayed usage is estimated at `~0%` and its forecast is hidden until a fresh window is available.
+Forecasts and reset countdowns of 24 hours or more use days and whole hours, such as `2d16h`. After a window's reset time passes, the displayed usage is estimated at `~0%` and its forecast is hidden until a fresh window is available. Stored forecasts are also hidden when the snapshot is more than 10 minutes old.
 
 ```sh
 python3 -m quotacore statusline --preset full --segments model,session,limit,context --width 60 --no-color
@@ -73,3 +73,5 @@ For tmux, add the following to `~/.tmux.conf`:
 set -g status-interval 30
 set -g status-right '#(python3 -m quotacore status --line)'
 ```
+
+With the DEB or RPM package, use `#(quotacore status --line)`.

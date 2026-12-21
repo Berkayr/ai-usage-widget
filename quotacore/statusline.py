@@ -8,7 +8,7 @@ import threading
 from datetime import datetime, timezone
 from unicodedata import combining, east_asian_width
 
-from .bar import SHORT, day_duration, display_usage, pool_key, quota_percent, remaining
+from .bar import SHORT, day_duration, display_usage, pool_key, quota_percent, remaining, snapshot_is_old
 from .forecast import _objects, calculate_forecast, read_samples
 from .hooks import MAX_HOOK_INPUT, _chain, _claude, _write_claude_observation, claude_windows
 from .limit_meters import single_line
@@ -81,11 +81,16 @@ def _input():
     return raw if len(raw) <= MAX_HOOK_INPUT else b""
 
 
-def _snapshot():
+def _snapshot(now):
     try:
-        return read_json_store(data_path("snapshot.json"))
+        snapshot = read_json_store(data_path("snapshot.json"))
     except (OSError, ValueError, RecursionError):
         return {}
+    if snapshot_is_old(snapshot, now):
+        # Hides forecasts, which only hold for readings that are still being refreshed.
+        for provider in _objects(snapshot.get("providers")):
+            provider["stale"] = True
+    return snapshot
 
 
 def _visible(provider, visibility):
@@ -167,7 +172,7 @@ def _stored_forecast(provider, window, now):
 def render_status(as_json=False):
     now = datetime.now(timezone.utc)
     hide_account = setting_enabled(desktop_settings(), "privacy", "hide_account")
-    snapshot = _snapshot()
+    snapshot = _snapshot(now)
     if hide_account:
         snapshot = private_snapshot(snapshot)
     rows, pieces = [], []
@@ -294,7 +299,7 @@ def _render(payload, observation, now, samples, *, preset=None, segments=None,
     color = config.get("color", True) and not no_color and "NO_COLOR" not in os.environ
     desktop = desktop_settings()
     visibility = desktop.get("limitVisibility")
-    snapshot = _snapshot()
+    snapshot = _snapshot(now)
     hide_account = setting_enabled(desktop, "privacy", "hide_account")
     providers = list(_provider_rows(snapshot, visibility if isinstance(visibility, dict) else None))
     claude, windows = next(((p, w) for p, w in providers if p["id"] == "claude"), ({}, []))

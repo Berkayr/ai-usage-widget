@@ -252,6 +252,18 @@ class StatuslineTests(unittest.TestCase):
         self.assertEqual((self.root / "snapshot.json").stat().st_mtime_ns, before)
         self.assertFalse((self.root / "usage-samples.jsonl").exists())
 
+    def test_old_snapshot_keeps_usage_and_hides_forecasts(self):
+        self.session["forecast"] = {"will_last": False, "minutes_to_limit": 20}
+        for age, shown in ((600, True), (601, False), (0, True)):
+            with self.subTest(age=age):
+                atomic_json(self.root / "snapshot.json", {
+                    "providers": self.providers, "generated_at": (NOW - timedelta(seconds=age)).isoformat()})
+                line = self.run_cli("status", "--line")
+                self.assertIn("CL 38%", line)
+                self.assertEqual("~20m" in line, shown)
+                self.assertEqual(json.loads(self.run_cli("status", "--json"))[0]["forecast"] is not None, shown)
+                self.assertEqual("~" in self.render("--no-color", "--segments", "limit"), shown)
+
     def test_status_privacy_hides_account_in_json_and_line(self):
         email = "fictional-owner@example.invalid"
         self.providers[0]["account"] = {"name": "Fictional Owner", "email": email,

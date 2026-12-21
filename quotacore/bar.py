@@ -100,15 +100,17 @@ def _limit_details(provider, key, now, visibility, stale):
     return lines
 
 
+def snapshot_is_old(snapshot, now):
+    try:
+        generated = datetime.fromisoformat(snapshot.get("generated_at").replace("Z", "+00:00"))
+        return (now - generated).total_seconds() > 10 * 60
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
 def report(snapshot, providers=None, window="session", now=None, visibility=None, show_all_limits=False):
     now = now or datetime.now(timezone.utc)
-    generated_at = snapshot.get("generated_at")
-    try:
-        generated = datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
-        age = (now - generated).total_seconds()
-        old_snapshot = age > 10 * 60
-    except (TypeError, ValueError, AttributeError):
-        old_snapshot = False
+    old_snapshot = snapshot_is_old(snapshot, now)
     records = {}
     for provider in snapshot.get("providers", []):
         if isinstance(provider, dict):
