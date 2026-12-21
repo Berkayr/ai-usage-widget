@@ -174,3 +174,12 @@ class AnthropicAdminProviderTests(unittest.TestCase):
                 result = anthropic_admin.read()
                 self.assertEqual(result["state"], "OK")
                 self.assertEqual(result["meters"][0]["used"], 0)
+
+    def test_slow_pages_stop_before_the_desktop_collection_limit(self):
+        first = self.costs("125", has_more=True, next_page="next")
+        with (patch.object(anthropic_admin, "api_key", return_value="fictional-key"),
+              patch.object(anthropic_admin, "get_json", return_value=(first, None, None, None)) as request,
+              patch("quotacore.providers.costs.time.monotonic", side_effect=[0, 0, 21])):
+            result = anthropic_admin.read()
+        self.assertEqual(result["state"], "SOURCE_UNAVAILABLE")
+        self.assertEqual(request.call_count, 1)

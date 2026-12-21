@@ -1,5 +1,6 @@
 """Read a complete USD cost report before publishing a total."""
 
+import time
 from math import isfinite
 
 from ..schema import iso_now, meter_record, provider_record
@@ -39,7 +40,11 @@ def read_cost_report(meta, prev, fetch_page, amount, divisor=1):
     total = 0.0
     cursor = None
     seen = set()
+    started = time.monotonic()
     for page_index in range(5):
+        # The desktop app stops a collection after 120 seconds and would lose every provider's update.
+        if time.monotonic() - started > 20:
+            return failed_record(meta, prev, "SOURCE_UNAVAILABLE", "Cost report took too long")
         payload, state, error, _ = fetch_page(cursor)
         if state:
             return failed_record(meta, prev, state, error)
