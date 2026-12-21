@@ -140,10 +140,11 @@ class CoreTests(unittest.TestCase):
                                          {"Retry-After": "37"}, io.BytesIO())
         opener = mock.Mock()
         opener.open.side_effect = failure
-        with mock.patch("urllib.request.build_opener", return_value=opener):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"QUOTACORE_HOME": home}), \
+             mock.patch("urllib.request.build_opener", return_value=opener):
             result = claude._live({"accessToken": "fixture-secret"})
         self.assertEqual(result[1], "RATE_LIMITED")
-        self.assertEqual(claude.RETRY_AFTER, 37.0)
+        self.assertIn("retry after 37 seconds", result[2])
         self.assertNotIn("fixture-secret", result[2])
 
     def test_claude_reset_grants_off_preserves_request_and_omits_meter(self):

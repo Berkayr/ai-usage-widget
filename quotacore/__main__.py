@@ -29,7 +29,7 @@ def _config():
     return detected, load_config(detected, strict=True)
 
 
-def collect() -> dict:
+def collect(skip=frozenset()) -> dict:
     config = load_config(strict=True)
     previous = _snapshot_providers(_read_snapshot(data_path("snapshot.json")))
     settings = config["providers"]
@@ -40,7 +40,8 @@ def collect() -> dict:
         if not config["initialized"] or not settings[key]["enabled"]:
             records.append(provider_record(key, meta["label"], state="DISABLED"))
         else:
-            record = PROVIDERS[key].read(previous.get(key))
+            prior = previous.get(key)
+            record = prior if key in skip and prior else PROVIDERS[key].read(prior)
             if record.get("stale") or record.get("state") == "STALE":
                 from .providers.common import estimate_expired_windows  # lazy: disabled runs load no adapter code
                 record = estimate_expired_windows(record)
@@ -68,10 +69,10 @@ def printable_snapshot(result):
     return result
 
 
-def write_snapshot(notification_batch: list | None = None) -> dict:
+def write_snapshot(notification_batch: list | None = None, *, skip=frozenset()) -> dict:
     from .notifications import pending_events, record_refresh
 
-    result = collect()
+    result = collect(skip)
     observations = []
     persisted = store_snapshot(result, observations=observations)
     _schedule_service_status(persisted)
@@ -292,21 +293,22 @@ def doctor(live: bool = False) -> dict:
 
 def daemon(interval: int) -> int:
     backoff = {key: 0 for key in PROVIDERS}
+    due = dict.fromkeys(PROVIDERS, 0.0)
     while True:
         try:
-            result = write_snapshot()
-            for record in result["providers"]:
+            now = time.monotonic()
+            # A failing provider waits on its own; the others keep the configured interval.
+            skip = {key for key in PROVIDERS if due[key] > now}
+            for record in write_snapshot(skip=skip)["providers"]:
                 key = record["id"]
-                state = record["state"]
-                retry_after = PROVIDERS["claude"].RETRY_AFTER if key == "claude" and state != "DISABLED" else None
-                if retry_after:
-                    backoff[key] = int(min(1800, max(backoff[key], retry_after)))
-                elif state in ("OK", "STALE", "DISABLED"):
+                if key in skip:
+                    continue
+                if record["state"] in ("OK", "STALE", "DISABLED"):
                     backoff[key] = 0
                 else:
                     backoff[key] = min(1800, max(30, backoff[key] * 2 if backoff[key] else 30))
-            delay = max([interval, *backoff.values()])
-            time.sleep(delay)
+                due[key] = now + backoff[key]
+            time.sleep(interval)
         except KeyboardInterrupt:
             return 0
         except Exception:

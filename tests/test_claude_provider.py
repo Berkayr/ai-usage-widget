@@ -22,7 +22,6 @@ class ClaudeProviderTests(unittest.TestCase):
         self.start_patch(mock.patch.object(claude.Path, "home", return_value=self.root))
         self.http = self.start_patch(mock.patch("urllib.request.build_opener")).return_value.open
         self.http.side_effect = AssertionError("unexpected HTTP call")
-        self.addCleanup(setattr, claude, "RETRY_AFTER", claude.RETRY_AFTER)
         self.auth = self.root / ".claude" / ".credentials.json"
         self.auth.parent.mkdir()
 
@@ -240,13 +239,42 @@ class ClaudeProviderTests(unittest.TestCase):
         })
         self.assertEqual([window["used_percent"] for window in windows if window["kind"] == "weekly"], [38])
 
-    def test_http_date_retry_after_is_available_to_backoff(self):
+    def test_retry_after_is_kept_for_the_next_process(self):
+        self.auth.write_text('{"claudeAiOauth":{"accessToken":"fixture"}}', encoding="utf-8")
+        clock = self.start_patch(mock.patch.object(claude.time, "time", return_value=1893456000))
+        self.http.side_effect = HTTPError("https://example.invalid", 429, "limited",
+                                         {"Retry-After": "Mon, 01 Jan 2030 00:15:00 GMT"}, io.BytesIO())
+        self.assertIn("retry after 900 seconds", claude.read()["error"])
+        self.http.side_effect = AssertionError("asked again before the wait ended")
+        clock.return_value += 600
+        record = claude.read()
+        self.assertEqual(record["state"], "RATE_LIMITED")
+        self.assertIn("retry after 300 seconds", record["error"])
+        clock.return_value += 300
+        self.respond({"five_hour": {"utilization": 12}})
+        self.assertEqual(claude.read()["state"], "OK")
+
+    def test_retry_after_is_capped_and_a_damaged_wait_is_ignored(self):
+        self.auth.write_text('{"claudeAiOauth":{"accessToken":"fixture"}}', encoding="utf-8")
+        clock = self.start_patch(mock.patch.object(claude.time, "time", return_value=1893456000))
+        self.http.side_effect = HTTPError("https://example.invalid", 429, "limited",
+                                         {"Retry-After": "86400"}, io.BytesIO())
+        claude.read()
+        self.assertEqual(claude._retry_wait(), 1800)
+        clock.return_value -= 3600
+        self.assertIsNone(claude._retry_wait())
+        for text in ("{", "[]", '{"until":"soon"}', '{"until":1e999}'):
+            (self.root / "claude-retry.json").write_text(text, encoding="utf-8")
+            self.assertIsNone(claude._retry_wait(), text)
+
+    def test_http_date_retry_after_is_read(self):
         self.auth.write_text('{"claudeAiOauth":{"accessToken":"fixture"}}', encoding="utf-8")
         self.http.side_effect = HTTPError("https://example.invalid", 429, "limited",
                                          {"Retry-After": "Mon, 01 Jan 2030 00:01:00 GMT"}, io.BytesIO())
         with mock.patch.object(claude.time, "time", return_value=1893456000):
-            self.assertEqual(claude.read()["state"], "RATE_LIMITED")
-        self.assertEqual(claude.RETRY_AFTER, 60)
+            record = claude.read()
+        self.assertEqual(record["state"], "RATE_LIMITED")
+        self.assertIn("retry after 60 seconds", record["error"])
 
 
 if __name__ == "__main__":

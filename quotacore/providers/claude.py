@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ..limit_meters import single_line
-from ..paths import data_path
+from ..paths import atomic_json, data_path
 from ..schema import iso_now, meter_record, provider_record
 from .common import (NoRedirect, can_write_snapshot_value, close_error, history_is_fresh, kind_for,
                      make_window, number, read_response, retry_after_seconds, safe_error, slugify, timestamp, valid_token)
@@ -30,7 +30,7 @@ _CLAUDE_CLI_VERSION: str | None = None
 _MAX_RESET_GRANTS = 20
 _MAX_GRANT_LABEL_LEN = 120
 MAX_OBSERVATION_AGE = 45 * 60
-RETRY_AFTER: float | None = None
+_MAX_RETRY_WAIT = 30 * 60
 
 
 def detect() -> bool:
@@ -70,9 +70,25 @@ def _oauth() -> dict[str, Any]:
         return {}
 
 
+def _retry_wait() -> int | None:
+    """Seconds left of the last Retry-After. The file carries it to the next collection process."""
+    try:
+        until = json.loads(data_path("claude-retry.json").read_text(encoding="utf-8"))["until"]
+        wait = int(until - time.time())
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        return None
+    # A longer wait means the clock moved back.
+    return wait if 0 < wait <= _MAX_RETRY_WAIT else None
+
+
+def _remember_retry(seconds: float) -> None:
+    try:
+        atomic_json(data_path("claude-retry.json"), {"until": time.time() + min(seconds, _MAX_RETRY_WAIT)})
+    except OSError:
+        pass
+
+
 def _live(auth: dict[str, Any], *, reset_grants: bool = False) -> tuple[dict[str, Any] | None, str | None, str | None]:
-    global RETRY_AFTER
-    RETRY_AFTER = None
     token = auth.get("accessToken")
     expiry = auth.get("expiresAt")
     if isinstance(expiry, str):
@@ -82,6 +98,9 @@ def _live(auth: dict[str, Any], *, reset_grants: bool = False) -> tuple[dict[str
                and expiry < time.time() * 1000)
     if not valid_token(token) or expired:
         return None, "AUTH_REQUIRED", "Claude credentials unavailable or expired"
+    wait = _retry_wait()
+    if wait is not None:
+        return None, "RATE_LIMITED", f"Usage endpoint rate limited the request; retry after {wait} seconds"
 
     # The undocumented reset-grants block requires the CLI query params and User-Agent.
     url = USAGE_GRANTS_URL if reset_grants else USAGE_URL
@@ -99,8 +118,11 @@ def _live(auth: dict[str, Any], *, reset_grants: bool = False) -> tuple[dict[str
             if exc.code in (401, 403):
                 return None, "AUTH_REQUIRED", "Usage endpoint rejected credentials"
             if exc.code == 429:
-                RETRY_AFTER = retry_after_seconds(exc.headers.get("Retry-After"), time.time()) if exc.headers else None
-                detail = f"Usage endpoint rate limited the request; retry after {RETRY_AFTER:g} seconds" if RETRY_AFTER is not None else "Usage endpoint rate limited the request"
+                retry_after = retry_after_seconds(exc.headers.get("Retry-After"), time.time()) if exc.headers else None
+                detail = "Usage endpoint rate limited the request"
+                if retry_after is not None:
+                    _remember_retry(retry_after)
+                    detail += f"; retry after {retry_after:g} seconds"
                 return None, "RATE_LIMITED", detail
             return None, "SOURCE_UNAVAILABLE", f"Usage endpoint returned HTTP {exc.code}"
         finally:
@@ -458,7 +480,6 @@ def _success(source: str, data: dict[str, Any], plan: str | None = None) -> dict
 
 
 def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
-    global RETRY_AFTER
     history_enabled = False
     reset_grants_enabled = False
     try:
@@ -512,7 +533,6 @@ def read(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         return record
 
     if not detect():
-        RETRY_AFTER = None
         return with_history(provider_record("claude", LABEL, state="NOT_INSTALLED", error="Claude Code not detected"))
     auth = _oauth()
     plan = auth.get("subscriptionType")

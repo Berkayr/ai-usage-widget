@@ -52,6 +52,8 @@ class HTTPAdapterFailures(FailureAssertions):
         module = PROVIDERS[pid]
         with ExitStack() as stack:
             if pid == "claude":
+                home = stack.enter_context(tempfile.TemporaryDirectory())
+                stack.enter_context(patch.dict(os.environ, {"QUOTACORE_HOME": home}))
                 stack.enter_context(patch("quotacore.paths.load_config", return_value=CONFIG))
                 stack.enter_context(patch.object(module, "detect", return_value=True))
                 stack.enter_context(patch.object(module, "_oauth", return_value={"accessToken": "fictional-secret"}))

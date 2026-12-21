@@ -48,7 +48,6 @@ class ProviderFailures(unittest.TestCase):
         self.http = opener.start().return_value.open
         self.addCleanup(opener.stop)
         self.http.side_effect = AssertionError("unexpected HTTP request")
-        self.addCleanup(setattr, claude, "RETRY_AFTER", claude.RETRY_AFTER)
 
     def mock(self, module, name, **kwargs):
         p = patch.object(module, name, **kwargs)
@@ -514,6 +513,7 @@ class ProviderFailures(unittest.TestCase):
                                 ("invalid JSON", "SCHEMA_CHANGED")):
                 with self.subTest(provider=provider, case=case):
                     self.http.reset_mock()
+                    (self.root / "claude-retry.json").unlink(missing_ok=True)
                     if isinstance(case, int):
                         body = io.BytesIO()
                         err = HTTPError("https://example.invalid", case, "fixture", {"Retry-After": "30"}, body)

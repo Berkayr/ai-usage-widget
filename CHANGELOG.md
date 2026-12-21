@@ -135,6 +135,7 @@ Notable changes are recorded here.
 
 ### Fixed
 
+* When Claude asks the app to wait, later refreshes also wait (up to 30 minutes) instead of asking again every few minutes. In `daemon` mode a failing provider no longer delays the others.
 * The widget keeps its configured shape and displays available quotas while provider settings load. Provider setup opens after the settings confirm it is needed.
 * Legacy migration errors are skipped and retried on the next start, and the desktop app continues to start.
 * Gemini uses the file modification time to age legacy quota snapshots without a capture timestamp.
