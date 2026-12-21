@@ -159,15 +159,15 @@ jobs:
           DEB=$(find release-artifacts -name '*.deb' -print -quit)
           APPIMAGE=$(find release-artifacts -name '*.AppImage' -print -quit)
           sudo apt-get update
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y xvfb x11-utils
           scripts/install.sh --from-dir "$(dirname "$DEB")"
-          xvfb-run sh -c 'timeout 20 ai-usage; test $? -eq 124'
+          xvfb-run scripts/smoke-window.sh ai-usage
           scripts/install.sh --uninstall
           APPDIR=$(mktemp -d)
           cp "$APPIMAGE" "$APPDIR/"
           (cd "$APPDIR" && sha256sum "$(basename "$APPIMAGE")" > SHA256SUMS.txt)
           scripts/install.sh --from-dir "$APPDIR"
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run sh -c 'timeout 20 "$HOME/.local/bin/ai-usage.AppImage"; test $? -eq 124'
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run scripts/smoke-window.sh "$HOME/.local/bin/ai-usage.AppImage"
           scripts/install.sh --uninstall
       - name: Install rpm in Fedora container
         run: |
