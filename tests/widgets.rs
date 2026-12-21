@@ -52,7 +52,7 @@ fn legacy_fixture_adds_new_defaults_and_preserves_other_bytes_and_omits_empty_wi
         .replace("\"historyEnabled\"",
             "\"status_badge\": {\n    \"enabled\": false\n  },\n  \"privacy\": {\n    \"hide_account\": false\n  },\n  \"historyEnabled\"")
         .replace("\"historyPanelOpen\": false,", "\"historyPanelOpen\": false,\n  \"historyPanelLayout\": \"stacked\",")
-        .replace("\"featuredPosition\": \"top\",", "\"featuredPosition\": \"top\",\n  \"showForecast\": true,\n  \"showPaceMarker\": true,\n  \"showPaceDelta\": false,")
+        .replace("\"featuredPosition\": \"top\",", "\"featuredPosition\": \"top\",\n  \"showForecast\": true,\n  \"showPaceMarker\": true,\n  \"showPaceDelta\": false,\n  \"localResetTime\": false,")
         .replace("\"showExtraWindows\": true,", "\"showExtraWindows\": true,\n  \"limitVisibility\": {},\n  \"separatePools\": false,");
     assert_eq!(serde_json::to_vec_pretty(&settings).unwrap(), expected.as_bytes());
     let mut with_empty: Value = serde_json::from_slice(bytes).unwrap();
@@ -80,6 +80,7 @@ fn effective_and_split_round_trip_without_mutating_root() {
     changed.show_forecast = false;
     changed.show_pace_marker = false;
     changed.show_pace_delta = true;
+    changed.local_reset_time = true;
     changed.limit_visibility.insert("gemini/claude-and-gpt-models".into(), true);
     let saved = split(&root,"side-2",&changed).unwrap();
     let mut actual = value(&effective(&saved,"side-2").unwrap());
@@ -89,7 +90,7 @@ fn effective_and_split_round_trip_without_mutating_root() {
     assert_eq!(actual, expected);
     assert_eq!(saved.theme, root.theme);
     assert!(!saved.separate_pools);
-    assert!(saved.show_forecast && saved.show_pace_marker && !saved.show_pace_delta);
+    assert!(saved.show_forecast && saved.show_pace_marker && !saved.show_pace_delta && !saved.local_reset_time);
     assert!(saved.limit_visibility.is_empty());
     assert_eq!(value(&split(&root,"main",&changed).unwrap()),value(&changed));
     assert!(effective(&root,"missing").is_err());

@@ -6,14 +6,14 @@ export const overrideKeys = new Set([
   'background', 'widgetOpacity', 'backgroundOpacity', 'colorMode', 'dotCount',
   'accentEdge', 'historyEnabled', 'historyMode', 'historyCost', 'historyModels',
   'historyHeatmap', 'historyMachines', 'historyPanelLayout', 'historyPanelOpen', 'showExtraWindows',
-  'showForecast', 'showPaceMarker', 'showPaceDelta',
+  'showForecast', 'showPaceMarker', 'showPaceDelta', 'localResetTime',
   'limitVisibility', 'separatePools',
   'widgetProviders', 'featuredProvider', 'featuredPosition', 'quoteEnabled',
   'quoteMode', 'quotePosition', 'quoteNavigation', 'position', 'lockPosition',
   'placementEditing', 'reservedTop', 'reservedBottom'
 ]);
 export const overrideCategories = {
-  general: ['showExtraWindows', 'showForecast', 'showPaceMarker', 'showPaceDelta'],
+  general: ['showExtraWindows', 'showForecast', 'showPaceMarker', 'showPaceDelta', 'localResetTime'],
   quote: ['quoteEnabled', 'quoteMode', 'quotePosition', 'quoteNavigation'],
   theme: ['theme', 'dotCount'],
   colors: ['appearance', 'palette', 'accent', 'background', 'widgetOpacity', 'backgroundOpacity', 'colorMode', 'accentEdge'],

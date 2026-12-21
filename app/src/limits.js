@@ -6,6 +6,19 @@ const EXPIRY_DANGER_MS = 7 * DAY_MS;
 const expiryStamp = value => typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
 export const RESET_CREDIT_METER_ID = 'meter/main/reset-credits';
 
+// Local clock label for a future reset; null once it has passed or is invalid.
+export function resetClock(value, now) {
+  if (!value) return null;
+  const reset = new Date(value);
+  if (!(reset.getTime() > now)) return null;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = reset.toDateString();
+  const prefix = day === new Date(now).toDateString() ? '' : day === tomorrow.toDateString() ? 'tomorrow '
+    : `${reset.toLocaleDateString(undefined, {weekday: 'short'})} `;
+  return `resets ${prefix}${reset.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}`;
+}
+
 export function resetCreditKey(providerId) {
   return `${providerId}/reset-credits`;
 }

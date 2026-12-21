@@ -1,4 +1,5 @@
 import { escapeHtml } from '../shared/safety.js';
+import { resetClock } from '../../limits.js';
 import { paceDescription, paceSegment } from '../shared/forecast.js';
 const hiddenStates = new Set(['DISABLED']);
 const providerNames = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 'Copilot', openrouter: 'OpenRouter', deepseek: 'DeepSeek', jetbrains: 'JetBrains', zai: 'Z.ai', moonshot: 'Kimi', siliconflow: 'SiliconFlow', openai_admin: 'OpenAI API', anthropic_admin: 'Anthropic API' };
@@ -17,9 +18,12 @@ function countdown(value, now = Date.now()) {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
 }
-export function resetClockAttribute(value, now) {
+export function resetLabel(value, local, now = Date.now()) {
+  return (local && resetClock(value, now)) || countdown(value, now);
+}
+export function resetClockAttribute(value, now, local = false) {
   const at = new Date(value).getTime();
-  return value && at > now ? ` data-reset-at="${at}"` : '';
+  return value && at > now ? ` data-reset-at="${at}"${local ? ' data-reset-local' : ''}` : '';
 }
 function dots(pct, quotaWindow = {}, count = dotCount(), position = null) {
   if (!Number.isFinite(pct)) return `<div class="dot-bar unknown" aria-label="Usage unknown">${'<i></i>'.repeat(count)}</div>`;

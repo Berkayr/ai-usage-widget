@@ -863,6 +863,13 @@ try {
       results.testedCount++;
     }
 
+    const localResetTime = $s('input#local-reset-time');
+    localResetTime.click();
+    await settle();
+    expect(bus.previews.at(-1)?.localResetTime === localResetTime.checked, 'local-reset-time', 'Local reset time previewed');
+    expect($w('.reset')?.textContent.startsWith('resets ') === localResetTime.checked, 'local-reset-time', 'Widget reset label follows the preview');
+    results.testedCount++;
+
     // 11. Widget Controls and Shortcuts
     // Gear button
     const gearBtn = $w('button#gear');

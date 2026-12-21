@@ -665,7 +665,7 @@ function updateAllLimits(providers, now) {
 
 function refreshLimitsList(now) {
   if (!limitsPanel) return;
-  const markup = limitsMarkup(limitGroups, now);
+  const markup = limitsMarkup(limitGroups, now, settings.localResetTime === true);
   if (markup === lastLimitsMarkup) return;
   const list = limitsPanel.querySelector('.all-limits-list');
   const scroll = list.scrollTop;
@@ -689,7 +689,7 @@ function openAllLimits(allowInline = false) {
   limitsPanel.className = 'all-limits-panel';
   limitsPanel.id = 'all-limits-panel';
   limitsPanel.setAttribute('aria-labelledby', 'all-limits-title');
-  lastLimitsMarkup = limitsMarkup(limitGroups);
+  lastLimitsMarkup = limitsMarkup(limitGroups, Date.now(), settings.localResetTime === true);
   limitsPanel.innerHTML = `<header><h2 id="all-limits-title">All limits</h2><button type="button">Close</button></header>
     <div class="all-limits-list" tabindex="0">${lastLimitsMarkup}</div>`;
   limitsPanel.querySelector('button').onclick = closeAllLimits;
