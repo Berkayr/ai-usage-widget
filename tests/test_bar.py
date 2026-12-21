@@ -48,7 +48,7 @@ class BarTests(unittest.TestCase):
             self.assertEqual(main(['bar', '--format', 'json']), 0)
         self.assertEqual([p['id'] for p in json.loads(output.getvalue())['providers']], ['claude', 'gemini', 'codex'])
 
-    def test_malformed_provider_ids_do_not_hide_valid_rows(self):
+    def test_malformed_provider_rows_do_not_hide_valid_rows(self):
         for invalid in ([], {"id": "unknown"}, 42, "", " "):
             with self.subTest(invalid=invalid):
                 snapshot = {**self.value, "providers": [
@@ -104,7 +104,7 @@ class BarTests(unittest.TestCase):
                 self.assertEqual(result['class'], severity)
                 self.assertIn(f'CL {bounded}%', result['text'])
 
-    def test_large_integer_snapshot_percentage_does_not_overflow(self):
+    def test_huge_snapshot_percentages_are_bounded_in_waybar(self):
         path = Path(self.temp.name) / 'snapshot.json'
         for raw, bounded, severity in ((10**400, 100, 'crit'), (-10**400, 0, 'ok')):
             with self.subTest(severity=severity):
@@ -165,7 +165,7 @@ class BarTests(unittest.TestCase):
         self.assertEqual([p['id'] for p in result['providers']], ['claude'])
         self.assertEqual(result['percentage'], 34)
 
-    def test_invalid_unicode_in_legacy_snapshot_does_not_block_panel_output(self):
+    def test_invalid_unicode_is_replaced_in_every_panel_format(self):
         self.value['providers'][0]['windows'][0]['label'] = 'Séance\ud800'
         self.value['providers'][0]['plan'] = 'Example\udfff'
         self.value['providers'].append({'id': 'legacy\ud800', 'state': 'OK'})
