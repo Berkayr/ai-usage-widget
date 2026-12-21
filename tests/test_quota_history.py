@@ -310,6 +310,26 @@ class ExportTests(unittest.TestCase):
         result = read_daily_quota(self.now)[0]
         self.assertEqual((result["peak_used_percent"], result["samples_count"]), (82, 2))
 
+    @unittest.skipUnless(hasattr(time, "tzset"), "needs time.tzset")
+    def test_time_zone_change_does_not_store_a_pruned_capture_on_a_second_date(self):
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, {"TZ": "UTC"}):
+            time.tzset()
+            captured = datetime(2026, 12, 11, 23, 20, tzinfo=timezone.utc)
+            self.now = captured + timedelta(minutes=50)
+            self.write_captured_quota(captured, 80, hidden=True)
+            self.now = captured + timedelta(days=9)
+            append_samples([], self.now)
+            os.environ["TZ"] = "Europe/Warsaw"
+            time.tzset()
+            self.write_captured_quota(captured, 80, hidden=True)
+            rows = read_daily_quota(self.now)
+            self.assertEqual([(item["date"], item["samples_count"]) for item in rows], [("2026-12-11", 1)])
+            self.write_captured_quota(captured + timedelta(minutes=1), 40, hidden=True)
+            rows = read_daily_quota(self.now)
+            self.assertEqual([(item["date"], item["samples_count"]) for item in rows],
+                             [("2026-12-12", 1), ("2026-12-11", 1)])
+
     def test_old_rollup_without_capture_tail_does_not_count_uncertain_replays(self):
         self.now = self.now.replace(hour=12, minute=0, second=0, microsecond=0)
         source = self.root / SAMPLE_FILE

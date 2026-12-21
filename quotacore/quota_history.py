@@ -111,6 +111,10 @@ def fold_samples(daily, samples, today):
             floor, *captures = prior.get("capture_tail", [prior.get("last_capture")])
             if (floor is not None and stamp <= floor) or stamp in captures:
                 continue
+            # A time zone change can move an already stored reading to the next or previous date.
+            beside = [rows.get(((day + timedelta(days=step)).isoformat(), provider, window), {}) for step in (-1, 1)]
+            if any(stamp in row.get("capture_tail", [row.get("last_capture")]) for row in beside):
+                continue
             captures = sorted([*captures, stamp])
             tail = [floor, *captures][-CAPTURE_TAIL_SIZE - 1:]
         rows[key] = dict(zip(FIELDS, (*key, max(peak, previous["peak_used_percent"]) if previous else peak,
