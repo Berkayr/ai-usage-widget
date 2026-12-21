@@ -133,7 +133,13 @@ jobs:
               release = (await github.rest.repos.createRelease({owner, repo, tag_name: tag, name: tag, draft: true, generate_release_notes: true})).data;
             }
             const assets = await github.paginate(github.rest.repos.listReleaseAssets, {owner, repo, release_id: release.id});
-            for (const name of fs.readdirSync('release-artifacts').sort()) {
+            // The checksums go last, so a release without them is an unfinished upload that can be repeated.
+            const checksums = 'SHA256SUMS.txt';
+            if (!release.draft && assets.some(asset => asset.name === checksums)) {
+              throw new Error(`Release ${tag} is published with its installers. Tag a new release instead of replacing them.`);
+            }
+            const names = fs.readdirSync('release-artifacts').filter(name => name !== checksums).sort();
+            for (const name of [...names, checksums]) {
               const existing = assets.find(asset => asset.name === name);
               if (existing) await github.rest.repos.deleteReleaseAsset({owner, repo, asset_id: existing.id});
               await github.rest.repos.uploadReleaseAsset({owner, repo, release_id: release.id, name, data: fs.readFileSync(`release-artifacts/${name}`)});
