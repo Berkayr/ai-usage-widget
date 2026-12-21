@@ -222,17 +222,21 @@ export function quotaSummary(summary, now = new Date(), providerId = '') {
   const measuredDays = count => Number.isInteger(count) && count > 0 && count <= 7
     ? ` (${count} measured ${count === 1 ? 'day' : 'days'})` : '';
   let change = '';
-  if (Number.isFinite(summary.this_week) && Number.isFinite(summary.last_week)) {
-    const delta = summary.this_week - summary.last_week;
+  // Compare only weekdays measured in both weeks; daily_peaks runs back from today.
+  const pairs = summary.daily_peaks.slice(0, (now.getDay() + 6) % 7 + 1)
+    .map((row, i) => [row.used_percent, summary.daily_peaks[i + 7]?.used_percent])
+    .filter(pair => pair.every(Number.isFinite));
+  if (pairs.length) {
+    const delta = pairs.reduce((sum, [current, previous]) => sum + current - previous, 0) / pairs.length;
     const points = +Math.abs(delta).toFixed(1);
     change = points
-      ? ` · <span aria-label="${points} percentage points ${delta > 0 ? 'higher' : 'lower'} than last week">${delta > 0 ? '↑' : '↓'}${points} pp vs last week</span>`
-      : ' · Same as last week';
-    change += measuredDays(summary.last_week_days);
+      ? ` · <span aria-label="${points} percentage points ${delta > 0 ? 'higher' : 'lower'} than on the same days last week">${delta > 0 ? '↑' : '↓'}${points} pp vs same days last week</span>`
+      : ' · Same as the same days last week';
+    change += ` (${streakDays(pairs.length)})`;
   }
   return `<section class="history-quota" aria-label="Quota usage summary" data-quota-provider="${esc(providerId)}">
     <dl class="history-quota-cards">${cards.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    <p class="history-quota-week">This week ${quotaPercent(summary.this_week)}${Number.isFinite(summary.this_week) ? measuredDays(summary.this_week_days) : ''}${change}</p>
+    <p class="history-quota-week" title="Average of the highest percentage each day across this provider’s quota windows">Average daily peak this week ${quotaPercent(summary.this_week)}${Number.isFinite(summary.this_week) ? measuredDays(summary.this_week_days) : ''}${change}</p>
     <h3>Daily peaks</h3>
     <ul class="history-quota-peaks" aria-label="Daily peaks, oldest first. Use left and right arrows to browse days.">${[...summary.daily_peaks].reverse().map((row, i) => {
       const value = quotaPercent(row.used_percent);

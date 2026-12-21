@@ -278,10 +278,8 @@ test('quota cards and daily peaks preserve absent days and real zero', () => {
   assert.match(markup, /Today<\/dt><dd>No data/);
   assert.match(markup, /Streak<\/dt><dd>1 day/);
   assert.match(markup, /Best<\/dt><dd>4 days/);
-  assert.match(markup, /This week 63%/);
+  assert.match(markup, /Average daily peak this week 63%/);
   assert.doesNotMatch(markup, /[↑↓]/);
-  assert.match(quotaSummary({...summary, last_week: 59}, now), /↑4 pp vs last week/);
-  assert.match(quotaSummary({...summary, last_week: 64}, now), /↓1 pp vs last week/);
   assert.doesNotMatch(markup, /measured day|undefined/);
   const peaks = [...markup.matchAll(/<li title="([^"]+)"[^>]*><span class="sr-only">([^<]+)<\/span><i[^>]*style="height:([^%]+)%"/g)];
   assert.equal(peaks.length, summary.daily_peaks.length);
@@ -294,16 +292,23 @@ test('quota cards and daily peaks preserve absent days and real zero', () => {
   assert.equal(quotaSummary({...summary, as_of: '2026-12-01'}, now), '');
 });
 
-test('weekly quota comparison shows measured days for each week', () => {
+test('weekly quota comparison uses only weekdays measured in both weeks', () => {
+  // Newest first, like daily_peaks. Wednesday 2 December: this week is three days, last week seven.
   const now = new Date(2026, 11, 2, 12);
-  const summary = {
-    as_of: '2026-12-02', daily_peaks: [], this_week: 0, this_week_days: 1,
-    last_week: 40, last_week_days: 4, current_streak: 0, best_streak: 1,
-  };
-  const markup = quotaSummary(summary, now);
-  assert.match(markup, /This week 0% \(1 measured day\)/);
-  assert.match(markup, /↓40 pp vs last week<\/span> \(4 measured days\)/);
-  assert.match(markup, /aria-label="40 percentage points lower than last week"/);
-  assert.match(quotaSummary({...summary, this_week: 40}, now), /Same as last week \(4 measured days\)/);
-  assert.doesNotMatch(quotaSummary({...summary, last_week: null, last_week_days: 0}, now), /last week|\(0 measured/);
+  const compare = (thisWeek, lastWeek, today = now, date = '2026-12-02') => quotaSummary({
+    as_of: date, this_week: 15, this_week_days: thisWeek.filter(Number.isFinite).length,
+    current_streak: 0, best_streak: 1,
+    daily_peaks: [...thisWeek, ...lastWeek].map((used_percent, i) => ({date: `day-${i}`, used_percent})),
+  }, today);
+  const none = null;
+
+  const markup = compare([20, 10, none], [100, 90, 80, none, none, none, 0]);
+  assert.match(markup, /Average daily peak this week 15% \(2 measured days\)/);
+  assert.doesNotMatch(markup, /[↑↓]|last week/, 'last week was measured on other weekdays');
+  const matched = compare([20, 10, none], [none, none, none, none, 10, 0, 5]);
+  assert.match(matched, /aria-label="10 percentage points higher than on the same days last week">↑10 pp vs same days last week<\/span> \(2 days\)/);
+  assert.match(compare([20, 20, 20], [90, 90, 90, 90, 20, 20, 20]), /Same as the same days last week \(3 days\)/);
+  assert.match(compare([0, none, none], [none, none, none, none, 40, 9, 9]), /↓40 pp vs same days last week<\/span> \(1 day\)/);
+  const sunday = new Date(2026, 11, 6, 12);
+  assert.match(compare(Array(7).fill(45), Array(7).fill(35), sunday, '2026-12-06'), /↑10 pp vs same days last week<\/span> \(7 days\)/);
 });
