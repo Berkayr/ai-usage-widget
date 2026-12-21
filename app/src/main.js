@@ -31,13 +31,15 @@ const storageKey = key => widgetId === 'main' ? key : `${key}:${widgetId}`;
 let quoteData = null;
 let quoteKey = null;
 let quoteBusy = false;
+let quoteRetryAt = 0;
 async function updateQuote() {
   if (!quoteActive(renderSettings())) { quoteData = null; quoteKey = null; return; }
   const key = new Date().toLocaleDateString() + settings.quoteMode;
-  if (quoteKey === key || quoteBusy) return;
+  if (quoteKey === key || quoteBusy || Date.now() < quoteRetryAt) return;
   quoteBusy = true;
   try { quoteData = isSample ? sampleQuote : await loadQuote(settings, invoke); quoteKey = key; }
-  catch { quoteData = {status:"offline",cards:[]}; }
+  // Drawing calls this function again, so a failed read must wait for the next poll.
+  catch { quoteData = {status:"offline",cards:[]}; quoteRetryAt = Date.now() + 240_000; }
   finally { quoteBusy = false; draw(currentSnapshot,currentNoData); }
 }
 let theme;

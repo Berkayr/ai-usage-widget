@@ -86,6 +86,53 @@ test('live widget explains first-run, missing provider, and configuration failur
   }
 });
 
+test('a rejected quote read waits for the next poll instead of repeating on every draw', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+    let callbackId = 0;
+    let skipped = 0;
+    const realNow = Date.now.bind(Date);
+    Date.now = () => realNow() + skipped;
+    const callbacks = new Map();
+    const events = new Map();
+    const snapshot = {generated_at: new Date().toISOString(), providers: [
+      {id: 'claude', state: 'OK', windows: [{kind: 'session', used_percent: 36}]},
+    ]};
+    window.fixture = {
+      quoteReads: 0,
+      later() {
+        skipped += 300_000;
+        const next = structuredClone(snapshot);
+        next.providers[0].windows[0].used_percent = 55;
+        callbacks.get(events.get('snapshot'))({payload: {snapshot: next}});
+      },
+    };
+    window.__TAURI_INTERNALS__ = {
+      metadata: {currentWindow: {label: 'main'}, currentWebview: {label: 'main'}},
+      transformCallback(callback) { callbacks.set(++callbackId, callback); return callbackId; },
+      async invoke(cmd, args) {
+        switch (cmd) {
+          case 'load_settings': return {theme: 'system', shape: 'portrait', quoteEnabled: true};
+          case 'get_monitor_scale': return 1;
+          case 'get_desktop_info': return {platform:'linux'};
+          case 'get_placement_monitors': return {monitors:[{primary:true,width:1920,height:1080,scale:1}]};
+          case 'get_snapshot': return {snapshot};
+          case 'get_quote': window.fixture.quoteReads++; throw 'denied';
+          case 'get_provider_config': return {initialized: true};
+          case 'plugin:event|listen': events.set(args.event, args.handler); return args.handler;
+        }
+      },
+    };
+  })()`});
+  await b.navigate('/?fixture=rejected', 'document.querySelector(".provider-card")');
+  const wait = 'new Promise(resolve => setTimeout(resolve, 500))';
+  await b.evaluate(wait);
+  assert.equal(await b.evaluate('fixture.quoteReads'), 1);
+  await b.evaluate(`fixture.later(); ${wait}`);
+  assert.equal(await b.evaluate('fixture.quoteReads'), 2);
+});
+
 test('live startup reads once, preserves identical cards and refreshes the quote after hiding', async t => {
   const b = await browser();
   t.after(() => b.close());
