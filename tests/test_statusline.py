@@ -264,6 +264,30 @@ class StatuslineTests(unittest.TestCase):
                 self.assertEqual(json.loads(self.run_cli("status", "--json"))[0]["forecast"] is not None, shown)
                 self.assertEqual("~" in self.render("--no-color", "--segments", "limit"), shown)
 
+    def test_stored_forecast_expires_with_its_measurement(self):
+        def ago(seconds):
+            return (NOW - timedelta(seconds=seconds)).isoformat()
+
+        for computed, captured, shown in (
+                (ago(600), None, True), (ago(601), None, False), (None, ago(601), False),
+                (ago(0), ago(601), True), ("broken", ago(0), False), (ago(-1), None, False),
+                (None, None, True)):
+            with self.subTest(computed=computed, captured=captured):
+                forecast = {"will_last": False, "minutes_to_limit": 20}
+                if computed is not None:
+                    forecast["computed_at"] = computed
+                self.session.pop("captured_at", None)
+                if captured is not None:
+                    self.session["captured_at"] = captured
+                self.session["forecast"] = forecast
+                self.snapshot()
+                line = self.run_cli("status", "--line")
+                self.assertIn("CL 38%", line)
+                self.assertEqual("~20m" in line, shown)
+                self.assertEqual(json.loads(self.run_cli("status", "--json"))[0]["forecast"] is not None, shown)
+                if captured is not None and not shown and computed is None:
+                    self.assertNotIn("~20m", self.render("--no-color", "--segments", "limit"))
+
     def test_status_privacy_hides_account_in_json_and_line(self):
         email = "fictional-owner@example.invalid"
         self.providers[0]["account"] = {"name": "Fictional Owner", "email": email,

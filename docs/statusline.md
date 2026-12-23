@@ -39,7 +39,7 @@ CL 38% 3h49 · ~1h18m · W 72%
 CL 30% 2h59 · W 60% ~2d00h
 ```
 
-Forecasts and reset countdowns of 24 hours or more use days and whole hours, such as `2d16h`. After a window's reset time passes, the displayed usage is estimated at `~0%` and its forecast is hidden until a fresh window is available. Stored forecasts are also hidden when the snapshot is more than 10 minutes old.
+Forecasts and reset countdowns of 24 hours or more use days and whole hours, such as `2d16h`. After a window's reset time passes, the displayed usage is estimated at `~0%` and its forecast is hidden until a fresh window is available. Stored forecasts are also hidden when the snapshot, or the quota reading behind the forecast, is more than 10 minutes old.
 
 ```sh
 python3 -m quotacore statusline --preset full --segments model,session,limit,context --width 60 --no-color

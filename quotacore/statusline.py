@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unicodedata import combining, east_asian_width
 
 from .bar import SHORT, day_duration, display_usage, pool_key, quota_percent, remaining, snapshot_is_old
@@ -165,7 +165,13 @@ def _stored_forecast(provider, window, now):
     used = _used(provider, window)
     if (provider.get("state") == "OK" and not provider.get("stale") and reset and reset > now
             and used is not None and 0 < used < 100 and isinstance(forecast, dict)):
-        return forecast
+        # As in the widget, a forecast expires ten minutes after the reading behind it.
+        stamp = next((value for value in (forecast.get("computed_at"), window.get("captured_at"),
+                                          provider.get("captured_at"), provider.get("last_success_at"))
+                      if value is not None), None)
+        measured = _date(stamp)
+        if stamp is None or (measured is not None and timedelta(0) <= now - measured <= timedelta(minutes=10)):
+            return forecast
     return None
 
 
