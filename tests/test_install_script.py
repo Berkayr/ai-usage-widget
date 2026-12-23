@@ -227,6 +227,12 @@ wait "$child"
                 )
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
+    def test_release_smoke_opens_appimage_before_deb_dependencies_exist(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        step = workflow.split("- name: Install and launch", 1)[1].split("- name:", 1)[0]
+        self.assertLess(step.index('smoke-window.sh "$HOME/.local/bin/ai-usage.AppImage"'),
+                        step.index('--from-dir "$(dirname "$DEB")"'))
+
     def test_only_selected_file_is_copied(self):
         self.package_with_extra("linux-x86_64-ai-usage_0.1.0_amd64.AppImage")
         result = self.run_script("--from-dir", self.source)

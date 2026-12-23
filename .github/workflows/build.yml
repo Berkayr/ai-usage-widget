@@ -158,7 +158,7 @@ jobs:
       - name: Generate installer checksums
         working-directory: release-artifacts/installers-linux-x86_64
         run: sha256sum *.deb *.rpm *.AppImage > SHA256SUMS.txt
-      - name: Install and launch deb, then AppImage
+      - name: Install and launch AppImage, then deb
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -167,14 +167,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb x11-utils
           python3 -m unittest tests.test_install_script.InstallScriptTests.test_smoke_requires_main_widget_window
-          scripts/install.sh --from-dir "$(dirname "$DEB")"
-          xvfb-run scripts/smoke-window.sh ai-usage
-          scripts/install.sh --uninstall
+          # The AppImage goes first: the deb leaves WebKit behind, which would hide a gap in the bundle.
+          ldconfig -p | grep libwebkit2gtk || echo "No system WebKit before the AppImage"
           APPDIR=$(mktemp -d)
           cp "$APPIMAGE" "$APPDIR/"
           (cd "$APPDIR" && sha256sum "$(basename "$APPIMAGE")" > SHA256SUMS.txt)
           scripts/install.sh --from-dir "$APPDIR"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run scripts/smoke-window.sh "$HOME/.local/bin/ai-usage.AppImage"
+          scripts/install.sh --uninstall
+          scripts/install.sh --from-dir "$(dirname "$DEB")"
+          xvfb-run scripts/smoke-window.sh ai-usage
           scripts/install.sh --uninstall
       - name: Install rpm in Fedora container
         run: |
