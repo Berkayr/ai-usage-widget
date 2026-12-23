@@ -3,7 +3,7 @@ import { openServiceLinks, serviceBadge } from './service-status.js';
 import { dailySeries, hasHistory } from './history.js';
 import { applyLimits, limitKey, visibleLimitMeters } from './limits.js';
 import { orderedProviders, providersInSnapshot, providersWithSetupFallback } from './provider-layout.js';
-import { countdown, escapeHtml as esc, pctOf, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
+import { countdown, escapeHtml as esc, pctOf, resetExplanation, resetLabel, severity, shortWindowLabel } from './themes/dot-matrix/render.js';
 import { timeToLimit } from './themes/shared/forecast.js';
 import { safeState } from './themes/shared/safety.js';
 import { providerLogo } from './icons/provider-logos.js';
@@ -82,11 +82,13 @@ function trayForecast(provider, window, now) {
     ? timeToLimit(window, {...forecast, exhausts_at:end.toISOString()}, now) : null;
 }
 
-function resetDetails(window, now) {
+function resetDetails(window, now, local = false) {
   const end = time(window?.resets_at);
   if (!Number.isFinite(end)) return {left: 'Reset time unavailable', at: ''};
-  const remaining = end > now ? `${countdown(end, now)} left` : 'Awaiting refresh';
-  return {left: remaining, at: `Resets at ${clock.format(end)}`};
+  if (end <= now) return {left: 'Awaiting refresh', at: ''};
+  const at = `Resets at ${resetLabel(end, now, true)}`;
+  return {left: local ? at : `${countdown(end, now)} left`, at,
+    explanation: resetExplanation(end, now)};
 }
 
 function freshness(provider, window, snapshot, now) {
@@ -129,17 +131,26 @@ function ring(value) {
     <b aria-hidden="true">${percent(value)}</b></div>`;
 }
 
-function row(label, value, detail) {
+function detailMarkup(detail, explanation) {
+  const attrs = explanation ? ` title="${esc(explanation)}" aria-label="${esc(explanation)}"` : '';
+  return detail ? `<small${attrs}>${esc(detail)}</small>` : '';
+}
+
+function row(label, value, detail, explanation) {
   return `<li class="tray-limit">
     <div><span>${esc(label)}</span><b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b></div>
     ${value === null ? '' : `<div aria-hidden="true" class="tray-bar" data-severity="${level(value)}"><i style="width:${value}%"></i></div>`}
-    ${detail ? `<small>${esc(detail)}</small>` : ''}</li>`;
+    ${detailMarkup(detail, explanation)}</li>`;
 }
 
 function limitRows(primary, window, settings, snapshot, now) {
-  const windows = primary.windows.filter(item => item !== window).map(item =>
-    row(shortWindowLabel(item), reading(primary, item, snapshot, now),
-      isCached(primary, item, snapshot, now) ? freshness(primary, item, snapshot, now) : resetDetails(item, now).left));
+  const windows = primary.windows.filter(item => item !== window).map(item => {
+    const cached = isCached(primary, item, snapshot, now);
+    const reset = resetDetails(item, now, settings.localResetTime);
+    return row(shortWindowLabel(item), reading(primary, item, snapshot, now),
+      cached ? freshness(primary, item, snapshot, now) : reset.left,
+      cached ? undefined : reset.explanation);
+  });
   const meters = visibleLimitMeters([primary], {...settings, shape: 'portrait'}).flatMap(group =>
     group.pools.flatMap(({meters}) => meters.filter(meter => !meter.source_window_id && !primary.windows.some(item =>
       item.id === meter.id && limitKey(primary.id, item) === limitKey(primary.id, meter)))));
@@ -147,10 +158,12 @@ function limitRows(primary, window, settings, snapshot, now) {
     const share = meter.unit === '%' ? meter.used :
       meter.limit > 0 && Number.isFinite(meter.used) ? meter.used * 100 / meter.limit : null;
     const cached = meter.stale || isCached(primary, meter, snapshot, now);
+    const reset = resetDetails(meter, now, settings.localResetTime);
     const detail = cached ? freshness(primary, meter, snapshot, now) :
-      Number.isFinite(time(meter.resets_at)) ? resetDetails(meter, now).left :
+      Number.isFinite(time(meter.resets_at)) ? reset.left :
       Number.isFinite(meter.remaining) && !cached ? `${meter.remaining.toLocaleString()} ${meter.unit || ''} remaining` : '';
-    return row(meter.label, cached ? null : previousReading(primary, {used_percent: share}, snapshot, now), detail);
+    return row(meter.label, cached ? null : previousReading(primary, {used_percent: share}, snapshot, now), detail,
+      cached ? undefined : reset.explanation);
   });
   return windows.length || nonQuota.length
     ? `<ul class="tray-limits" aria-label="Other limits">${windows.join('')}${nonQuota.join('')}</ul>` : '';
@@ -162,10 +175,11 @@ function otherRows(providers, primary, settings, snapshot, now) {
   return `<ul class="tray-providers" aria-label="Other providers">${others.map(provider => {
     const window = primaryWindow(provider.windows);
     const value = reading(provider, window, snapshot, now);
-    const detail = isCached(provider, window, snapshot, now)
-      ? freshness(provider, window, snapshot, now) : resetDetails(window, now).at || 'Reset time unavailable';
+    const cached = isCached(provider, window, snapshot, now);
+    const reset = resetDetails(window, now);
+    const detail = cached ? freshness(provider, window, snapshot, now) : reset.at || reset.left;
     return `<li><button type="button" class="tray-provider" data-provider="${esc(providerDataKey(provider.id, providers.indexOf(provider), settings))}">
-      ${providerLogo(provider.id)}<span>${esc(name(provider))}<small>${esc(detail)}</small></span>
+      ${providerLogo(provider.id)}<span>${esc(name(provider))}${detailMarkup(detail, cached ? undefined : reset.explanation)}</span>
       <b data-severity="${level(value)}" aria-label="${value === null ? 'Usage unknown' : percent(value) + ' used'}">${percent(value)}</b>
     </button>${serviceBadge(provider, settings, now, name(provider))}</li>`;
   }).join('')}</ul>`;
@@ -196,7 +210,7 @@ export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.no
     autoProvider(providers, snapshot, now);
   const window = primary && primaryWindow(primary.windows);
   const usage = primary ? reading(primary, window, snapshot, now) : null;
-  const {left, at} = resetDetails(window, now);
+  const {left, at, explanation} = resetDetails(window, now);
   const forecast = usage !== null && settings.showForecast !== false ? trayForecast(primary, window, now) : null;
   const limit = forecast ? `<p class="tray-forecast">${esc(forecast.label)}</p>` : '';
   const heading = primary ? name(primary) : 'AI Usage';
@@ -208,7 +222,7 @@ export function renderTrayPopup(snapshot, settings = {}, selected, now = Date.no
     </div><div class="tray-controls">${actions}</div></header>
     <div class="tray-content"><div class="tray-rows">${primary ? `<section class="tray-session" aria-label="Primary limit">
       ${ring(usage)}<div><h2>${esc(window && window.kind !== 'session' ? shortWindowLabel(window) : 'Current session')}</h2>
-      <p>${esc(left)}</p>${at ? `<small>${esc(at)}</small>` : ''}${limit}</div></section>
+      <p>${esc(left)}</p>${detailMarkup(at, explanation)}${limit}</div></section>
       ${serviceBadge(primary, settings, now, heading)}${limitRows(primary, window, settings, snapshot, now)}${otherRows(providers, primary, settings, snapshot, now)}
       ${sparkline(primary, settings, now)}` : '<p class="tray-empty">No provider readings</p>'}</div></div>
     <footer>${primary ? esc(freshness(primary, window, snapshot, now)) : 'Usage unavailable'}</footer>

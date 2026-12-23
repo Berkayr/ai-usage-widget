@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleTrayKey, observeTrayHeight, renderTrayPopup} from '../app/src/tray-popup.js';
+import {resetExplanation, resetLabel} from '../app/src/themes/dot-matrix/render.js';
 
 const now = Date.parse('2026-12-02T18:34:00Z');
 const fixture = () => ({
@@ -40,6 +41,50 @@ test('primary provider shows its session, reset, freshness and optional forecast
     snapshot.providers[0].windows[0].forecast = forecast;
     assert.equal(render().includes('Limit in ~1h 18m'), expected);
   }
+});
+
+test('tray shows the local reset day for primary, secondary and other provider limits', () => {
+  const snapshot = fixture();
+  const weekly = '2026-12-08T22:23:00Z';
+  snapshot.providers[0].windows[1].resets_at = weekly;
+  snapshot.providers[1].windows[0].resets_at = weekly;
+  const expected = `Resets at ${resetLabel(weekly, now, true)}`;
+  const explanation = resetExplanation(weekly, now);
+  const defaults = renderTrayPopup(snapshot, {}, 'claude', now);
+  assert.ok(defaults.includes('6d 3h left'));
+  assert.ok(defaults.includes(expected)); // Other provider's primary window.
+  const local = renderTrayPopup(snapshot, {localResetTime:true}, 'claude', now);
+  assert.equal(local.split(expected).length - 1, 2);
+  assert.equal(local.split(`title="${explanation}"`).length - 1, 2);
+  assert.doesNotMatch(local, /6d 3h left/);
+  const primary = renderTrayPopup(snapshot, {localResetTime:true}, 'codex', now);
+  assert.ok(primary.includes(expected));
+  assert.ok(primary.includes(`title="${explanation}"`));
+});
+
+test('tray uses local time for a visible non-quota meter with a reset', () => {
+  const snapshot = fixture();
+  const resets_at = '2026-12-08T22:23:00Z';
+  snapshot.providers[0].meters = [{id:'requests', label:'Requests', unit:'requests', used:10,
+    remaining:90, limit:100, resets_at}];
+  const local = renderTrayPopup(snapshot, {localResetTime:true}, 'claude', now);
+  assert.ok(local.includes('Requests'));
+  assert.ok(local.includes(`Resets at ${resetLabel(resets_at, now, true)}`));
+  assert.ok(local.includes(`aria-label="${resetExplanation(resets_at, now)}"`));
+  snapshot.providers[0].stale = true;
+  const cached = renderTrayPopup(snapshot, {localResetTime:true}, 'claude', now);
+  assert.match(cached, /Requests[\s\S]*?<small>Cached/);
+  assert.doesNotMatch(cached, /6d 3h left/);
+});
+
+test('tray stops advertising a past reset time while awaiting refreshed data', () => {
+  const snapshot = fixture();
+  const window = snapshot.providers[0].windows[0];
+  window.resets_at = new Date(now).toISOString();
+  const html = renderTrayPopup(snapshot, {localResetTime:true}, 'claude', now);
+  assert.match(html, /Awaiting refresh/);
+  assert.doesNotMatch(html, /Resets at /);
+  assert.match(html, /Cached/);
 });
 
 test('stale, unavailable and unknown numbers are never rendered as actual zero', () => {

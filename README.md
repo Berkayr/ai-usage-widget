@@ -6,7 +6,7 @@
 
 - See usage, reset countdowns and pace forecasts as you work.
 - Review token history and daily quota peaks, and export quota history as CSV or JSON.
-- Keep quotas in a themed desktop widget, the tray, or a supported panel.
+- Keep quotas and local reset times in a themed desktop widget or tray popup, or view quotas in a supported panel.
 
 ## Install
 

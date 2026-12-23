@@ -534,3 +534,42 @@ test('Tray-only popup paints its rounded surface over a transparent webview', as
   });
   assert.ok(style.clear && style.painted && style.radius >= 8 && style.overflow === 'hidden', JSON.stringify(style));
 });
+
+test('Tray popup displays dated reset times and their UTC offsets with local reset time enabled', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setDeviceMetricsOverride', {width: 320, height: 520, deviceScaleFactor: 1, mobile: false});
+  await b.cdp('Emulation.setTimezoneOverride', {timezoneId: 'Europe/Warsaw'});
+  await b.cdp('Emulation.setLocaleOverride', {locale: 'en-US'});
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `
+    const captured_at = '2026-10-25T00:00:00Z';
+    Date.now = () => Date.parse(captured_at);
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async command => {
+        if (command === 'get_snapshot') return {snapshot:{generated_at:captured_at,providers:[{
+          id:'claude', label:'Claude', state:'OK', captured_at, windows:[
+            {id:'session',kind:'session',used_percent:38,resets_at:'2026-10-25T00:30:00Z'},
+            {id:'weekly',kind:'weekly',used_percent:61,resets_at:'2026-10-25T01:30:00Z'},
+            {id:'model',kind:'weekly',used_percent:20,resets_at:'2026-10-30T15:30:00Z',pool:{id:'model',label:'Model pool'}}
+          ]}]}};
+        if (command === 'get_tray_settings') return {theme:'system', appearance:'dark', privacy:{},localResetTime:true};
+      }
+    };
+  `});
+  await b.navigate('/?tray-popup', 'document.documentElement?.dataset.theme === "system" && document.querySelector(".tray-limit")');
+  const rows = await b.call(function () {
+    return [...document.querySelectorAll('.tray-session small, .tray-limit small')].map(element => {
+      const rect = element.getBoundingClientRect();
+      const bounds = element.closest('.tray-session,.tray-limit').getBoundingClientRect();
+      return {text:element.textContent, title:element.title, accessible:element.getAttribute('aria-label'),
+        fits:rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom};
+    });
+  });
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].text, rows[1].text);
+  assert.match(rows[0].title, /GMT\+2/);
+  assert.match(rows[1].title, /GMT\+1/);
+  assert.match(rows[2].text, /Fri/);
+  assert.ok(rows.every(row => row.fits && row.accessible === row.title), JSON.stringify(rows));
+});
