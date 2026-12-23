@@ -1,18 +1,18 @@
-# Source package draft. Place a reviewed source release beside this PKGBUILD.
-# Replace REPLACE_WITH_VERIFIED_SHA256 with the release SHA-256 before publishing to the AUR.
+# Source package draft for the tagged GitHub release.
 pkgname=ai-usage-widget
-pkgver=0.1.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Desktop widget for AI coding quotas and reset times'
 arch=('x86_64' 'aarch64')
-license=('custom')
+url='https://github.com/Berkayr/ai-usage-widget'
+license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'python')
 makedepends=('rust' 'cargo' 'nodejs' 'npm' 'python-build' 'python-installer' 'python-wheel' 'python-setuptools')
 optdepends=('gtk-layer-shell: native Wayland corner placement'
             'plasma5support: Plasma panel widget'
             'waybar: wlroots panel integration')
-source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('REPLACE_WITH_VERIFIED_SHA256')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('faa4b8da37fbf9870e0191eee558aedd5c49f4a5a442bfe5405c272ec4f698e3')
 
 build() {
   cd "$pkgname-$pkgver"

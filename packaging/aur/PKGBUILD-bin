@@ -1,17 +1,17 @@
-# Binary package draft. Place the reviewed AppImage beside this file.
-# Save as PKGBUILD and replace REPLACE_WITH_VERIFIED_SHA256 with the published checksum before use.
+# Binary package draft for the tagged GitHub release. Save as PKGBUILD before use.
 pkgname=ai-usage-widget-bin
-pkgver=0.1.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Desktop widget for AI coding quotas and reset times'
 arch=('x86_64')
-license=('custom')
+url='https://github.com/Berkayr/ai-usage-widget'
+license=('MIT')
 provides=('ai-usage-widget')
 conflicts=('ai-usage-widget')
 depends=('fuse2' 'python')
 optdepends=('gtk-layer-shell: native Wayland corner placement')
-source=("ai-usage-widget-$pkgver-x86_64.AppImage")
-sha256sums=('REPLACE_WITH_VERIFIED_SHA256')
+source=("ai-usage-widget-$pkgver-x86_64.AppImage::$url/releases/download/v$pkgver/linux-x86_64-ai-usage_${pkgver}_amd64.AppImage")
+sha256sums=('06b7004c363dec5ede7b4ef2a43c6b5800479d5d1c0ce9e02da2989cac9e7394')
 
 package() {
   install -Dm755 "ai-usage-widget-$pkgver-x86_64.AppImage" "$pkgdir/opt/ai-usage-widget/ai-usage-widget.AppImage"

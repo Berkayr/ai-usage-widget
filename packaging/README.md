@@ -63,7 +63,7 @@ The Rust command `set_autostart(enabled: bool)` writes/removes only `ai-usage.de
 
 ## Release drafts
 
-`aur/PKGBUILD` uses a local source release archive and `aur/PKGBUILD-bin` uses a local x86_64 AppImage. Both are drafts with placeholder checksums and legacy `custom` license fields. The project is [MIT licensed](../LICENSE). The [separate binary recipe](aur/ai-usage-widget-bin/PKGBUILD) targets a specific GitHub release. The binary package installs the widget. Install quotacore separately for panels. Flatpak is deferred. See the [Flatpak notes](flatpak/README.md) for the host-service design.
+`aur/PKGBUILD` builds from the tagged source archive and `aur/PKGBUILD-bin` installs the tagged x86_64 AppImage. Both are unpublished drafts. The project is [MIT licensed](../LICENSE). The [separate binary recipe](aur/ai-usage-widget-bin/PKGBUILD) targets a specific GitHub release. The binary package installs the widget. Install quotacore separately for panels. Flatpak is deferred. See the [Flatpak notes](flatpak/README.md) for the host-service design.
 
 Screenshot slots are documented in each integration README. Populate them only with fictional quota data after Claude's review.
 
@@ -71,11 +71,11 @@ Dependency reference: [Tauri prerequisites](https://v2.tauri.app/start/prerequis
 
 ## AUR checksum release gate
 
-The recipes deliberately contain `REPLACE_WITH_VERIFIED_SHA256`; they must fail
-checksum validation until reviewed release artifacts exist. Before publication:
+The recipes pin the SHA-256 of one release. A new version needs new digests.
+Before publication:
 
 1. Obtain the intended source archive / AppImage from the reviewed release and verify its provenance.
-2. Calculate `sha256sum <artifact>` and replace each placeholder with that exact 64-digit digest; review source filenames and versions too.
+2. Calculate `sha256sum <artifact>` and write that exact 64-digit digest into the recipe; review source filenames and versions too.
 3. Run `python3 packaging/check-release.py` from the repository root. It checks both top-level drafts and `aur/ai-usage-widget-bin/PKGBUILD`. Missing recipes or invalid checksums block publication.
 4. Run `makepkg --verifysource` for each recipe against the actual artifacts, then perform a clean package build.
 
