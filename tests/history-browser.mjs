@@ -558,7 +558,10 @@ test('Usage history browser behavior', async t => {
     if(allBars.length!==new Date().getHours()+1)throw Error('All tools Today hourly bars: '+allBars.length+' vs '+(new Date().getHours()+1));
     if(allBars.some(bar=>bar.querySelectorAll('i').length!==1))throw Error('Account history must not enter hourly stacks');
     const legend=[...document.querySelectorAll('.history-panel .history-legend span')].map(el=>el.textContent).join(' | ');
-    if(!legend.includes('OpenAI Codex ·') || !/(No data yet today|· partial)/.test(legend))throw Error('Account Today explanation remains visible');
+    if(!legend.includes('OpenAI Codex ·') || !legend.includes('no hourly data'))throw Error('Account Today explanation remains visible');
+    const omitted=document.querySelector('.history-panel .history-no-hourly');
+    if(!omitted?.textContent.includes('OpenAI Codex') || getComputedStyle(omitted,'::before').visibility!=='hidden')throw Error('Daily-only provider must not have an hourly color key');
+    if(![...document.querySelectorAll('.history-panel .history-note')].some(e=>e.textContent.includes('Hourly chart · local logs only. Daily totals may include account-wide usage.')))throw Error('Hourly chart scope');
     await choose('codex');
     snapshot.providers=${JSON.stringify(sample.providers.slice(0,3))};
     snapshot.providers.find(p=>p.id==='codex').history.daily=[];

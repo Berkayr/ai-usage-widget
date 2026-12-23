@@ -375,6 +375,42 @@ test('Codex Today distinguishes missing local records from an observed zero', ()
   });
 });
 
+test('Today identifies hourly chart coverage separately from daily totals', () => {
+  withFakeDom(() => {
+    const local = {id:'claude', label:'Claude Code', history:{scope:'local',
+      daily:[{date:'2026-11-24', tokens:100}], today_hourly:[100]}};
+    const account = {id:'codex', label:'OpenAI Codex', history:{scope:'account',
+      daily:[{date:'2026-11-24', tokens:200}]}};
+    const providers = [local, account];
+    const state = {days:1, provider:'all'};
+    const render = () => {
+      const {widget,root} = buildShell(providers);
+      mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+        historyPanelOpen:true},state,()=>{},()=>{},NOW);
+      return widget.querySelector('.history-body').innerHTML;
+    };
+    let html = render();
+    assert.match(html,/Today<b>300<\/b>/);
+    assert.match(html,/Hourly chart · local logs only/);
+    assert.match(html,/Daily totals may include account-wide usage/);
+    assert.match(html,/OpenAI Codex · 200 · no hourly data/);
+    assert.doesNotMatch(html,/OpenAI Codex · 200 · partial/);
+    account.history.daily = [];
+    assert.match(render(),/OpenAI Codex · No data yet today · no hourly data/);
+
+    // A recorded local fallback belongs in the hourly chart.
+    account.history.daily = [{date:'2026-11-24',tokens:42,source:'local',partial:true}];
+    account.history.today_hourly = [42];
+    html = render();
+    assert.match(html,/OpenAI Codex · 42 · local only/);
+    assert.doesNotMatch(html,/no hourly data/);
+    state.provider = 'codex';
+    assert.match(render(),/Hourly chart · local logs only/);
+    state.days = 7;
+    assert.doesNotMatch(render(),/Hourly chart · local logs only/);
+  });
+});
+
 test('history price uses only the selected range and preserves a measured zero', () => {
   withFakeDom(() => {
     const today = {date:'2026-11-24', tokens:100, cost:null};

@@ -149,6 +149,8 @@ Choose a layout in **Settings → History**:
 
 In the side panel, select a day in a multi-day **All tools** chart to see its total and a per-tool breakdown. Each count is marked **Account-wide** or **Local logs**, and a note appears if the total mixes both. Use the Left and Right arrow keys, Home or End to move between days. Empty slots are selectable and show **No data**.
 
+In **Today**, the hourly chart uses available local logs. Daily totals may include account-wide usage. Providers without hourly records still show their daily total or missing-data status, labeled **no hourly data**, without an hourly chart color key.
+
 Claude history comes only from Claude Code logs available on **this computer**, not account-wide activity. **Read Claude Code logs** is off by default and requires Save to enable. It reads local usage records to summarize tokens; it does not store or transmit conversation text or create a separate history database. Aggregated usage metadata is included in the local quota snapshot. Turning permission off stops future reads; refresh replaces the previous snapshot.
 
 Optional extras include **API price equivalents** (estimates, not your subscription bill), model shares, an activity heatmap in the side panel, and computer splitting when logs contain two distinct machine types. Synced logs may include other computers; two computers of the same type cannot be distinguished. Model/activity breakdowns cover available parsed records; charts and price totals follow the selected range. The price total shows **priced tokens only** if it excludes tokens without a known price, or **coverage unknown** if older records lack coverage data and no exclusion is known.

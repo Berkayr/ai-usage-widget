@@ -317,15 +317,21 @@ function details(history, settings, days, panel, now) {
   const rangeTotals=[['7d',rows.slice(-7)],['30d',rows.slice(-30)]];
   if (days > 30) rangeTotals.push([historyRanges.get(days)?.[0],rows]);
   const selectable = panel && days > 1 && Boolean(history.tools);
+  const hourlyChart = days === 1 && todayHourly(history,now);
   let chart, machineChart = false;
-  if (days === 1 && history.tools && todayHourly(history,now)) chart=allHourlyBars(history,now);
-  else if (days === 1 && todayHourly(history,now)) chart=hourlyBars(history,now);
+  if (hourlyChart && history.tools) chart=allHourlyBars(history,now);
+  else if (hourlyChart) chart=hourlyBars(history,now);
   else if (days === 1 && (history.local || history.scope === 'account')) {
     chart=`<p class="history-today">${today[0].tokens == null ? dayTotal : formatTokens(sum(today))+' tokens today'}</p>`;
   } else if (days === 1 && history.scope === 'local') chart=hourlyBars(history,now);
   else {
     chart=bars(history,days,settings.historyMachines,now,selectable);
     machineChart = !history.tools;
+  }
+  if (hourlyChart) {
+    const accountTotals = history.tools?.some(p=>p.history.scope === 'account');
+    chart = '<p class="history-note">Hourly chart · local logs only' +
+      (accountTotals ? '. Daily totals may include account-wide usage.' : '') + '</p>' + chart;
   }
   if (selectable) chart += `<div class="history-day-details" hidden>
     <div class="history-day-summary" aria-live="polite"></div>
@@ -343,10 +349,9 @@ function details(history, settings, days, panel, now) {
   let html = `<div class="history-scope">${scope}</div><div class="history-kpis"><span>Today<b>${statValue(dayTotal)}</b></span>${rangeTotals.map(([label,data])=>`<span>${label}<b>${statValue(totalLabel(data))}</b></span>`).join('')}</div>${chart}`;
   if (history.tools) html += `<div class="history-legend">${history.tools.map((p,i)=>{
     const label=esc(p.label || p.id), providerRows=toolSeries[i].rows;
-    let value=days === 1 ? todayLabel(p.history,providerRows) : totalLabel(providerRows);
-    if (days === 1 && todayHourly(history,now) && !todayHourly(p.history,now) &&
-        providerRows[0].tokens != null && !providerRows[0].partial) value += ' · partial';
-    return `<span style="--history-series:${color(providerIndex(p,i))}">${label} · ${value}</span>`;
+    const value=days === 1 ? todayLabel(p.history,providerRows) : totalLabel(providerRows);
+    const noHourly = hourlyChart && !todayHourly(p.history,now);
+    return `<span${noHourly ? ' class="history-no-hourly"' : ''} style="--history-series:${color(providerIndex(p,i))}">${label} · ${value}${noHourly ? ' · no hourly data' : ''}</span>`;
   }).join('')}</div>`;
   const selectedRows = rows.slice(-days);
   if (settings.historyCost && history.scope === 'local') html += price(selectedRows,history);
