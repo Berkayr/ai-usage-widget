@@ -29,7 +29,7 @@ export function updateUsageClock(root, now, update) {
     const reset = element.dataset.resetAt;
     const at = Number(reset ?? element.dataset.forecastAt);
     const local = element.dataset.resetLocal !== undefined;
-    next = Math.min(next, local ? Math.min(at, new Date(now).setHours(24, 0, 0, 0)) : nextLabelAt(at, now, !reset));
+    next = Math.min(next, local && at > now ? Math.min(at, new Date(now).setHours(24, 0, 0, 0)) : nextLabelAt(at, now, !reset));
     // The warning threshold can fall between two rounded forecast labels.
     if (!reset && at - now >= hour) next = Math.min(next, minuteAtOrAfter(at - hour + 1));
     if (!update) continue;

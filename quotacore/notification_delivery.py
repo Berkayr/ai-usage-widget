@@ -235,22 +235,30 @@ def _deliver_pending(events, settings, desktop_only):
     quiet = _quiet(settings, datetime.now().astimezone())
     # Serialize transport across collectors without holding the observation lock during I/O.
     with file_lock(data_path("notification-worker")):
-        deliveries = pending_deliveries(ids)
-        # Read the destination after the queue: an alert that does not match belongs to an earlier one.
-        url, target = _webhook_target() if webhook_enabled else (None, None)
-        for key, entry in deliveries:
+        for key in ids:
+            deliveries = pending_deliveries([key])
+            if not deliveries:
+                continue
+            _, entry = deliveries[0]
             event = entry["event"]
             if desktop_only:
                 channels = [name for name in entry["channels"] if name == "desktop"]
             else:
                 channels = entry["channels"]
             for channel in channels:
+                # A refresh or visibility change can remove an alert during an earlier delivery.
+                current = pending_deliveries([key])
+                if not current or channel not in current[0][1]["channels"]:
+                    continue
                 if settings.get("enabled") is not True or settings.get(event["kind"]) is not True:
                     acknowledge(key, channel)
                     continue
-                if channel == "webhook" and (not webhook_enabled or entry.get("webhook_target") != target):
-                    acknowledge(key, channel)
-                    continue
+                if channel == "webhook":
+                    # Read the destination after the queue: a mismatch belongs to an earlier URL.
+                    url, target = _webhook_target() if webhook_enabled else (None, None)
+                    if not webhook_enabled or entry.get("webhook_target") != target:
+                        acknowledge(key, channel)
+                        continue
                 if quiet:
                     continue
                 if channel == "desktop":

@@ -65,6 +65,19 @@ class PanelTests(unittest.TestCase):
         self.assertNotIn("Partner pool", text)
         self.assertIn("Gemini weekly", text)
 
+    def test_explicit_extra_pool_visibility_and_hidden_balance(self):
+        self.providers[1]["windows"][1]["hidden_by_default"] = True
+        self.providers.append({"id": "openrouter", "state": "OK", "windows": [],
+                               "meters": [{"id": "balance", "label": "Credit balance", "unit": "USD", "remaining": 12.48}]})
+        text = self.settings(limitVisibility={"gemini/partner": True, "openrouter/main": False})
+        self.assertIn("Partner pool", text)
+        self.assertNotIn("Credit balance", text)
+
+    def test_meter_id_fallback_cannot_emit_terminal_control_codes(self):
+        self.providers = [{"id": "openrouter", "state": "OK", "windows": [],
+                           "meters": [{"id": "\x1b[2J", "unit": "USD", "remaining": 12.48}]}]
+        self.assertNotIn("\x1b", self.panel())
+
     def test_privacy_mode_hides_names_and_still_honours_pool_choices(self):
         self.providers.append({"id": "team-secret", "label": "Secret Org", "plan": "Secret plan", "state": "OK",
                                "windows": [window("s", "session", "Secret window", 5, 60)]})
@@ -99,6 +112,7 @@ class PanelTests(unittest.TestCase):
         self.providers = [{"id": "openrouter", "label": "OpenRouter", "state": "OK", "windows": [],
                            "meters": [{"id": "balance", "label": "Credit balance", "unit": "USD", "remaining": 12.48}]}]
         self.assertRegex(self.panel(), r"Credit balance +12\.48 USD remaining")
+        self.assertIn("12.48 USD", self.panel(width=16))
 
     def test_bars_keep_started_and_unfinished_quotas_distinct(self):
         for used, filled in ((0, 0), (.4, 1), (50, 10), (99.6, 19), (100, 20)):
@@ -107,10 +121,11 @@ class PanelTests(unittest.TestCase):
 
     def test_lines_fit_every_width(self):
         self.providers[0]["label"] = "Claude 使用量 with a very long account label"
-        for width in range(16, 100):
+        for width in range(1, 100):
             for line in self.panel(width=width).split("\n"):
                 self.assertLessEqual(panel._cells(line), width, (width, line))
-            self.assertIn("38%", self.panel(width=width))
+            if width >= 5:
+                self.assertIn("38%", self.panel(width=width))
 
     def test_narrow_terminals_keep_the_whole_forecast(self):
         text = self.panel(width=40)
@@ -130,6 +145,7 @@ class PanelTests(unittest.TestCase):
 
     def test_missing_snapshot_explains_the_next_step(self):
         self.assertIn("quotacore write", panel.render_panel(color=False, now=NOW))
+        self.assertTrue(panel.render_panel(color=False, ascii_only=True, width=20, now=NOW).isascii())
 
     def test_cli_prints_the_panel_without_collecting(self):
         self.panel()
@@ -144,6 +160,26 @@ class PanelTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(errors):
             self.assertEqual(cli.main(["status", "--watch"]), 2)
         self.assertIn("--panel", errors.getvalue())
+
+    def test_panel_and_watch_can_be_combined(self):
+        with patch.object(panel, "watch_panel", return_value=0) as watch:
+            self.assertEqual(cli.main(["status", "--panel", "--watch", "3"]), 0)
+        watch.assert_called_once_with(3, no_color=False, ascii_only=False, width=None)
+
+    def test_watch_can_page_through_more_rows_than_fit(self):
+        output = io.StringIO()
+        with redirect_stdout(output), patch.object(output, "isatty", return_value=True), \
+                patch.object(sys.stdin, "isatty", return_value=False), \
+                patch.object(panel, "get_terminal_size", return_value=os.terminal_size((40, 5))), \
+                patch.object(panel, "render_panel", return_value="First\nSecond\nThird\nFourth\nFifth\nSixth"), \
+                patch.object(panel, "_wait", side_effect=["j", "k", "q"]):
+            self.assertEqual(panel.watch_panel(1), 0)
+        frames = output.getvalue().split("\x1b[H")[1:]
+        self.assertEqual(len(frames), 3)
+        self.assertIn("First", frames[0])
+        self.assertNotIn("Sixth", frames[0])
+        self.assertIn("Sixth", frames[1])
+        self.assertIn("First", frames[2])
 
     @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
     def test_watch_redraws_new_data_and_restores_the_terminal(self):

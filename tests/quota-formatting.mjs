@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {countdown, dots, pctOf, resetLabel, severity, shortWindowLabel} from '../app/src/themes/dot-matrix/render.js';
 import {colorContrast, defaultProviderColors, providerColors, providerIndex} from '../app/src/themes/shared/identity.js';
+import {updateUsageClock} from '../app/src/widget-clock.js';
+
+test('an elapsed local reset no longer schedules clock ticks', () => {
+  const at = Date.parse('2026-12-08T00:30:00Z');
+  const element = {dataset:{resetAt:String(at), resetLocal:''}, firstChild:{data:'00:30', length:5}};
+  const root = {querySelectorAll: selector => selector.includes('data-reset-at') ? [element] : []};
+  assert.equal(updateUsageClock(root, at, true).next, Infinity);
+  assert.equal(element.firstChild.data, 'Awaiting refresh');
+});
 
 test('quota percentages preserve unknown data and clamp finite observations', () => {
   assert.equal(pctOf({used_percent:-0.5}), 0);

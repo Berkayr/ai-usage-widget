@@ -395,6 +395,42 @@ class StorageTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(self.pending_retries((1, 100, 0), **changes), [[], expected])
 
+    def test_hiding_after_refresh_before_delivery_drops_queued_alert(self):
+        now = datetime.now().astimezone()
+        end = now + timedelta(hours=1)
+        options = settings(thresholds=[100], forecast=False)
+        path = self.root / "settings.json"
+        path.write_text(json.dumps(options))
+        record_refresh(snapshot(now, 60, reset=end), now)
+        record_refresh(snapshot(now, 100, reset=end), now)
+        events = pending_events()
+        self.assertEqual(len(events), 1)
+        path.write_text(json.dumps(options | {"hiddenProviders": ["claude"]}))
+        with patch.object(delivery, "send_desktop") as desktop:
+            delivery.deliver(events)
+            desktop.assert_not_called()
+        self.assertEqual(pending_events(), [])
+
+    def test_hiding_during_desktop_delivery_prevents_webhook_delivery(self):
+        now = datetime.now().astimezone()
+        end = now + timedelta(hours=1)
+        options = settings(thresholds=[100], forecast=False, webhook={"enabled": True})
+        path = self.root / "settings.json"
+        path.write_text(json.dumps(options))
+        record_refresh(snapshot(now, 60, reset=end), now)
+        record_refresh(snapshot(now, 100, reset=end), now)
+
+        def hide(_):
+            path.write_text(json.dumps(options | {"hiddenProviders": ["claude"]}))
+            return True
+
+        with patch.object(delivery, "send_desktop", side_effect=hide), \
+                patch.object(delivery, "_webhook_target", return_value=("https://example.test", None)), \
+                patch.object(delivery, "send_webhook") as webhook:
+            delivery.deliver(pending_events())
+            webhook.assert_not_called()
+        self.assertEqual(pending_events(), [])
+
     def test_live_refresh_can_alert_after_clock_rewind_without_replacing_newer_snapshot(self):
         end = NOW + timedelta(hours=5)
         (self.root / "settings.json").write_text(json.dumps(settings()))

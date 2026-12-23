@@ -448,7 +448,7 @@ def _run(argv: list[str] | None) -> int:
     status_mode.add_argument("--line", action="store_true")
     status_mode.add_argument("--json", action="store_true")
     status_mode.add_argument("--panel", action="store_true", help="show every visible limit with a usage bar")
-    status_mode.add_argument("--watch", type=int, nargs="?", const=5, metavar="SECONDS",
+    status_parser.add_argument("--watch", type=int, nargs="?", const=5, metavar="SECONDS",
                              help="keep the panel open and redraw it (default: every 5 seconds)")
     status_parser.add_argument("--no-color", action="store_true", help="panel without ANSI color")
     status_parser.add_argument("--ascii", action="store_true", help="panel with ASCII bars and separators")
@@ -640,6 +640,8 @@ def _run(argv: list[str] | None) -> int:
             status_parser.error("--width must be positive")
         if args.watch is not None and args.watch <= 0:
             status_parser.error("--watch must be positive")
+        if args.watch is not None and (args.line or args.json):
+            status_parser.error("--watch cannot be combined with --line or --json")
         if args.panel or args.watch is not None:
             from .panel import print_panel, watch_panel
             options = {"no_color": args.no_color, "ascii_only": args.ascii, "width": args.width}

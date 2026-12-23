@@ -239,9 +239,18 @@ def _decide(previous, snapshot, settings, now):
 
 def _current_deliveries(pending, visible, renewed):
     """Drop queued alerts about a finished period or a limit hidden in every widget."""
-    return {key: entry for key, entry in _object(pending).items()
-            if not isinstance(entry, dict) or "limit" not in entry
-            or (entry["limit"] not in renewed and visible(*entry["card"]))}
+    current = {}
+    for key, entry in _object(pending).items():
+        if not isinstance(entry, dict):
+            continue
+        if "limit" in entry:
+            card = entry.get("card")
+            if (not isinstance(entry["limit"], str) or not isinstance(card, (list, tuple))
+                    or len(card) != 3 or not all(isinstance(part, str) for part in card[:2])
+                    or type(card[2]) is not bool or entry["limit"] in renewed or not visible(*card)):
+                continue
+        current[key] = entry
+    return current
 
 
 def _revision(state):
@@ -345,8 +354,15 @@ def acknowledge(event_id, channel):
 
 
 def pending_deliveries(ids):
-    pending = _object(_previous(data_path(STATE_FILE)).get(PENDING))
-    return [(key, pending[key]) for key in ids if key in pending]
+    path = data_path(STATE_FILE)
+    with file_lock(path):
+        state = _previous(path)
+        pending = _object(state.get(PENDING))
+        current = _current_deliveries(pending, _visibility(desktop_settings()), set())
+        if current != pending:
+            state[PENDING] = current
+            _write_state(path, state)
+        return [(key, current[key]) for key in ids if key in current]
 
 
 def dry_run(now):

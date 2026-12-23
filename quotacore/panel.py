@@ -7,8 +7,9 @@ import time
 from datetime import datetime, timezone
 from shutil import get_terminal_size
 
-from .bar import RESET_DUE, _amount, quota_percent, remaining
+from .bar import RESET_DUE, _amount, pool_key, quota_percent, remaining
 from .display_privacy import private_snapshot
+from .forecast import _objects
 from .limit_meters import project_limit_meters, single_line
 from .paths import desktop_settings, setting_enabled
 from .statusline import (_cells, _duration, _limit_minutes, _percent, _provider_rows, _snapshot,
@@ -68,8 +69,7 @@ def _provider_lines(provider, windows, snapshot, now):
     # Balances only make sense for accounts without quota windows.
     if not provider.get("windows") and provider.get("state") in ("OK", "STALE"):
         for row in project_limit_meters({**provider, "limit_meters": []}, now=now.isoformat()):
-            if row["primary"]:
-                yield row["label"], None, "", [_amount(row, row["unit"]).strip()]
+            yield single_line(row["label"]) or "Balance", None, "", [_amount(row, row["unit"]).strip()]
 
 
 def render_panel(*, width=0, color=True, ascii_only=False, now=None):
@@ -77,9 +77,19 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
     settings = desktop_settings()
     snapshot = _snapshot(now)
     visibility = settings.get("limitVisibility")
+    visibility = visibility if isinstance(visibility, dict) else {}
+
+    def visible(provider, row):
+        flag = visibility.get(pool_key(provider["id"], row))
+        return flag is not False and (flag is True or not row.get("hidden_by_default")
+                                      or settings.get("showExtraWindows") is True)
+
     # Pool choices are stored under real pool names, so filter before names are hidden.
-    chosen = [dict(provider, windows=windows) for provider, windows in
-              _provider_rows(snapshot, visibility if isinstance(visibility, dict) else None)]
+    chosen = [dict(provider,
+                   windows=[row for row in _objects(provider.get("windows")) if visible(provider, row)],
+                   meters=[row for row in _objects(provider.get("meters")) if visible(provider, row)]
+                   if not provider.get("windows") else [])
+              for provider, _ in _provider_rows(snapshot)]
     if setting_enabled(settings, "privacy", "hide_account"):
         chosen = private_snapshot({"providers": chosen})["providers"]
     sections = []
@@ -95,7 +105,8 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
         name = single_line(provider.get("label")) or single_line(provider["id"])
         sections.append((name, single_line(provider.get("plan")), note, rows))
     if not sections:
-        return _clip(EMPTY, width)
+        empty = _clip(EMPTY, width)
+        return empty.replace("…", "~") if ascii_only else empty
     labels = max((_cells(row[0]) for _, _, _, rows in sections for row in rows), default=0)
     if width:
         labels = min(labels, max(6, width // 3))
@@ -109,12 +120,20 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
         title = _clip(separator.join(part for part in (name, plan, note) if part), width)
         lines.append(f"\x1b[1m{title}\x1b[0m" if color else title)
         for label, used, percent, details in rows:
-            label = _clip(label, labels)
-            start = f"  {label}{' ' * (labels - _cells(label))}"
+            short_label = _clip(label, labels)
+            start = f"  {short_label}{' ' * (labels - _cells(short_label))}"
             details = [part for part in details if part]
             joined = separator.join(details)
             if used is None:
-                lines.append(_clip(f"{start} {joined}", width))
+                balance = f"{start} {joined}"
+                if width and _cells(balance) > width:
+                    lines.extend([_clip(label, width), _clip(joined, width)])
+                else:
+                    lines.append(balance)
+                continue
+            if width and _cells(start) + 6 > width:
+                lines.extend([_clip(label, width), _percent(_clip(percent, width), used, color)])
+                lines.extend(_clip(part, width) for part in details)
                 continue
             meter = f" {_bar(used, bar, ascii_only)}" if bar >= 5 else ""
             plain = f"{start}{meter} {percent:>5}"
@@ -147,25 +166,26 @@ def _printable(text):
 
 
 def _wait(seconds):
-    """Wait for the next redraw. Return True when the user asked to close the panel."""
+    """Wait for a navigation key or the next redraw."""
     if not sys.stdin.isatty():
         time.sleep(seconds)
-        return False
+        return None
     if os.name == "nt":
         import msvcrt
 
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if msvcrt.kbhit():
-                return msvcrt.getwch() in "qQ\x1b"
+                key = msvcrt.getwch().lower()
+                return "q" if key == "\x1b" else key
             time.sleep(.05)
-        return False
+        return None
     import select
 
     if not select.select([sys.stdin], [], [], seconds)[0]:
-        return False
-    key = os.read(sys.stdin.fileno(), 32)
-    return not key or key in (b"q", b"Q", b"\x1b")
+        return None
+    key = os.read(sys.stdin.fileno(), 32).lower()
+    return "q" if not key or key == b"\x1b" else key.decode("ascii", "ignore")
 
 
 def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
@@ -182,20 +202,34 @@ def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
     try:
         # The alternate screen keeps the user's scrollback intact.
         sys.stdout.write("\x1b[?1049h\x1b[?25l")
+        page = 0
         while True:
-            text = render_panel(**_options(no_color, ascii_only, width))
-            rows = get_terminal_size().lines - 1
-            body = text.split("\n")[:max(1, rows - 1)] + [""]
+            size = get_terminal_size()
+            text = render_panel(**_options(no_color, ascii_only, min(width or size.columns, size.columns)))
+            lines = text.split("\n")
+            rows = max(1, size.lines - 2)
+            last = (len(lines) - 1) // rows
+            page = min(page, last)
+            body = lines[page * rows:(page + 1) * rows] + [""]
             hint = "q closes" if sys.stdin.isatty() else "Ctrl+C closes"
-            frame = "\x1b[K\r\n".join([*body, hint])
+            if last:
+                hint = f"{page + 1}/{last + 1}  j/k pages  {hint}"
+            frame = "\x1b[K\r\n".join([*body, _clip(hint, size.columns)])
             sys.stdout.write(f"\x1b[H{_printable(frame)}\x1b[K\x1b[J")
             sys.stdout.flush()
-            if _wait(interval):
+            key = _wait(interval)
+            if key == "q":
                 return 0
+            if key == "j":
+                page = min(last, page + 1)
+            elif key == "k":
+                page = max(0, page - 1)
     except KeyboardInterrupt:
         return 0
     finally:
-        sys.stdout.write("\x1b[?25h\x1b[?1049l")
-        sys.stdout.flush()
-        if saved is not None:
-            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
+        try:
+            sys.stdout.write("\x1b[?25h\x1b[?1049l")
+            sys.stdout.flush()
+        finally:
+            if saved is not None:
+                termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
