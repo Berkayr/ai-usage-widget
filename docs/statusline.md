@@ -78,7 +78,7 @@ OpenAI Codex · Plus · cached 12m ago
   5 hour  ██░░░░░░░░░░░░░░░░░░    8%  resets 3h27
 ```
 
-The panel never contacts a provider. It follows the widget's saved pool visibility and **Hide account details**. `--no-color`, `--ascii` and `--width N` work as they do for the statusline.
+The panel never contacts a provider. It follows the widget's saved pool visibility and **Hide account details**. Enable **Settings → General → Widget content → Show local reset time** and save to replace countdowns with local clock times in both terminal panel modes. For example, `resets 14:30 +0200` means today at 14:30 UTC+02:00; other days include the full date. The offset distinguishes repeated clock times during daylight saving changes. Expired limits show `awaiting refresh`. A running panel picks up the saved setting on its next redraw. `--no-color`, `--ascii` and `--width N` work as they do for the statusline.
 
 To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`. Use `quotacore status --watch` with DEB/RPM, or the absolute Python interpreter path from the separate CLI setup for AppImage:
 

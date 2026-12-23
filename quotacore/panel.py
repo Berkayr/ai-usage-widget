@@ -6,11 +6,13 @@ import sys
 import time
 from datetime import datetime, timezone
 from shutil import get_terminal_size
+from textwrap import wrap
 
 from .bar import RESET_DUE, _amount, pool_key, quota_percent, remaining
 from .display_privacy import private_snapshot
 from .forecast import _objects
 from .limit_meters import project_limit_meters, single_line
+from .pace import _date
 from .paths import desktop_settings, setting_enabled
 from .statusline import (_cells, _duration, _limit_minutes, _percent, _provider_rows, _snapshot,
                          _stored_forecast, _used, _window_usage)
@@ -37,9 +39,21 @@ def _bar(used, cells, ascii_only):
     return full * filled + empty * (cells - filled)
 
 
-def _reset(value, now):
+def _reset(value, now, local):
     left = remaining(value, now)
-    return "" if left == "?" else "awaiting refresh" if left == RESET_DUE else f"resets {left}"
+    if left == "?":
+        return ""
+    if left == RESET_DUE:
+        return "awaiting refresh"
+    if local:
+        try:
+            reset = _date(value).astimezone()
+            day = "" if reset.date() == now.astimezone().date() else f"{reset.date().isoformat()} "
+            return f"resets {day}{reset:%H:%M %z}"
+        except (ValueError, OverflowError, OSError):
+            # Some platforms cannot convert extreme timestamps to local time.
+            pass
+    return f"resets {left}"
 
 
 def _age(provider, snapshot, now):
@@ -54,13 +68,13 @@ def _age(provider, snapshot, now):
         else f"cached {minutes // 1440}d ago"
 
 
-def _provider_lines(provider, windows, snapshot, now):
+def _provider_lines(provider, windows, snapshot, now, local_reset):
     """Yield (label, used, percent, details) rows; balances have no percentage."""
     for window in windows:
         used, estimated = _window_usage(provider, window, now)
         if used is None:
             continue
-        details = [_reset(window.get("resets_at"), now)]
+        details = [_reset(window.get("resets_at"), now, local_reset)]
         minutes = _limit_minutes(_stored_forecast(provider, window, now), now)
         if minutes is not None:
             details.append(f"limit in {_duration(minutes)}")
@@ -97,7 +111,8 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
         state = provider.get("state")
         if state == "NOT_INSTALLED":
             continue
-        rows = list(_provider_lines(provider, provider["windows"], snapshot, now))
+        rows = list(_provider_lines(provider, provider["windows"], snapshot, now,
+                                    settings.get("localResetTime") is True))
         stale = provider.get("stale") or state == "STALE"
         note = STATES.get(state) or (_age(provider, snapshot, now) if stale and rows else "")
         if not rows and not note:
@@ -133,7 +148,8 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
                 continue
             if width and _cells(start) + 6 > width:
                 lines.extend([_clip(label, width), _percent(_clip(percent, width), used, color)])
-                lines.extend(_clip(part, width) for part in details)
+                for part in details:
+                    lines.extend(wrap(part, width))
                 continue
             meter = f" {_bar(used, bar, ascii_only)}" if bar >= 5 else ""
             plain = f"{start}{meter} {percent:>5}"
@@ -142,8 +158,15 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
             if not joined or not width or _cells(plain) + 2 + _cells(joined) <= width:
                 lines.append(f"{line}  {joined}" if joined else line)
                 continue
-            fits = _cells(indent + joined) <= width
-            lines += [line, *(_clip(indent + part, width) for part in ([joined] if fits else details))]
+            lines.append(line)
+            if _cells(indent + joined) <= width:
+                lines.append(indent + joined)
+                continue
+            for part in details:
+                if _cells(indent + part) <= width:
+                    lines.append(indent + part)
+                else:
+                    lines.extend(wrap(part, width))
     text = "\n".join(lines)
     return text.translate({ord("·"): "|", ord("…"): "~"}) if ascii_only else text
 

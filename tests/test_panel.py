@@ -59,6 +59,45 @@ class PanelTests(unittest.TestCase):
         self.assertRegex(text, r"7 day +█{17}░{3} +85%  resets 2d18h\n")
         self.assertNotIn("Hidden extra", text)
 
+    def test_local_reset_setting_is_read_from_disk(self):
+        atomic_json(self.root / "settings.json", {"localResetTime": True})
+        reset = (NOW + timedelta(minutes=229)).astimezone()
+        future = (NOW + timedelta(minutes=4000)).astimezone()
+        today = NOW.astimezone().date()
+        expected = reset.strftime("%H:%M %z" if reset.date() == today else "%Y-%m-%d %H:%M %z")
+        for width in (24, 40, 100):
+            text = self.panel(width=width)
+            self.assertIn(expected, " ".join(text.split()))
+            self.assertIn(future.strftime("%Y-%m-%d %H:%M %z"), " ".join(text.split()))
+            self.assertIn("limit in ~1h18m", text)
+            for line in text.splitlines():
+                self.assertLessEqual(panel._cells(line), width)
+        atomic_json(self.root / "settings.json", {"localResetTime": False})
+        self.assertIn("resets 3h49", self.panel())
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "requires POSIX timezone switching")
+    def test_local_reset_times_disambiguate_repeated_hour_and_expiry(self):
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, TZ="Europe/Warsaw"):
+            time.tzset()
+            now = datetime(2030, 10, 26, 23, 0, tzinfo=timezone.utc)
+            self.providers = [{"id": "claude", "state": "OK", "windows": [
+                window("first", "session", "First", 10, 90, now),
+                window("second", "weekly", "Second", 20, 150, now),
+                window("past", "other", "Past", 30, -1, now),
+                {**window("unknown", "other", "Unknown", 40, 90, now), "resets_at": "invalid"},
+            ]}]
+            atomic_json(self.root / "snapshot.json", {"providers": self.providers, "generated_at": now.isoformat()})
+            atomic_json(self.root / "settings.json", {"localResetTime": True})
+            result = panel.render_panel(now=now, color=False)
+            self.assertIn("resets 02:30 +0200", result)
+            self.assertIn("resets 02:30 +0100", result)
+            self.assertIn("awaiting refresh", result)
+            self.assertNotIn("invalid", result)
+            elapsed = panel.render_panel(now=now + timedelta(minutes=90), color=False)
+            self.assertNotIn("02:30 +0200", elapsed)
+            self.assertIn("02:30 +0100", elapsed)
+
     def test_hidden_pools_stay_hidden(self):
         self.assertIn("Partner pool", self.panel())
         text = self.settings(limitVisibility={"gemini/partner": False})
@@ -251,8 +290,12 @@ class PanelTests(unittest.TestCase):
                                    stdin=slave, stdout=slave, stderr=slave, env={**os.environ, "TERM": "xterm"})
         try:
             self.assertIn("\x1b[?1049h", read_until("21%"))
+            atomic_json(self.root / "settings.json", {"localResetTime": True})
             write(22)
-            read_until("22%")
+            reset = (now + timedelta(minutes=200)).astimezone().strftime("%H:%M %z")
+            read_until(r"(?s)22%.*" + re.escape(reset))
+            atomic_json(self.root / "settings.json", {"localResetTime": False})
+            read_until(r"resets \d+h\d+")
             os.write(master, b"q")
             read_until(r"\x1b\[\?1049l")
             self.assertEqual(process.wait(timeout=5), 0)

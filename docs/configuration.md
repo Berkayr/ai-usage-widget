@@ -92,7 +92,7 @@ Older application versions discard `widgets` when saving the settings file.
 | `showForecast` | `true` | Show the projected time to a quota limit when fresh data predicts it will be reached before reset. |
 | `showPaceMarker` | `true` | Mark the share of the quota window that has elapsed on meters with room. |
 | `showPaceDelta` | `false` | Show percentage points ahead of or behind even pace beside the reset countdown on wide Portrait and Landscape cards. |
-| `localResetTime` | `false` | Show when each quota resets as a local clock time, with the weekday or date when it is not today, instead of a countdown. The format follows the system locale. Also applies to secondary limits in the tray popup, which always includes the primary limit's countdown and local reset time. |
+| `localResetTime` | `false` | Show when each quota resets as a local clock time, with the weekday or date when it is not today, instead of a countdown. The widget format follows the system locale. Also applies to secondary limits in the tray popup, which always includes the primary limit's countdown and local reset time, and to the terminal panel (`status --panel` / `--watch`), which shows the numeric date and UTC offset. |
 | `limitVisibility` | `{}` | Per-pool overrides keyed as `<provider>/<pool>` (`true` to show, `false` to hide, absent for automatic); non-boolean values are ignored. |
 | `separatePools` | `false` | Show each visible non-main pool as its own card next to its base provider. |
 | `linux` | See below | Linux layer-shell controls; hidden when unsupported. |
