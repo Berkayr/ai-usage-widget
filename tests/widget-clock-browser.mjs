@@ -135,6 +135,39 @@ test('local reset times change at midnight and at the reset', async t => {
   assert.equal((await labels())[0], 'Awaiting refresh');
 });
 
+test('local reset explanations disambiguate the repeated hour in Warsaw', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Emulation.setTimezoneOverride', {timezoneId: 'Europe/Warsaw'});
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+    const NativeDate = Date;
+    window.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [Date.now()])); }
+      static now() { return NativeDate.parse('2026-10-25T00:00:00Z'); }
+    };
+    window.__QUOTA_DOCS_FIXTURE__ = {
+      settings: {theme: 'system', shape: 'portrait', historyEnabled: false, localResetTime: true, showExtraWindows: true},
+      snapshot: {generated_at: new Date().toISOString(), providers: [{id: 'claude', state: 'OK', windows: [
+        {id: 'session', kind: 'session', used_percent: 36, resets_at: '2026-10-25T00:30:00Z'},
+        {id: 'weekly', kind: 'weekly', used_percent: 53, resets_at: '2026-10-25T01:30:00Z'},
+      ]}]},
+    };
+  })()`});
+  await b.navigate('/?sample=a1', 'document.querySelector(".provider-card") && window.__AI_USAGE_DEMO__');
+  const rows = await b.evaluate('[...document.querySelectorAll(".quota-window .reset")].map(e => [e.textContent, e.title, e.getAttribute("aria-label")])');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0][0], rows[1][0]);
+  for (const [i, offset] of ['GMT+2', 'GMT+1'].entries()) {
+    assert.ok(rows[i][1].endsWith(offset), rows[i][1]);
+    assert.equal(rows[i][1], rows[i][2]);
+  }
+  await b.evaluate('document.querySelector(".all-limits-trigger").click()');
+  const details = await b.evaluate('[...document.querySelectorAll(".all-limits-list time")].map(e => e.title)');
+  assert.equal(details.length, 2);
+  assert.ok(details.some(title => title.endsWith('GMT+2')));
+  assert.ok(details.some(title => title.endsWith('GMT+1')));
+});
+
 async function openHistoryWidget(b, creditMinutes) {
   await b.cdp('Emulation.setDeviceMetricsOverride', {
     width: 680, height: 1254, deviceScaleFactor: 1.25, mobile: false,

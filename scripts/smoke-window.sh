@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pass only when the given command keeps running and shows an X11 window of its own.
+# Pass only when the command keeps running and shows its own main AI Usage window.
 # A process that waits without a window, or somebody else's window, must fail.
 set -euo pipefail
 [ $# -gt 0 ] || { echo "Usage: smoke-window.sh COMMAND [ARG...]" >&2; exit 2; }
@@ -12,12 +12,18 @@ app=$!
 trap 'pkill -TERM -s "$app" 2>/dev/null || true' EXIT
 
 own_window() {
-  local id pid info
+  local id pid info title
   for id in $(xwininfo -root -tree | grep -oE '^ +0x[0-9a-f]+'); do
     pid=$(xprop -id "$id" _NET_WM_PID 2>/dev/null | sed -n 's/.*= //p')
     [ -n "$pid" ] && [ "$(ps -o sid= -p "$pid" 2>/dev/null | tr -d ' ')" = "$app" ] || continue
     info=$(xwininfo -id "$id" 2>/dev/null) || continue
     grep -q 'Map State: IsViewable' <<<"$info" || continue
+    # GTK publishes the UTF-8 title; older X11 clients can use WM_NAME.
+    title=$(xprop -id "$id" _NET_WM_NAME 2>/dev/null) || continue
+    if [[ "$title" != *' = '* ]]; then
+      title=$(xprop -id "$id" WM_NAME 2>/dev/null) || continue
+    fi
+    [[ "$title" == *' = "AI Usage"' ]] || continue
     # GTK keeps tiny helper windows; only a readable size counts.
     awk '/Width:/{w=$2} /Height:/{h=$2} END{exit !(w >= 100 && h >= 100)}' <<<"$info" && return 0
   done

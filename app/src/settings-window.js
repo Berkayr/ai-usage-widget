@@ -678,6 +678,7 @@ historyExport.insertAdjacentHTML('beforeend', `
   <button type="button" data-export-format="csv">Export CSV</button>
   <button type="button" data-export-format="json">Export JSON</button>
 </div>
+<p class="setting-note">Exports all saved daily quota peaks across providers and dates. To limit the export, use the CLI.</p>
 <p class="setting-note" role="status">Choose where to save your export.</p>`);
 const exportButtons = [...historyExport.querySelectorAll('button')];
 const exportStatus = historyExport.querySelector('[role="status"]');

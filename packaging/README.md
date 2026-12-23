@@ -20,9 +20,9 @@ python3 -m venv .venv
 
 In panel config examples, replace `python3` with the absolute `.venv/bin/python` path, or use a distribution package that installs quotacore for system Python. In GNOME's extension argv an absolute path is required; shell aliases and `~` are not expanded. Do not use pip to override distribution-managed Python packages.
 
-Run `python3 -m quotacore daemon --interval 300` with the same interpreter to keep the shared snapshot fresh when the widget is closed. Panel readers only read `snapshot.json`; they do not call providers or touch credentials. `QUOTACORE_HOME` overrides the state directory (use an absolute path, because each command resolves a relative one from its own working directory); otherwise it is `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Configure the writer and panels to use the same directory.
+Run `quotacore daemon --interval 300` with DEB/RPM to keep the shared snapshot fresh when the widget is closed; read it with `quotacore bar --format waybar`. For a Python installation, use `python3 -m quotacore daemon --interval 300` with the same interpreter. AppImage users can use the widget’s collector or install the Python CLI separately. Panel readers only read `snapshot.json`; they do not call providers or touch credentials. `QUOTACORE_HOME` overrides the state directory (use an absolute path, because each command resolves a relative one from its own working directory); otherwise it is `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Configure the writer and panels to use the same directory.
 
-Gemini passive reads never start agy. Run `python3 -m quotacore refresh-gemini` explicitly to write quotacore's own Gemini cache, then `python3 -m quotacore write`; or feed agy's status-line hook into `python3 -m quotacore hook agy`. No dependency on a personal script or `~/.cache/gemini-kota.json` exists. On Linux graphical launchers, agy is also discovered under `~/.local/bin` when absent from PATH.
+Gemini passive reads never start agy. With DEB/RPM run `quotacore refresh-gemini`, then `quotacore write` after a successful refresh; or feed agy’s status-line hook into `quotacore hook agy`. For a separate Python installation, use `python3 -m quotacore` with those subcommands. No dependency on a personal script or `~/.cache/gemini-kota.json` exists. On Linux graphical launchers, agy is also discovered under `~/.local/bin` when absent from PATH.
 
 ## Dependencies
 
@@ -49,7 +49,7 @@ The persisted widget settings accept a `linux` object:
 {"linux": {"layer": "bottom", "margin": 12, "monitor": null}}
 ```
 
-`layer` accepts `top` (above normal windows) or `bottom` (desktop); `monitor` is a zero-based GDK output index, or null for primary. The output index can change when displays are reconnected; automatic physical display identity matching is not implemented. The shared settings UI does not yet expose these fields; it preserves the object returned by `load_settings`. Claude can add controls after the theme task. Layer-shell needs a corner; `Free` mode returns an explicit error. Keyboard mode is None until the existing settings panel opens, then OnDemand. A page-load observer supplies this without editing the shared frontend.
+On supported Linux desktops, open **Settings → Display → Desktop layer** to choose **Layer**, **Margin** and **Monitor**. `layer` accepts `top` (above normal windows) or `bottom` (desktop); `monitor` accepts a monitor/connector name or null for Auto. Legacy zero-based GDK output indices remain supported and can change when displays reconnect. On desktops without layer-shell support, use the panel integration. Claude can add controls after the theme task. Layer-shell needs a corner; `Free` mode returns an explicit error. Keyboard mode is None until the existing settings panel opens, then OnDemand. A page-load observer supplies this without editing the shared frontend.
 
 On X11, GTK utility type, sticky, skip-pager/taskbar and keep-above/keep-below hints are applied. Tauri positions using physical work-area coordinates and converts the logical margin using that monitor's scale. A utility hint is intentional: this is an interactive widget, not a dock reserving work area. Window managers may override EWMH hints.
 
@@ -78,6 +78,8 @@ checksum validation until reviewed release artifacts exist. Before publication:
 2. Calculate `sha256sum <artifact>` and replace each placeholder with that exact 64-digit digest; review source filenames and versions too.
 3. Run `python3 packaging/check-release.py` from the repository root. It checks both top-level drafts and `aur/ai-usage-widget-bin/PKGBUILD`. Missing recipes or invalid checksums block publication.
 4. Run `makepkg --verifysource` for each recipe against the actual artifacts, then perform a clean package build.
+
+5. In `aur/ai-usage-widget-bin`, regenerate the metadata with `makepkg --printsrcinfo > .SRCINFO.new`. Compare it with `.SRCINFO` using `diff -u .SRCINFO .SRCINFO.new`; update and review the metadata alongside the recipe. Before publishing, regenerate it again and require an exact match, including sources and checksums.
 
 CI warns if `SKIP` is reintroduced. Do not replace a placeholder with `SKIP` or
 publish the drafts before these checks. Checksums alone do not authenticate a
@@ -133,7 +135,7 @@ is performed. About / Diagnostics reports the selected source, version and path
 using passive `doctor` output. Direct `python -m quotacore doctor` reports `direct`
 when launched outside the native selector.
 
-Linux uses system Python 3.10+: deb/rpm declare the minimum version. AppImage
+Linux uses system Python 3.10+. DEB declares that minimum; the Fedora RPM requires `python3` without a version constraint. The application checks the interpreter version at runtime. AppImage
 cannot enforce a package dependency and reports installation guidance if Python
 is missing or too old. A host interpreter avoids duplicating the distribution's
 Python security maintenance and matches the existing CLI/panel integration.

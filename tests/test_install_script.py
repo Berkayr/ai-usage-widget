@@ -187,6 +187,46 @@ exec /bin/cp "{self.source}/$asset" "$4"
         self.assertFalse((self.home / ".local/share/applications/ai-usage.desktop").exists())
         self.assertEqual([path for path in self.home.rglob("*") if path.is_file()], [])
 
+    def test_invalid_uninstall_arguments_preserve_installed_files(self):
+        files = [
+            self.home / ".local/bin/ai-usage.AppImage",
+            self.home / ".local/share/applications/ai-usage.desktop",
+            self.home / ".local/share/icons/hicolor/128x128/apps/ai-usage.png",
+        ]
+        for args in (("--uninstall", "--help"), ("--uninstall", "--from-dir", "other"),
+                     ("--from-dir", "other", "--uninstall")):
+            with self.subTest(args=args):
+                for path in files:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"installed")
+                result = self.run_script(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Usage:", result.stderr)
+                self.assertEqual([path.read_bytes() for path in files], [b"installed"] * 3)
+
+    @unittest.skipUnless(all(shutil.which(tool) for tool in
+                            ("xvfb-run", "xmessage", "xprop", "xwininfo", "setsid")), "requires X11 tools")
+    def test_smoke_requires_main_widget_window(self):
+        # xmessage does not publish its PID by default, so set it explicitly.
+        client = """
+xmessage -title "$1" -geometry 200x150 test &
+child=$!
+for n in 1 2 3 4 5 6 7 8 9 10; do
+    xprop -name "$1" -f _NET_WM_PID 32c -set _NET_WM_PID "$child" && break
+    sleep 0.2
+done
+wait "$child"
+"""
+        env = {**self.env, "SMOKE_WAIT": "4", "SMOKE_HOLD": "1"}
+        for title, expected in (("AI Usage", 0), ("AI Usage · Settings", 1), ("AI Usage · Tray", 1)):
+            with self.subTest(title=title):
+                result = subprocess.run(
+                    ["xvfb-run", "-a", str(ROOT / "scripts/smoke-window.sh"),
+                     "sh", "-c", client, "sh", title],
+                    env=env, capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
     def test_only_selected_file_is_copied(self):
         self.package_with_extra("linux-x86_64-ai-usage_0.1.0_amd64.AppImage")
         result = self.run_script("--from-dir", self.source)

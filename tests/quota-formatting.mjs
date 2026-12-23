@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {countdown, dots, pctOf, resetLabel, severity, shortWindowLabel} from '../app/src/themes/dot-matrix/render.js';
+import {countdown, dots, pctOf, resetClockAttribute, resetLabel, severity, shortWindowLabel} from '../app/src/themes/dot-matrix/render.js';
 import {colorContrast, defaultProviderColors, providerColors, providerIndex} from '../app/src/themes/shared/identity.js';
 import {updateUsageClock} from '../app/src/widget-clock.js';
 
 test('an elapsed local reset no longer schedules clock ticks', () => {
   const at = Date.parse('2026-12-08T00:30:00Z');
-  const element = {dataset:{resetAt:String(at), resetLocal:''}, firstChild:{data:'00:30', length:5}};
+  const element = {dataset:{resetAt:String(at), resetLocal:''}, firstChild:{data:'00:30', length:5}, setAttribute(key, value) { this[key] = value; }};
   const root = {querySelectorAll: selector => selector.includes('data-reset-at') ? [element] : []};
   assert.equal(updateUsageClock(root, at, true).next, Infinity);
   assert.equal(element.firstChild.data, 'Awaiting refresh');
+  assert.equal(element.title, 'Awaiting refresh');
+  assert.equal(element['aria-label'], 'Awaiting refresh');
 });
 
 test('quota percentages preserve unknown data and clamp finite observations', () => {
@@ -83,4 +85,19 @@ test('local reset labels name the day only when it is not today', () => {
   assert.equal(label(2026, 11, 7, 20, 0), 'Awaiting refresh');
   for (const value of [null, undefined, 'invalid date']) assert.equal(resetLabel(value, now.getTime(), true), 'RESET UNKNOWN');
   assert.equal(resetLabel(new Date(2026, 11, 7, 21, 5), now.getTime()), '1h 5m');
+});
+
+test('local reset explanations distinguish the repeated hour in Warsaw', t => {
+  const previous = process.env.TZ;
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  process.env.TZ = 'Europe/Warsaw';
+  const now = Date.parse('2026-10-25T00:00:00Z');
+  const first = Date.parse('2026-10-25T00:30:00Z');
+  const second = Date.parse('2026-10-25T01:30:00Z');
+  assert.equal(resetLabel(first, now, true), resetLabel(second, now, true));
+  assert.match(resetClockAttribute(first, now, true), /title="[^"]*GMT\+2"/);
+  assert.match(resetClockAttribute(second, now, true), /title="[^"]*GMT\+1"/);
+  assert.doesNotMatch(resetClockAttribute(first, now, false), /title=/);
+  assert.equal(resetLabel(first, now, false), '0h 30m');
+  assert.equal(resetLabel(second, now, false), '1h 30m');
 });

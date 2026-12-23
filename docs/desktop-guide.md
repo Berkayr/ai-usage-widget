@@ -32,6 +32,8 @@ Disable **Start at login** in Settings first. Then uninstall the app:
 - **Fedora:** Run `sudo dnf remove ai-usage`.
 - **Script-installed AppImage:** Run `curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall`, or `sh scripts/install.sh --uninstall` from a checkout.
 
+- **Manually downloaded AppImage:** Quit AI Usage and remove the exact AppImage file you downloaded and any launcher you created for that copy. The installer script removes only its own installed files.
+
 Uninstalling keeps settings and quota state. To erase them, use the paths in the [configuration guide](configuration.md), including any XDG or `QUOTACORE_HOME` overrides. On a default Linux setup these are `~/.config/ai-usage`, `~/.config/quotacore` and `~/.local/state/quotacore`. The app's WebView may also leave data under `~/.local/share/ai-usage`. If you previously used AI Quota Widget, also remove its `settings.json` and `window.json` from `$XDG_CONFIG_HOME/ai-quota-widget` (normally `~/.config/ai-quota-widget`); otherwise AI Usage imports them again on its next first launch. Remove panel integrations separately from their desktop or bar configuration.
 
 ## Quick start
@@ -159,8 +161,7 @@ The comparison uses only the weekdays measured in both weeks and shows how many 
 The same summary is available in **Click a card** after two measured days.
 Tab to **Daily peaks** and use Left or Right to show a day's date and value. Home and End jump to the first and last day.
 Use **Export CSV** or **Export JSON** in **Settings → History** and select
-where to save the file, or run `quotacore history --export csv --days 14` for standard
-output. [Quota history and CLI options](configuration.md#quota-history-and-export)
+where to save the file. Desktop export includes all saved daily quota peaks across providers and dates. For a restricted 14-day CSV export to standard output, run `quotacore history --export csv --days 14`. [Quota history and CLI options](configuration.md#quota-history-and-export)
 
 ## Supported tools
 

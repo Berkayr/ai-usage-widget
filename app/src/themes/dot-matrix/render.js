@@ -26,9 +26,15 @@ export function resetLabel(value, now = Date.now(), local = false) {
   const day = reset.getTime() < new Date(now).setHours(7 * 24, 0, 0, 0) ? {weekday: 'short'} : {month: 'short', day: 'numeric'};
   return `${reset.toLocaleDateString([], day)} ${time}`;
 }
+export function resetExplanation(value, now) {
+  if (new Date(value).getTime() <= now) return 'Awaiting refresh';
+  return `Resets ${new Date(value).toLocaleString([], {hour: 'numeric', minute: '2-digit', year: 'numeric', month: 'short', day: 'numeric', timeZoneName: 'shortOffset'})}`;
+}
 export function resetClockAttribute(value, now, local = false) {
   const at = new Date(value).getTime();
-  return value && at > now ? ` data-reset-at="${at}"${local ? ' data-reset-local' : ''}` : '';
+  if (!value || !(at > now)) return '';
+  const explanation = local ? escapeHtml(resetExplanation(at, now)) : '';
+  return ` data-reset-at="${at}"${local ? ` data-reset-local title="${explanation}" aria-label="${explanation}"` : ''}`;
 }
 function dots(pct, quotaWindow = {}, count = dotCount(), position = null) {
   if (!Number.isFinite(pct)) return `<div class="dot-bar unknown" aria-label="Usage unknown">${'<i></i>'.repeat(count)}</div>`;

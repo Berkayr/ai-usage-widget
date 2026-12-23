@@ -55,7 +55,7 @@ The desktop widget stays available if the StatusNotifier host is missing or exit
 
 ## Shared panel data
 
-Panel readers are passive: `python3 -m quotacore bar --format waybar` reads the existing snapshot without network requests or credentials. Keep the writer running with `python3 -m quotacore daemon --interval 300`, or use the widget's collector. Configure the same `QUOTACORE_HOME` for both if overriding storage. A packaged deb/rpm launcher also supports `quotacore bar`.
+For DEB/RPM, use `quotacore daemon --interval 300` to keep the writer running and `quotacore bar --format waybar` to read the snapshot without network requests or credentials. When quotacore is installed in Python, use `python3 -m quotacore` with the same subcommands and the appropriate interpreter. With AppImage, use the widget’s collector or install quotacore separately for an independent writer. Configure the same `QUOTACORE_HOME` for both if overriding storage.
 
 The KDE refresh action explicitly runs the writer, which can contact enabled providers. KDE configuration supports session/weekly/both windows, bars/dots/none and a read interval. The GNOME extension polls asynchronously and uses Shell theme warning/error colors. Header labels, percentages and `*` stale markers follow the actual compact output; panel appearance depends on the installed desktop theme.
 

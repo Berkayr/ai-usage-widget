@@ -14,4 +14,24 @@ The Linux smoke test installs and launches the deb and AppImage under Xvfb and i
 
 Implementation references: [release-please action](https://github.com/googleapis/release-please-action), [extra version file updaters](https://github.com/googleapis/release-please/blob/main/docs/customizing.md), [Tauri GitHub builds](https://v2.tauri.app/distribute/pipelines/github/).
 
-All external actions are pinned to full commit SHAs; Rust is pinned to 1.99.1 and release builds use `--locked`. Installer builds request GitHub artifact provenance with job-scoped `id-token: write` and `attestations: write`. Repository/plan eligibility and an actual successful attested release still need verification; this is not Windows Authenticode signing.
+All external actions are pinned to full commit SHAs; Rust is pinned to 1.99.1 and release builds use `--locked`. Installer builds request GitHub artifact provenance with job-scoped `id-token: write` and `attestations: write`. Private repository builds skip the attestation step. Verify provenance for each downloaded installer against this repository and record the result for that exact filename and release, alongside its checksum result. Windows Authenticode signing requires a separate check.
+
+
+## Release acceptance
+
+Before tagging, record the exact candidate commit and compare the intended version
+with the release manifest, changelog, npm manifest, both npm lock versions, Tauri
+manifest, Cargo manifest and its single root package lock entry, Python project
+metadata and Python module version. Open the installation and uninstall links
+from the candidate README.
+
+For the seven generated installers, record the filename, checksum and provenance
+result. Check the four Windows installers independently: both with-python
+formats must contain the embedded interpreter and DLL, both slim formats must
+omit the embedded runtime, and all four must contain quotacore. Verify startup
+and interpreter selection with clean profiles. For Fedora, inspect the RPM
+requirements and run the installed widget under Xvfb; check the actual main
+widget separately from the Settings and tray windows. Check the AppImage's
+system and bundled WebKit paths individually. Test the Gemini plan hook,
+plan-preserving refresh and compact plan label with synthetic data in the
+downloaded candidate before recording package acceptance.

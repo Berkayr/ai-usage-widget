@@ -218,9 +218,11 @@ test('Settings sidebar browser behavior', async t => {
     $('#revert').click();await wait();
     $('[data-category=history]').click();
     const csv = $('[data-export-format=csv]'), json = $('[data-export-format=json]');
+    const exportScope = 'Exports all saved daily quota peaks across providers and dates.';
+    check($('#category-history').textContent.includes(exportScope), 'Export scope is shown before choosing a file');
     csv.click();await wait();
     check(native.exports.at(-1) === 'csv' && !csv.disabled && !json.disabled &&
-      $('#category-history').textContent.includes('Export canceled.'), 'Export cancel has no saved path');
+      $('#category-history').textContent.includes('Export canceled.') && $('#category-history').textContent.includes(exportScope), 'Export cancel has no saved path');
     json.click();await wait();
     check(native.exports.at(-1) === 'json' && $('#category-history').textContent.includes('Saved to /fixture/chosen.json'), 'Export reports the selected destination');
     const layout=$('#history-panel-layout'),historyMode=$('#history-mode');

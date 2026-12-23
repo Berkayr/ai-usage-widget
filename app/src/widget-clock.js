@@ -1,4 +1,4 @@
-import { resetLabel } from './themes/dot-matrix/render.js';
+import { resetExplanation, resetLabel } from './themes/dot-matrix/render.js';
 import { forecastClock } from './themes/shared/forecast.js';
 import { expiryCountdown } from './limits.js';
 
@@ -42,6 +42,11 @@ export function updateUsageClock(root, now, update) {
       text.data = label;
       const percentage = projection && element.closest('.quota-window')?.querySelector('.window-top b');
       if (percentage) percentage.title = `${label}. ${element.title}`;
+    }
+    if (reset && local) {
+      const explanation = resetExplanation(at, now);
+      element.title = explanation;
+      element.setAttribute('aria-label', explanation);
     }
     if (projection && projection.warning !== (element.dataset.severity === 'warning')) {
       if (projection.warning) element.dataset.severity = 'warning';

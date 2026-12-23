@@ -166,6 +166,7 @@ jobs:
           APPIMAGE=$(find release-artifacts -name '*.AppImage' -print -quit)
           sudo apt-get update
           sudo apt-get install -y xvfb x11-utils
+          python3 -m unittest tests.test_install_script.InstallScriptTests.test_smoke_requires_main_widget_window
           scripts/install.sh --from-dir "$(dirname "$DEB")"
           xvfb-run scripts/smoke-window.sh ai-usage
           scripts/install.sh --uninstall

@@ -11,6 +11,7 @@ main() {
   DESKTOP_DIR=${HOME}/.local/share/applications
   ICON_DIR=${HOME}/.local/share/icons/hicolor/128x128/apps
   if [ "${1-}" = --uninstall ]; then
+    [ "$#" -eq 1 ] || { echo "Usage: $0 [--uninstall | --from-dir DIR]" >&2; return 2; }
     rm -f "$BIN_DIR/ai-usage.AppImage" "$DESKTOP_DIR/ai-usage.desktop" "$ICON_DIR/ai-usage.png"
     echo "Removed AI Usage AppImage files. Remove package installs with: sudo apt remove ai-usage (Debian/Ubuntu) or sudo dnf remove ai-usage (Fedora)."
     return 0

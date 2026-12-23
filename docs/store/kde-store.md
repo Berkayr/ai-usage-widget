@@ -40,4 +40,15 @@ The companion AI Usage desktop app for Windows and Linux includes a themed widge
 6. [Reset credits](reset-credits.png) — Companion app Codex expiry countdowns.
 7. [Settings](settings.png) — Companion app Settings in dark appearance.
 
-Upload `integrations/kde-plasmoid` as a `.plasmoid` archive: `cd integrations/kde-plasmoid && zip -r ../../ai-usage-panel-0.2.0.plasmoid metadata.json contents`. Use the descriptions above as screenshot captions to distinguish the Plasma widget from its companion app. [Plasmoid requirements and installation](../../integrations/kde-plasmoid/README.md)
+Create the upload candidate from a clean source revision in a fresh temporary directory:
+
+```sh
+cd integrations/kde-plasmoid
+test -f metadata.json && test -d contents &&
+  output=$(mktemp -d) &&
+  python3 -m zipfile -c "$output/ai-usage-panel-0.2.0.plasmoid" metadata.json contents &&
+  python3 -m zipfile -t "$output/ai-usage-panel-0.2.0.plasmoid" &&
+  printf '%s\n' "$output/ai-usage-panel-0.2.0.plasmoid"
+```
+
+Before upload, verify the root manifest (ID `io.github.aiusage.panel`, type `Plasma/Applet`, version matching the filename), ZIP CRC, exact file list and contents against the clean revision. Record the SHA-256 and test that exact archive on Plasma 6. Use the descriptions above as screenshot captions to distinguish the Plasma widget from its companion app. [Plasmoid requirements and installation](../../integrations/kde-plasmoid/README.md)

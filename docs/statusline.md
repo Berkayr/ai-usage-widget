@@ -2,6 +2,8 @@
 
 ## Setup
 
+The DEB and RPM packages install the `quotacore` CLI. An AppImage desktop installation requires a separate CLI setup for terminal integrations. Install the Python module in a virtual environment as described in the [packaging guide](../packaging/README.md), then use its absolute interpreter path (for example, `/absolute/path/to/.venv/bin/python -m quotacore`) in the examples below.
+
 Add the following entry to `~/.claude/settings.json`. Use a Python environment that can import `quotacore` from Claude Code's working directory.
 
 ```json
@@ -78,7 +80,7 @@ OpenAI Codex · Plus · cached 12m ago
 
 The panel never contacts a provider. It follows the widget's saved pool visibility and **Hide account details**. `--no-color`, `--ascii` and `--width N` work as they do for the statusline.
 
-To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`:
+To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`. Use `quotacore status --watch` with DEB/RPM, or the absolute Python interpreter path from the separate CLI setup for AppImage:
 
 ```tmux
 bind u display-popup -E -w 72 -h 20 'python3 -m quotacore status --watch'

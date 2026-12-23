@@ -181,6 +181,43 @@ class PanelTests(unittest.TestCase):
         self.assertIn("Sixth", frames[1])
         self.assertIn("First", frames[2])
 
+    def test_watch_rechecks_age_and_reset_on_each_redraw(self):
+        path = self.root / "snapshot.json"
+        snapshot = {"providers": self.providers, "generated_at": NOW.isoformat()}
+        atomic_json(path, snapshot)
+        old_bytes, old_mtime = path.read_bytes(), path.stat().st_mtime_ns
+        times = [NOW + timedelta(seconds=age) for age in (599, 600, 601, 229 * 60, 230 * 60)]
+
+        def advance(_):
+            if clock.now.call_count == 4:
+                self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), (old_bytes, old_mtime))
+                snapshot["generated_at"] = times[-1].isoformat()
+                snapshot["providers"][0]["windows"][0] = window(
+                    "five_hour", "session", "5 hour", 18, 200, times[-1],
+                    forecast={"will_last": False, "exhausts_at": (times[-1] + timedelta(minutes=40)).isoformat()})
+                atomic_json(path, snapshot)
+            return "q" if clock.now.call_count == 5 else None
+
+        output = io.StringIO()
+        with redirect_stdout(output), patch.object(output, "isatty", return_value=True), \
+                patch.object(sys.stdin, "isatty", return_value=False), \
+                patch.object(panel, "get_terminal_size", return_value=os.terminal_size((100, 30))), \
+                patch.object(panel, "datetime") as clock, patch.object(panel, "_wait", side_effect=advance):
+            clock.now.side_effect = times
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            self.assertEqual(cli.main(["status", "--panel", "--watch", "1", "--no-color"]), 0)
+        frames = output.getvalue().split("\x1b[H")[1:]
+        self.assertEqual(len(frames), 5)
+        for frame in frames[:2]:
+            self.assertIn("38%", frame)
+            self.assertIn("limit in", frame)
+        self.assertIn("38%", frames[2])
+        self.assertNotIn("limit in", frames[2])
+        self.assertIn("~0%  awaiting refresh", frames[3])
+        self.assertNotIn("limit in", frames[3])
+        self.assertIn("18%", frames[4])
+        self.assertIn("limit in ~40m", frames[4])
+
     @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
     def test_watch_redraws_new_data_and_restores_the_terminal(self):
         import pty

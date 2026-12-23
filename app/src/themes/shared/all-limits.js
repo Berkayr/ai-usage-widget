@@ -1,5 +1,5 @@
 import { escapeHtml as esc, safeState } from './safety.js';
-import { resetLabel, pctOf, severity } from '../dot-matrix/render.js';
+import { resetLabel, resetExplanation, pctOf, severity } from '../dot-matrix/render.js';
 import { expiryCountdown, expiryLevel, resetCreditExpiryList, RESET_CREDIT_METER_ID, soonestResetCreditExpiry } from '../../limits.js';
 
 const line = value => String(value ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
@@ -37,8 +37,9 @@ function rowMarkup(row, label, now, local) {
   if (row.credits && Object.values(row.credits).some(Number.isFinite)) details.push(measurement(row.credits, 'credits'));
   const reset = Date.parse(row.resets_at);
   const resetDate = new Date(reset);
+  const explanation = Number.isFinite(reset) ? esc(local ? resetExplanation(reset, now) : `Resets ${resetDate.toLocaleString()}`) : '';
   const resetMarkup = Number.isFinite(reset)
-    ? `<time datetime="${resetDate.toISOString()}" title="Resets ${esc(resetDate.toLocaleString())}">${esc(resetLabel(resetDate, now, local))}</time>`
+    ? `<time datetime="${resetDate.toISOString()}" ${local ? `aria-label="${explanation}" ` : ''}title="${explanation}">${esc(resetLabel(resetDate, now, local))}</time>`
     : unit === '%' ? '<span>Reset time unavailable</span>' : '';
   const expiryList = isResetCredit && row.remaining > 0 ? resetCreditExpiryList(row, now) : [];
   const reportedExpiry = !isResetCredit && typeof row.expires_at === 'string' ? Date.parse(row.expires_at) : NaN;

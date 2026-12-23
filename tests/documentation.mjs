@@ -16,7 +16,7 @@ async function markdown(dir) {
 }
 test('documentation local links and image paths resolve',async()=>{
  const root=resolve(import.meta.dirname,'..');
- const files=[resolve(root,'README.md'),resolve(root,'CONTRIBUTING.md'),...await markdown(resolve(root,'docs')),...await markdown(resolve(root,'integrations'))];
+ const files=[resolve(root,'README.md'),resolve(root,'CONTRIBUTING.md'),resolve(root,'packaging/README.md'),...await markdown(resolve(root,'docs')),...await markdown(resolve(root,'integrations'))];
  for(const file of files) {
   const source=await readFile(file,'utf8');
   const links=[...source.matchAll(/!?\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)|(?:src|srcset|href)="([^"]+)"/g)].map(m=>m[1]||m[2]);
