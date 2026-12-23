@@ -170,7 +170,8 @@ jobs:
           DEB=$(find release-artifacts -name '*.deb' -print -quit)
           APPIMAGE=$(find release-artifacts -name '*.AppImage' -print -quit)
           sudo apt-get update
-          sudo apt-get install -y xvfb x11-utils
+          # libEGL belongs to the graphics driver, so AppImages take it from the host; a desktop has it, this runner does not.
+          sudo apt-get install -y xvfb x11-utils libegl1
           python3 -m unittest tests.test_install_script.InstallScriptTests.test_smoke_requires_main_widget_window
           # The AppImage goes first: the deb leaves WebKit behind, which would hide a gap in the bundle.
           ldconfig -p | grep libwebkit2gtk || echo "No system WebKit before the AppImage"

@@ -35,7 +35,7 @@ These are package names for the listed distribution families; release variants m
 | Fedora | `gtk3 webkit2gtk4.1 python3` | `gcc gcc-c++ gtk3-devel webkit2gtk4.1-devel openssl-devel librsvg2-devel patchelf`, Rust, Node/npm | `gtk-layer-shell`, `plasma5support` |
 | openSUSE | `gtk3 libwebkit2gtk-4_1-0 python3` | `gcc gcc-c++ gtk3-devel webkit2gtk3-devel libopenssl-devel librsvg-devel patchelf pkg-config`, Rust, Node/npm | `libgtk-layer-shell0`, Plasma5Support package (version dependent) |
 
-The rpm dependency names in tauri.conf.json target Fedora. openSUSE needs its own rpm dependency overrides at release time; do not advertise the Fedora rpm as universal. AppImage may require FUSE 2 or `--appimage-extract-and-run`; Python, provider CLIs and GTK3 layer-shell remain host dependencies. Check distributions before release.
+The rpm dependency names in tauri.conf.json target Fedora. openSUSE needs its own rpm dependency overrides at release time; do not advertise the Fedora rpm as universal. AppImage may require FUSE 2 or `--appimage-extract-and-run`; Python, provider CLIs, GTK3 layer-shell and the graphics driver libraries (`libEGL`, `libGL`, `libgbm`) remain host dependencies. Check distributions before release.
 
 The AppImage carries the WebKitGTK of its build image. At launch it checks for a newer system `libwebkit2gtk-4.1.so.0`, and uses the system GTK and WebKitGTK if that library loads. Otherwise it uses the bundled copy. The bundled 2.50.6 loses about 2 MB of memory on every redraw; 2.54.5 stayed level in the same test. `AI_USAGE_WEBKIT=bundled` keeps the bundled engine.
 
