@@ -10,6 +10,8 @@ Installer builds run for pushed `v*` tags. Release-please also dispatches the sa
 
 The [build matrix](../.github/workflows/build.yml) targets Windows x86_64 (with embedded Python or slim, each with NSIS and MSI installers) and Linux x86_64 (AppImage, deb and Fedora-targeted rpm). Artifacts get OS/architecture prefixes. After all builds and the Linux installer smoke test pass, the upload job writes `SHA256SUMS.txt` and attaches seven installers to the tag's release. If no release exists, it creates a draft. Reruns can replace matching assets in a draft or finish an upload that has no `SHA256SUMS.txt` yet; the checksum file goes last. Once a published release has that file, the workflow refuses to replace its assets, so tag a new release instead. Checksums verify file integrity. Installer signing is pending.
 
+On Linux the build first runs `scripts/pin-linuxdeploy.sh`, which places AppImage tools and the AppImage runtime with fixed SHA-256 digests in Tauri's cache. Tauri downloads a tool only when that file is missing, so recheck the names and digests when upgrading the Tauri CLI.
+
 The Linux smoke test installs and launches the deb and AppImage under Xvfb and installs the rpm in a Fedora container. Before publishing, verify package contents, Python/provider CLI discovery, clean-machine startup, Windows installer and desktop behavior, and native panel configurations. The rpm dependency names target Fedora. AUR and winget publication are separate from this pipeline.
 
 Implementation references: [release-please action](https://github.com/googleapis/release-please-action), [extra version file updaters](https://github.com/googleapis/release-please/blob/main/docs/customizing.md), [Tauri GitHub builds](https://v2.tauri.app/distribute/pipelines/github/).
