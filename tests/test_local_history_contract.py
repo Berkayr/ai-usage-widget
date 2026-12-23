@@ -114,6 +114,31 @@ class LocalHistoryContractTests(unittest.TestCase):
         self.assertNotIn("$", proc.stdout)
         self.assertEqual(json.loads(self._run_cli("history", "--provider", "gemini", "--json").stdout), None)
 
+    def test_history_command_discloses_partial_and_unavailable_prices(self):
+        root = Path(self.temp.name) / "claude"
+        projects = root / "projects"
+        projects.mkdir(parents=True)
+        log = projects / "fixture.jsonl"
+        rows = [
+            {"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(),
+             "requestId": str(i), "cwd": "/home/example/project",
+             "message": {"id": str(i), "model": model, "usage": {"input_tokens": tokens}}}
+            for i, (model, tokens) in enumerate([("claude-opus-5-5", 1_000_000), ("unknown-model", 7)])
+        ]
+        with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(root)}):
+            log.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            proc = self._run_cli("history")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("API price equivalent: $4.00 (priced tokens only)", proc.stdout)
+            self.assertIn("1,000,007 tokens, $4.00 (priced tokens only)", proc.stdout)
+            log.write_text(json.dumps(rows[1]), encoding="utf-8")
+            proc = self._run_cli("history")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("API price unavailable", proc.stdout)
+            self.assertNotIn("$", proc.stdout)
+            payload = json.loads(self._run_cli("history", "--json").stdout)
+            self.assertEqual(payload["totals"], {"cost": None, "tokens": 7, "unpriced_tokens": 7})
+
     @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "FIFO requires POSIX")
     def test_fifo_replacing_a_log_does_not_block_other_usage_logs(self):
         root = Path(self.temp.name)

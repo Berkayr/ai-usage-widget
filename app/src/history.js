@@ -195,13 +195,15 @@ function bindDayDetails(body, tools, state, active) {
     (button.disabled ? tabStop : button).focus({preventScroll:true});
   }
 }
+function priceCoverage(rows) {
+  return rows.some(d=>number(d.unpriced_tokens)>0) ? ' · priced tokens only'
+    : rows.some(d=>(number(d.tokens)>0 || Number.isFinite(d.cost)) && d.unpriced_tokens !== 0)
+      ? ' · coverage unknown' : '';
+}
 function price(rows, history) {
   if (!rows.some(d=>Number.isFinite(d.cost))) return '';
   const value = rows.reduce((sum,d)=>sum+number(d.cost),0);
-  const coverage = rows.some(d=>number(d.unpriced_tokens)>0) ? ' · priced tokens only'
-    : rows.some(d=>(number(d.tokens)>0 || Number.isFinite(d.cost)) && d.unpriced_tokens !== 0)
-      ? ' · coverage unknown' : '';
-  return `<p class="history-price" title="Estimated API price equivalent, not your actual bill. Prices as of ${esc(history.prices_as_of || 'unknown')}; unpriced tokens may be excluded.">≈ ${formatMoney(value)} at API prices${coverage}</p>`;
+  return `<p class="history-price" title="Estimated API price equivalent, not your actual bill. Prices as of ${esc(history.prices_as_of || 'unknown')}; unpriced tokens may be excluded.">≈ ${formatMoney(value)} at API prices${priceCoverage(rows)}</p>`;
 }
 // Gemini history has no price table (cost is null), so only the source label differs from Claude's.
 const localLabel = history => ({
@@ -376,7 +378,15 @@ function details(history, settings, days, panel, now) {
     });
     html += '</div>';
   }
-  if (panel && machines.length) html += `<h3>Computers · all available history</h3>${machines.map(m=>`<p>${esc(m.id)} · ${formatTokens(m.tokens)}${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</p>`).join('')}`;
+  if (panel && machines.length) {
+    const showPrices = settings.historyCost && (history.prices_as_of || machines.some(m=>Number.isFinite(m.cost)));
+    html += `<h3>Computers · all available history</h3>${machines.map(m=>{
+      let estimate = '';
+      if (showPrices && Number.isFinite(m.cost)) estimate = ` · ≈ ${formatMoney(m.cost)} at API prices${priceCoverage([m])}`;
+      else if (showPrices && number(m.tokens)>0) estimate = ' · API price unavailable';
+      return `<p>${esc(m.id)} · ${formatTokens(m.tokens)}${estimate}</p>`;
+    }).join('')}`;
+  }
   if (history.local && history.scope === 'account') html += '<p class="history-note">When an account total is missing, Codex session logs supply this computer’s recorded tokens.</p>';
   else if (history.scope === 'account') html += '<p class="history-note">Account totals only. Model, computer and activity breakdowns are unavailable.</p>';
   return html;

@@ -5,7 +5,7 @@
 <img src="docs/store/demo.webp" width="760" alt="Animated tour of AI Usage quotas and reset countdowns, themes, history, reset credits, desktop integration and Settings">
 
 - See usage, reset countdowns and pace forecasts as you work.
-- Review token history with clearly labeled local and account-wide coverage, daily quota peaks, and export quota history as CSV or JSON.
+- Review token history with clearly labeled local and account-wide coverage, API price estimates with coverage labels, and daily quota peaks. Export quota history as CSV or JSON.
 - Keep quotas and local reset times in a themed desktop widget, tray popup or live terminal panel, or view quotas in a supported desktop panel.
 
 ## Install

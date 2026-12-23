@@ -668,7 +668,8 @@ test('Usage history browser behavior', async t => {
       const day=new Date();day.setDate(day.getDate()-offset);
       return [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
     };
-    history.machines=[{id:'Windows fixture',tokens:90},{id:'Linux fixture',tokens:10}];
+    history.machines=[{id:'Windows fixture',tokens:90,cost:0.25,unpriced_tokens:10},
+      {id:'Linux fixture',tokens:10,cost:0,unpriced_tokens:0}];
     history.daily=[{date:dateKey(16),tokens:90,by_machine:{'Windows fixture':90}},
       {date:dateKey(0),tokens:10,by_machine:{'Linux fixture':10}}];
     history.today_hourly=[10,...Array(23).fill(0)];
@@ -678,7 +679,7 @@ test('Usage history browser behavior', async t => {
       [...document.querySelectorAll('.history-controls button')].find(b=>b.title===label).click();await wait();
     };
     for (const historyPanelLayout of ['stacked','single']) {
-      await __AI_USAGE_DEMO__.setSettings({historyPanelLayout,historyMode:'panel',historyPanelOpen:true,historyMachines:true});await wait();
+      await __AI_USAGE_DEMO__.setSettings({historyPanelLayout,historyMode:'panel',historyPanelOpen:true,historyMachines:true,historyCost:true});await wait();
       const scope=()=>document.querySelector(historyPanelLayout==='stacked'?'.history-section[data-history-provider=claude]':'.history-body');
       if (historyPanelLayout==='single') {
         const select=document.querySelector('.history-controls select');
@@ -690,13 +691,15 @@ test('Usage history browser behavior', async t => {
       await range('7 days');
       if (legend()!=='Windows fixture · 0 | Linux fixture · 10') throw Error('Computer key must use the selected chart range');
       const totals=[...scope().querySelectorAll('h3')].find(h=>h.textContent==='Computers · all available history');
-      if (totals?.nextElementSibling?.textContent!=='Windows fixture · 90') throw Error('All-history computer total changed');
+      if (totals?.nextElementSibling?.textContent!=='Windows fixture · 90 · ≈ $0.25 at API prices · priced tokens only') throw Error('All-history computer price coverage changed');
+      if (totals.nextElementSibling.nextElementSibling?.textContent!=='Linux fixture · 10 · ≈ $0.00 at API prices') throw Error('Known zero computer price changed');
+      if (totals.nextElementSibling.scrollWidth>totals.nextElementSibling.clientWidth+1) throw Error('Computer price coverage overflows');
       await range('Today');
       if (legend() || !scope().querySelector('[aria-label="Today by local hour"]')) throw Error('Hourly chart must not have a computer key');
       if (historyPanelLayout==='stacked' && !document.querySelector('[data-history-provider=all] .history-legend span')) throw Error('All tools must retain its provider key');
     }
     await __AI_USAGE_DEMO__.setSnapshot(${JSON.stringify(sample)});
-    await __AI_USAGE_DEMO__.setSettings({historyPanelLayout:saved.historyPanelLayout,historyMachines:saved.historyMachines});await wait();
+    await __AI_USAGE_DEMO__.setSettings({historyPanelLayout:saved.historyPanelLayout,historyMachines:saved.historyMachines,historyCost:saved.historyCost});await wait();
     await range('7 days');
     return 'PASS: computer key matches 30-day and 7-day charts and is omitted for hourly charts';
   })()`));

@@ -61,7 +61,7 @@ def _window(now: datetime | None) -> tuple[datetime, datetime]:
 def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
     """Aggregate (stamp, model, machine, input, output, read, write, 5m, 1h, fast) rows into the history dict."""
     daily, models = defaultdict(lambda: [0, 0, 0, 0, 0, 0, False, defaultdict(int)]), defaultdict(lambda: [0, 0, False])
-    machines = defaultdict(lambda: [0, 0.0, False])
+    machines = defaultdict(lambda: [0, 0.0, False, 0])
     heatmap = [[0] * 24 for _ in range(7)]
     today_hourly = [0] * 24
     total_cost = 0.0
@@ -85,6 +85,7 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
             total_cost += cost
         else:
             unpriced_by_day[key] += tokens
+            machines[machine][3] += tokens
         d = daily[key]
         d[0] += tokens; d[1] += inp; d[2] += out; d[3] += read; d[4] += write
         d[7][machine] += tokens
@@ -99,7 +100,8 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
     return {
         "scope": "local", "source": source, "unit": "tokens", "missing_days_unknown": True,
         "this_machine": _this_machine(),
-        "machines": [{"id": name, "tokens": value[0], "cost": round(value[1], 2) if value[2] else None}
+        "machines": [{"id": name, "tokens": value[0], "cost": round(value[1], 2) if value[2] else None,
+                      "unpriced_tokens": value[3]}
                      for name, value in sorted(machines.items(), key=lambda item: (-item[1][0], item[0]))],
         "computed_at": now.isoformat(), "prices_as_of": "2026-10-06" if priced else None, "currency": "USD",
         "daily": [{"date": day, "tokens": v[0], "input": v[1], "output": v[2], "cache_read": v[3],
@@ -110,7 +112,8 @@ def _summarize(messages, now: datetime, source: str, priced: bool) -> dict:
                    for name, v in sorted(models.items(), key=lambda pair: (-pair[1][0], pair[0]))],
         "heatmap": heatmap, "today_hourly": today_hourly,
         "totals": {"tokens": sum(v[0] for v in daily.values()),
-                   "cost": round(total_cost, 2) if priced else None, "unpriced_tokens": sum(unpriced_by_day.values())},
+                   "cost": round(total_cost, 2) if any(v[6] for v in daily.values()) else None,
+                   "unpriced_tokens": sum(unpriced_by_day.values())},
     }
 
 

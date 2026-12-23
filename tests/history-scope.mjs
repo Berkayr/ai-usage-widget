@@ -454,6 +454,34 @@ test('history price discloses excluded tokens only in the selected range', () =>
   assert.equal(priceLine(7), undefined);
 }));
 
+test('computer price estimates disclose coverage even outside the selected chart range', () => withFakeDom(() => {
+  const history = {scope:'local', daily:[], machines:[
+    {id:'linux',tokens:107,cost:4,unpriced_tokens:7},
+    {id:'windows',tokens:1,cost:0,unpriced_tokens:0},
+    {id:'macos',tokens:50,cost:2},
+    {id:'unknown',tokens:5,cost:null,unpriced_tokens:5},
+  ]};
+  const providers = [{id:'claude',history}];
+  const {widget,root} = buildShell(providers);
+  const render = historyCost => {
+    mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+      historyPanelOpen:true,historyMachines:true,historyCost},{days:1},()=>{},()=>{},NOW);
+    return widget.querySelector('.history-body').innerHTML;
+  };
+  const html = render(true);
+  assert.match(html,/linux · 107 · ≈ \$4\.00 at API prices · priced tokens only/);
+  assert.match(html,/windows · 1 · ≈ \$0\.00 at API prices<\/p>/);
+  assert.match(html,/macos · 50 · ≈ \$2\.00 at API prices · coverage unknown/);
+  assert.match(html,/unknown · 5 · API price unavailable/);
+  assert.doesNotMatch(render(false), /API price|\$/);
+  history.prices_as_of = '2026-10-06';
+  history.machines = history.machines.map(row=>({...row,cost:null,unpriced_tokens:row.tokens}));
+  assert.match(render(true), /linux · 107 · API price unavailable/);
+  history.prices_as_of = null;
+  history.source = 'antigravity-cli-logs';
+  assert.doesNotMatch(render(true), /API price|\$/);
+}));
+
 test('usage history keeps daily totals and valid breakdown rows beside malformed data', () => {
   withFakeDom(() => {
     const history = {scope:'local', daily:[{date:'2026-11-24', tokens:100, by_machine:{a:40, b:60}}]};

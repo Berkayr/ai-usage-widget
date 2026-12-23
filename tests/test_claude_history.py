@@ -262,6 +262,24 @@ class ClaudeHistoryTests(unittest.TestCase):
         for path in (r"C:\\Users\\example", "/home/example", "/Users/example", "cwd"):
             self.assertNotIn(path, rendered)
 
+    def test_machine_price_coverage_and_unknown_only_total(self):
+        rows = [
+            {**self.row("l", "l", usage={"input_tokens": 1_000_000}), "cwd": "/home/example/project"},
+            {**self.row("u", "u", model="unknown-model", usage={"input_tokens": 7}), "cwd": "/home/example/project"},
+            {**self.row("w", "w", usage={"input_tokens": 1}), "cwd": r"C:\Users\example\project"},
+        ]
+        self.add("machines.jsonl", rows)
+        now = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        result = claude_history(now, self.root)
+        self.assertEqual(result["machines"], [
+            {"id": "linux", "tokens": 1_000_007, "cost": 4.0, "unpriced_tokens": 7},
+            {"id": "windows", "tokens": 1, "cost": 0.0, "unpriced_tokens": 0},
+        ])
+        self.add("machines.jsonl", [rows[1]])
+        result = claude_history(now, self.root)
+        self.assertIsNone(result["totals"]["cost"])
+        self.assertEqual(result["machines"][0]["unpriced_tokens"], 7)
+
     def test_excludes_message_content_and_identifiers_from_usage_history(self):
         row = self.row("fixture-message-id", "fixture-request-id")
         row["message"]["content"] = [{"type": "text", "text": "fixture@example.invalid"}]

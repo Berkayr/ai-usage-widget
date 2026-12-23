@@ -543,12 +543,18 @@ def _run(argv: list[str] | None) -> int:
             print(f"No {'Antigravity CLI' if gemini else 'Claude Code'} usage found in the last {HISTORY_DAYS} days.")
         else:
             totals = result["totals"]
-            # Cost is None when the source has no price table; never print a dollar value then.
-            price = f"; API price equivalent: ${totals['cost']:.2f}" if totals["cost"] is not None else ""
+            if totals["cost"] is not None:
+                price = f"; API price equivalent: ${totals['cost']:.2f}"
+                if totals["unpriced_tokens"]:
+                    price += " (priced tokens only)"
+            else:
+                price = "" if gemini else "; API price unavailable"
             print(f"{HISTORY_DAYS} days: {totals['tokens']:,} tokens{price}")
             for machine in result["machines"]:
                 label = " (this computer)" if machine["id"] == result["this_machine"] else ""
                 cost = f"${machine['cost']:.2f}" if machine["cost"] is not None else "unpriced"
+                if machine["cost"] is not None and machine["unpriced_tokens"]:
+                    cost += " (priced tokens only)"
                 print(f"  {machine['id']}{label}: {machine['tokens']:,} tokens, {cost}")
             print("Top models: " + ", ".join(f"{m['model']} ({m['tokens']:,})" for m in result["models"][:3]))
     elif args.command == "quote":
