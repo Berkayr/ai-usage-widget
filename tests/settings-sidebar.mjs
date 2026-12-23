@@ -127,6 +127,11 @@ test('Settings sidebar browser behavior', async t => {
     };
     const visible = () => [...document.querySelectorAll('[data-category]')].filter(t => !t.hidden);
     check($('#status').dataset.state === 'clean', 'Initialization: ' + $('#status').textContent);
+    const taskbarHint = [...document.querySelectorAll('.setting-copy')]
+      .filter(copy => copy.querySelector('small').textContent === 'Include this provider in the taskbar strip.')
+      .map(copy => copy.closest('label').querySelector('input,select'));
+    check(taskbarHint.length > 0 && taskbarHint.every(input => input?.dataset.taskbarProvider),
+      'Taskbar provider text on other rows: ' + taskbarHint.filter(input => !input?.dataset.taskbarProvider).map(input => input?.id).join());
     check(visible().map(t => t.dataset.category).join() === 'general,quote,theme,colors,shape-size,display,providers,notifications,history,queue,about', 'Linux categories');
     check(!document.querySelector('[data-category=appearance]'), 'Appearance category removed');
     const kids = id => [...$(id).children].filter(el => !el.classList.contains('widget-reset'));
