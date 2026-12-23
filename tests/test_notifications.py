@@ -373,13 +373,19 @@ class StorageTests(unittest.TestCase):
             (self.root / "settings.json").write_text(json.dumps(opts | changes))
             for minutes, used, reset in followup:
                 now = start + timedelta(minutes=minutes)
-                record_refresh(snapshot(now, used, reset=end + timedelta(minutes=reset)), now)
+                current = (snapshot(now, used, resets_at=None) if reset is None
+                           else snapshot(now, used, reset=end + timedelta(minutes=reset)))
+                record_refresh(current, now)
             delivery.deliver(pending_events())
             return [[call.args[-1]["kind"] for call in channel.call_args_list] for channel in (desktop, webhook)]
 
     def test_new_period_drops_undelivered_alerts_of_the_old_one(self):
         self.assertEqual(self.pending_retries((4, 100, 0)), [[], ["threshold"]])
         self.assertEqual(self.pending_retries((6, 2, 300)), [["reset"], ["reset"]])
+        # The new deadline is not known yet, but usage already fell.
+        self.assertEqual(self.pending_retries((6, 2, None)), [[], []])
+        self.assertEqual(self.pending_retries((6, 2, None), (7, 2, 300)), [["reset"], ["reset"]])
+        self.assertEqual(self.pending_retries((6, 100, None)), [[], ["threshold"]])
         # The deadline moved before it passed, so the reading still belongs to the same period.
         self.assertEqual(self.pending_retries((4, 100, 60), (6, 100, 60)), [[], ["threshold"]])
 

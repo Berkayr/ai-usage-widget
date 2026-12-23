@@ -199,7 +199,9 @@ def _evaluate(window, used, captured, reset, prior, options, now):
              "fired": sorted(fired), "pending_100": pending}
     if past_deadline and reset is None and old_used is not None:
         state["pre_reset_used"] = old_used
-    return events, state, length, rolled
+    # Usage that fell after the deadline proves the old period ended, even before its new deadline is known.
+    ended = rolled or (past_deadline and reset is None and previous is not None and used < previous)
+    return events, state, length, ended
 
 
 def decide(previous, snapshot, settings, now):
@@ -209,7 +211,7 @@ def decide(previous, snapshot, settings, now):
 
 
 def _decide(previous, snapshot, settings, now):
-    """Pair each event with its limit, and return the limits that entered a new period."""
+    """Pair each event with its limit, and return the limits whose old period ended."""
     options = _object(settings.get("notifications"))
     if options.get("enabled") is not True or not _fresh(_date(snapshot.get("generated_at")), now):
         return [], previous, set()
@@ -221,8 +223,8 @@ def _decide(previous, snapshot, settings, now):
         result = _evaluate(window, used, captured, reset, _object(previous.get(key)), options, now)
         if result is None:
             continue
-        selected, state[key], length, rolled = result
-        if rolled:
+        selected, state[key], length, ended = result
+        if ended:
             renewed.add(key)
         for kind, level in selected:
             event = {"provider": METADATA[card[0]]["label"], "window": _window_label(window, length),
