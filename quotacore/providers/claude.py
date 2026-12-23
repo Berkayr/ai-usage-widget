@@ -38,12 +38,25 @@ def detect() -> bool:
 
 
 def _claude_cli_version() -> str:
-    """Resolve the installed Claude CLI version once, falling back to a fixed constant."""
+    """Resolve the installed Claude CLI version once per binary, falling back to a fixed constant."""
     global _CLAUDE_CLI_VERSION
     if _CLAUDE_CLI_VERSION is not None:
         return _CLAUDE_CLI_VERSION
     exe = shutil.which("claude")
     if exe:
+        # Every refresh is a new process, so the answer is kept until the binary changes.
+        try:
+            target = os.path.realpath(exe)
+            key = [target, os.stat(target).st_mtime_ns]
+        except OSError:
+            key = None
+        try:
+            saved = json.loads(data_path("claude-cli-version.json").read_text(encoding="utf-8"))
+            if key and saved["key"] == key and re.fullmatch(r"\d+\.\d+\.\d+", saved["version"]):
+                _CLAUDE_CLI_VERSION = saved["version"]
+                return _CLAUDE_CLI_VERSION
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            pass
         try:
             proc = subprocess.run(
                 [exe, "--version"],
@@ -54,6 +67,11 @@ def _claude_cli_version() -> str:
                 match = re.search(r"\b(\d+\.\d+\.\d+)\b", proc.stdout or "")
                 if match:
                     _CLAUDE_CLI_VERSION = match.group(1)
+                    if key:
+                        try:
+                            atomic_json(data_path("claude-cli-version.json"), {"key": key, "version": _CLAUDE_CLI_VERSION})
+                        except OSError:
+                            pass
                     return _CLAUDE_CLI_VERSION
         except (OSError, subprocess.SubprocessError):
             pass
