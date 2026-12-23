@@ -378,7 +378,7 @@ test('Claude reset grants render grant sub-lines with escaped labels and leave C
   assert.doesNotMatch(html, /<launch>/);
 });
 
-test('the Codex and Claude card badges preserve zero and yield to a provider status', () => {
+test('the reset-credit card badges preserve zero and yield to a provider status', () => {
   const codex = {id: 'codex', state: 'OK', windows: []};
   const claude = {id: 'claude', state: 'OK', windows: []};
   const markup = (record, resetCredits) => {
@@ -394,7 +394,8 @@ test('the Codex and Claude card badges preserve zero and yield to a provider sta
   assert.match(markup(codex, {claude: 1, codex: 3}), /class="plan reset-credit-badge">Reset credits: 3<\/span>/);
   assert.match(markup(claude, {claude: 0}), /class="plan reset-credit-badge">Reset credits: 0<\/span>/);
   assert.doesNotMatch(markup({...claude, state: 'STALE'}, {claude: 1}), /reset-credit-badge/);
-  assert.doesNotMatch(markup({...codex, id: 'gemini'}, {gemini: 2}), /reset-credit-badge/);
+  assert.match(markup({...codex, id: 'gemini'}, {gemini: 2}), /class="plan reset-credit-badge">Reset credits: 2<\/span>/);
+  assert.doesNotMatch(markup({...codex, id: 'gemini'}, 3), /reset-credit-badge/);
 });
 
 test('expiryLevel classifies boundaries for danger (<7d), warn (<14d), normal (>=14d), and past', () => {

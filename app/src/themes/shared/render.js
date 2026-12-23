@@ -60,9 +60,9 @@ export function createRenderer(type) {
       const badge = state !== 'OK' || p.stale ? `<span class="status-badge ${p.stale || state === 'STALE' ? 'stale' : state.toLowerCase()}">${esc(p.stale && state === 'OK' ? 'STALE' : state.replaceAll('_',' '))}</span>` : '';
       const creditVis = visibility[resetCreditKey(p.id)];
       const creditMeter = !separateCard && !p.stale ? resetCreditMeter(p) : null;
-      // Accept a per-provider map ({codex, claude} of counts or {remaining, expiresAt}) or a legacy bare count for Codex.
+      // Accept a per-provider map ({codex, claude, gemini} of counts or {remaining, expiresAt}) or a legacy bare count for Codex.
       const rawCredit = resetCredits && typeof resetCredits === 'object'
-        ? ((p.id === 'codex' || p.id === 'claude') ? resetCredits[p.id] : undefined)
+        ? (['codex', 'claude', 'gemini'].includes(p.id) ? resetCredits[p.id] : undefined)
         : (p.id === 'codex' ? resetCredits : undefined);
       const creditCount = rawCredit && typeof rawCredit === 'object' ? (rawCredit.remaining ?? rawCredit.count) : rawCredit;
       const creditExpiresAt = rawCredit && typeof rawCredit === 'object'
