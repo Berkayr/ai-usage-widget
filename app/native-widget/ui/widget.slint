@@ -45,6 +45,8 @@ export global Theme {
     in property <color> chrome;
     in property <color> chrome-muted;
     in property <color> card;
+    // For what lies over other content.
+    in property <color> solid;
     in property <color> track;
     in property <color> border;
     in property <color> line;
@@ -79,6 +81,10 @@ export global Theme {
     public pure function meter(level: int) -> color {
         level == 2 ? meter-danger : level == 1 ? meter-warning : level == 0 ? meter-normal : muted
     }
+}
+
+export global Icons {
+    out property <string> gear: "M10.3 5 L10.6 2.5 L13.4 2.5 L13.7 5 L15.7 5.8 L17.7 4.3 L19.7 6.3 L18.2 8.3 L19 10.3 L21.5 10.6 L21.5 13.4 L19 13.7 L18.2 15.7 L19.7 17.7 L17.7 19.7 L15.7 18.2 L13.7 19 L13.4 21.5 L10.6 21.5 L10.3 19 L8.3 18.2 L6.3 19.7 L4.3 17.7 L5.8 15.7 L5 13.7 L2.5 13.4 L2.5 10.6 L5 10.3 L5.8 8.3 L4.3 6.3 L6.3 4.3 L8.3 5.8 Z M 14.8 12 A 2.8 2.8 0 1 1 14.79 11.9 Z";
 }
 
 export component Label inherits Text {
@@ -242,7 +248,7 @@ component ProviderCard inherits Rectangle {
 component Header inherits Rectangle {
     in property <string> status;
     in property <bool> refreshing;
-    callback refresh();
+    callback open-settings();
     height: 60px;
     HorizontalLayout {
         x: 0;
@@ -267,11 +273,24 @@ component Header inherits Rectangle {
         border-color: Theme.border;
         background: touch.has-hover ? Theme.track : Theme.card;
         accessible-role: button;
-        accessible-label: "Refresh";
-        accessible-action-default => { root.refresh(); }
-        Text { text: "↻"; color: Theme.text; font-size: 16px; }
-        touch := TouchArea { enabled: !root.refreshing; clicked => { root.refresh(); } }
+        accessible-label: "Settings";
+        accessible-action-default => { root.open-settings(); }
+        Path { width: 17px; height: 17px; viewbox-width: 24; viewbox-height: 24; commands: Icons.gear; stroke: Theme.text; stroke-width: 1.4px; }
+        touch := TouchArea { clicked => { root.open-settings(); } }
     }
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    callback chosen();
+    height: 30px;
+    border-radius: 5px;
+    background: touch.has-hover ? Theme.track : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.chosen(); }
+    HorizontalLayout { padding-left: 10px; Label { text: root.label; } }
+    touch := TouchArea { clicked => { root.chosen(); } }
 }
 
 export component Widget inherits Window {
@@ -279,17 +298,27 @@ export component Widget inherits Window {
     in property <string> status;
     in property <bool> refreshing;
     callback refresh();
+    callback open-settings();
     property <length> footer-height: Theme.has-footer ? 26px : 0px;
     // The surface follows this height; a taller list scrolls.
     out property <length> content-height: 90px + root.footer-height + list.preferred-height;
     background: transparent;
 
+    background-touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                menu.is-open = event.button == PointerEventButton.right;
+                menu.left = max(0px, min(self.mouse-x, root.width - menu.width));
+                menu.top = max(0px, min(self.mouse-y, root.height - menu.height));
+            }
+        }
+    }
     VerticalLayout {
         padding: 15px;
         Header {
             status: root.status;
             refreshing: root.refreshing;
-            refresh => { root.refresh(); }
+            open-settings => { root.open-settings(); }
         }
         Flickable {
             vertical-stretch: 1;
@@ -315,6 +344,27 @@ export component Widget inherits Window {
                 Label { text: "AI USAGE"; color: Theme.chrome-muted; horizontal-stretch: 1; }
                 Label { text: Theme.name; color: Theme.chrome-muted; }
             }
+        }
+    }
+
+    // Slint's own menu needs an image decoder.
+    menu := Rectangle {
+        in-out property <bool> is-open;
+        in-out property <length> left;
+        in-out property <length> top;
+        x: self.left;
+        y: self.top;
+        width: 150px;
+        height: 68px;
+        visible: self.is-open;
+        border-radius: 8px;
+        border-width: Theme.hair;
+        border-color: Theme.border;
+        background: Theme.solid;
+        VerticalLayout {
+            padding: 4px;
+            MenuRow { label: "Refresh now"; chosen => { menu.is-open = false; root.refresh(); } }
+            MenuRow { label: "Settings"; chosen => { menu.is-open = false; root.open-settings(); } }
         }
     }
 }

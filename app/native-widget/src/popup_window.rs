@@ -13,8 +13,7 @@ use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, LayerSurface};
 use smithay_client_toolkit::shm::slot::SlotPool;
 
-use crate::blur::Blur;
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Role};
 use crate::desktop::Desktop;
 use crate::look::{Look, Surface};
 use crate::surface::{Newest, show};
@@ -28,6 +27,7 @@ pub enum Wish {
     Close,
     Refresh,
     ShowWidget,
+    OpenSettings,
     Select(SharedString),
 }
 
@@ -71,7 +71,7 @@ pub struct PopupWindow {
 }
 
 impl PopupWindow {
-    pub fn new(layer: LayerSurface, blur: Blur, spot: &Spot, newest: &Newest) -> Result<Self, Box<dyn Error>> {
+    pub fn new(layer: LayerSurface, spot: &Spot, newest: &Newest) -> Result<Self, Box<dyn Error>> {
         layer.set_anchor(spot.corner);
         layer.set_margin(MARGIN, MARGIN, MARGIN, MARGIN);
         layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
@@ -84,13 +84,14 @@ impl PopupWindow {
         };
         popup.on_dismiss(wish(|| Wish::Close));
         popup.on_refresh(wish(|| Wish::Refresh));
+        popup.on_open_settings(wish(|| Wish::OpenSettings));
         popup.on_open_widget(wish(|| Wish::ShowWidget));
         popup.on_select({
             let wishes = wishes.clone();
             move |provider| wishes.borrow_mut().push(Wish::Select(provider))
         });
         let height = spot.height - MARGIN as f32;
-        let canvas = Canvas::new(layer, blur, window);
+        let canvas = Canvas::new(Role::Layer(layer), None, window);
         Ok(Self { canvas, selected: SharedString::new(), popup, look: Surface::default(), wishes, height })
     }
 

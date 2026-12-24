@@ -13,6 +13,8 @@ mod popup;
 mod popup_window;
 mod providers;
 mod readout;
+mod settings;
+mod settings_window;
 mod sizing;
 mod surface;
 mod tray;

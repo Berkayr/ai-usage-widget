@@ -1,0 +1,216 @@
+import { Theme } from "widget.slint";
+import { Line, Rule, Small } from "popup.slint";
+
+export struct SettingsRow {
+    label: string,
+    value: string,
+    // 0 is a switch, 1 a list of options, 2 a number.
+    kind: int,
+    is-on: bool,
+    options: [string],
+    number: float,
+    minimum: float,
+    maximum: float,
+    unit: string,
+}
+
+component Switch inherits Rectangle {
+    in property <bool> is-on;
+    width: 34px;
+    height: 18px;
+    border-radius: 9px;
+    background: root.is-on ? Theme.accent : Theme.track;
+    border-width: Theme.hair;
+    border-color: Theme.border;
+    Rectangle {
+        x: root.is-on ? parent.width - self.width - 3px : 3px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.is-on ? Theme.card : Theme.text;
+    }
+}
+
+component Slider inherits HorizontalLayout {
+    in property <SettingsRow> field;
+    callback slid(float);
+    // Follows the pointer; the file is written when it is released.
+    property <float> dragged;
+    property <float> shown: touch.pressed ? root.dragged : root.field.number;
+    property <float> part: (min(max(root.shown, root.field.minimum), root.field.maximum) - root.field.minimum) / (root.field.maximum - root.field.minimum);
+    spacing: 10px;
+    alignment: end;
+    touch := TouchArea {
+        width: 180px;
+        function follow() {
+            root.dragged = round(root.field.minimum + min(1, max(0, (self.mouse-x - 7px) / (self.width - 14px))) * (root.field.maximum - root.field.minimum));
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { self.follow(); }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up { root.slid(root.dragged); }
+        }
+        moved => { self.follow(); }
+        Rectangle { height: 4px; border-radius: 2px; background: Theme.track; }
+        Rectangle { x: 0; width: 7px + root.part * (parent.width - 14px); height: 4px; border-radius: 2px; background: Theme.accent; }
+        Rectangle { x: root.part * (parent.width - self.width); width: 14px; height: 14px; border-radius: 7px; background: Theme.text; }
+    }
+    Line { width: 58px; text: round(root.shown) + root.field.unit; horizontal-alignment: right; }
+}
+
+component Setting inherits VerticalLayout {
+    in property <SettingsRow> field;
+    in property <bool> is-open;
+    callback toggled();
+    callback opened();
+    callback chosen(int);
+    callback slid(float);
+    Rectangle {
+        height: 40px;
+        background: touch.has-hover ? Theme.card : transparent;
+        touch := TouchArea {
+            enabled: root.field.kind != 2;
+            clicked => { if root.field.kind == 0 { root.toggled(); } else { root.opened(); } }
+        }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 12px;
+            Line { text: root.field.label; horizontal-stretch: 1; overflow: elide; }
+            if root.field.kind == 0: VerticalLayout { alignment: center; Switch {
+                    is-on: root.field.is-on;
+                    accessible-role: switch;
+                    accessible-label: root.field.label;
+                    accessible-checked: root.field.is-on;
+                    accessible-action-default => { root.toggled(); }
+                } }
+            if root.field.kind == 1: Line {
+                text: root.field.value;
+                color: Theme.chrome-muted;
+                accessible-role: combobox;
+                accessible-label: root.field.label;
+                accessible-value: root.field.value;
+                accessible-expanded: root.is-open;
+                accessible-action-default => { root.opened(); }
+            }
+            if root.field.kind == 1: VerticalLayout {
+                alignment: center;
+                Path { width: 10px; height: 10px; viewbox-width: 10; viewbox-height: 10; commands: root.is-open ? "M 1 7 L 5 3 L 9 7" : "M 1 3 L 5 7 L 9 3"; stroke: Theme.chrome-muted; stroke-width: 1.4px; }
+            }
+            if root.field.kind == 2: Slider {
+                field: root.field;
+                accessible-role: slider;
+                accessible-label: root.field.label;
+                accessible-value: root.field.number;
+                accessible-value-minimum: root.field.minimum;
+                accessible-value-maximum: root.field.maximum;
+                slid(value) => { root.slid(value); }
+            }
+        }
+    }
+    if root.is-open: VerticalLayout {
+        padding-left: 20px;
+        padding-bottom: 6px;
+        for option[index] in root.field.options: Rectangle {
+            height: 28px;
+            border-radius: 6px;
+            background: option-touch.has-hover ? Theme.card : transparent;
+            HorizontalLayout {
+                padding-left: 10px;
+                Line { text: option; font-weight: option == root.field.value ? 700 : 400; }
+            }
+            option-touch := TouchArea { clicked => { root.chosen(index); } }
+        }
+    }
+    Rule {}
+}
+
+export component SettingsWindow inherits Window {
+    in property <[string]> sections;
+    in-out property <int> section;
+    in property <[SettingsRow]> rows;
+    in property <string> note;
+    in property <bool> can-undo;
+    callback toggled(int);
+    callback chosen(int, int);
+    callback slid(int, float);
+    callback section-chosen();
+    callback undo();
+    property <int> open-row: -1;
+    background: transparent;
+
+    HorizontalLayout {
+        VerticalLayout {
+            width: 170px;
+            padding: 12px;
+            spacing: 2px;
+            alignment: start;
+            for name[index] in root.sections: Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: index == root.section || section-touch.has-hover ? Theme.card : transparent;
+                accessible-role: tab;
+                accessible-label: name;
+                accessible-item-selected: index == root.section;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    Line { text: name; font-weight: index == root.section ? 700 : 400; }
+                }
+                section-touch := TouchArea {
+                    clicked => {
+                        root.section = index;
+                        root.open-row = -1;
+                        list.content-y = 0;
+                        root.section-chosen();
+                    }
+                }
+            }
+        }
+        Rectangle { width: Theme.hair; background: Theme.line; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            list := Flickable {
+                vertical-stretch: 1;
+                interactive: false;
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    alignment: start;
+                    padding: 12px;
+                    for field[index] in root.rows: Setting {
+                        field: field;
+                        is-open: root.open-row == index;
+                        toggled => { root.toggled(index); }
+                        opened => { root.open-row = root.open-row == index ? -1 : index; }
+                        chosen(option) => { root.open-row = -1; root.chosen(index, option); }
+                        slid(value) => { root.slid(index, value); }
+                    }
+                    if root.rows.length == 0: Line { text: "No providers yet"; }
+                }
+            }
+            Rule {}
+            HorizontalLayout {
+                height: 48px;
+                padding-left: 20px;
+                padding-right: 12px;
+                spacing: 12px;
+                Small { text: root.note; horizontal-stretch: 1; overflow: elide; }
+                VerticalLayout {
+                    alignment: center;
+                    undo := Rectangle {
+                        width: 120px;
+                        height: 30px;
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.border;
+                        opacity: root.can-undo ? 1 : 0.5;
+                        background: undo-touch.has-hover ? Theme.card : transparent;
+                        accessible-role: button;
+                        accessible-label: "Undo changes";
+                        accessible-action-default => { root.undo(); }
+                        Line { text: "Undo changes"; }
+                        undo-touch := TouchArea { enabled: root.can-undo; clicked => { root.undo(); } }
+                    }
+                }
+            }
+        }
+    }
+}

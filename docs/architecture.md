@@ -108,9 +108,14 @@ With `tray.enabled`, `tray.rs` offers a StatusNotifierItem and its menu over
 The widget only hides while a panel shows the icon. A click on the icon opens
 `popup.slint`, whose contents `popup.rs` takes from the rules of `tray-popup.js`.
 
+`settings.rs` lists what the settings window offers and which keys of
+`settings.json` each choice writes; all other keys keep their values, and a file that
+cannot be read is not overwritten. A change applies at once, as does one made by the
+desktop app. Custom colors, notification thresholds and quiet hours need the
+settings of the desktop app.
+
 It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11, other
-shapes, the settings window, service status and fractional scales without rounding are
-not covered.
+shapes, service status and fractional scales without rounding are not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a
 royalty-free license or a commercial one. A distributed binary can use the

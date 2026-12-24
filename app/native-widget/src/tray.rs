@@ -24,14 +24,16 @@ pub enum Action {
     /// The icon was clicked, at this place on the screen if the panel tells.
     TogglePopup(Option<(i32, i32)>),
     Refresh,
+    OpenSettings,
     ToggleWidget,
     Quit,
 }
 
 /// Menu items are numbered from 1.
-const ITEMS: [(&str, Action); 4] = [
+const ITEMS: [(&str, Action); 5] = [
     ("Open popup", Action::OpenPopup),
     ("Refresh", Action::Refresh),
+    ("Settings", Action::OpenSettings),
     ("Show/Hide widget", Action::ToggleWidget),
     ("Quit", Action::Quit),
 ];
@@ -335,6 +337,6 @@ mod tests {
         let text = String::from_utf8_lossy(&body);
         assert!(ITEMS.iter().all(|(label, _)| text.contains(label)));
         assert!(menu_reply("GetLayout", &mut Arguments::new(&[9; 12])).is_none());
-        assert_eq!((item(0), item(-1), item(5)), (None, None, None));
+        assert_eq!((item(0), item(-1), item(6)), (None, None, None));
     }
 }

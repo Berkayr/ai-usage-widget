@@ -1,8 +1,10 @@
 //! A Slint platform for one Wayland layer surface: shared memory, no GPU, one event loop.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::mem::MaybeUninit;
+use std::num::NonZeroU32;
+use std::os::fd::AsFd;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use quotacore::json::Object;
-use quotacore::paths::{data_path, desktop_settings, home_dir, read_object};
+use quotacore::paths::{data_path, desktop_settings_path, home_dir, read_object};
 use quotacore::time::Stamp;
 use quotacore::value::plain_number;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -30,19 +32,22 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
 };
+use smithay_client_toolkit::shell::xdg::XdgShell;
+use smithay_client_toolkit::shell::xdg::window::{Window, WindowConfigure, WindowDecorations, WindowHandler};
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
-    registry_handlers,
+    delegate_xdg_shell, delegate_xdg_window, registry_handlers,
 };
 
 use crate::blur::Blur;
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Role};
 use crate::desktop::{self, Desktop};
 use crate::look::{Look, Surface};
 use crate::popup_window::{self, PopupWindow, Wish};
 use crate::readout::Readout;
+use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::{Theme, Widget, model, sizing};
 
@@ -71,15 +76,15 @@ pub fn show(component: &impl ComponentHandle, newest: &Newest) -> Result<Rc<Mini
     newest.take().ok_or(PlatformError::NoPlatform)
 }
 
-/// Reports when the snapshot has been replaced.
-struct Watch(rustix::fd::OwnedFd);
+/// Reports when a file in a directory has been replaced.
+struct Watch(rustix::fd::OwnedFd, &'static [u8]);
 
 impl Watch {
-    fn new(directory: &Path) -> std::io::Result<Self> {
+    fn new(directory: &Path, name: &'static [u8]) -> std::io::Result<Self> {
         std::fs::create_dir_all(directory)?;
         let fd = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)?;
         inotify::add_watch(&fd, directory, inotify::WatchFlags::MOVED_TO | inotify::WatchFlags::CLOSE_WRITE)?;
-        Ok(Self(fd))
+        Ok(Self(fd, name))
     }
 
     fn take_change(&self) -> bool {
@@ -87,7 +92,7 @@ impl Watch {
         let mut reader = inotify::Reader::new(&self.0, &mut buffer);
         let mut is_changed = false;
         while let Ok(event) = reader.next() {
-            is_changed |= event.file_name().is_some_and(|name| name.to_bytes() == b"snapshot.json");
+            is_changed |= event.file_name().is_some_and(|name| name.to_bytes() == self.1);
         }
         is_changed
     }
@@ -137,6 +142,10 @@ pub struct State {
     newest: Newest,
     popup: Option<PopupWindow>,
     popup_lost_focus: Option<Instant>,
+    /// None on a desktop without application windows.
+    windows: Option<XdgShell>,
+    settings_window: Option<SettingsWindow>,
+    wants_settings: Rc<Cell<bool>>,
     /// What the tray menu last asked for; the settings decide until then.
     hidden_by_menu: Option<bool>,
     is_closed: bool,
@@ -172,14 +181,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    let wants_settings = Rc::new(Cell::new(false));
+    widget.on_open_settings({
+        let wants_settings = wants_settings.clone();
+        move || wants_settings.set(true)
+    });
+
     let mut state = State {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &handle),
         outputs: OutputState::new(&globals, &handle),
         pool: SlotPool::new(340 * 746 * 4, &shm)?,
         shm,
-        globals,
-        handle,
         shell,
         compositor,
         pointer: None,
@@ -196,10 +209,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         newest,
         popup: None,
         popup_lost_focus: None,
+        windows: XdgShell::bind(&globals, &handle).ok(),
+        settings_window: None,
+        wants_settings,
+        globals,
+        handle,
         hidden_by_menu: None,
         is_closed: false,
     };
-    let watch = Watch::new(&home_dir())?;
+    let snapshot_watch = Watch::new(&home_dir(), b"snapshot.json")?;
+    let settings_path = desktop_settings_path();
+    let settings_watch = Watch::new(settings_path.parent().unwrap_or(Path::new("/")), b"settings.json")?;
     state.load();
     while !state.is_closed {
         update_timers_and_animations();
@@ -210,6 +230,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
         if let Some(popup) = &mut state.popup {
             popup.draw(&mut state.pool, &state.compositor)?;
+        }
+        if let Some(window) = &state.settings_window {
+            window.draw(&mut state.pool, &state.compositor)?;
         }
         queue.dispatch_pending(&mut state)?;
         queue.flush()?;
@@ -222,7 +245,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let wait = slint::platform::duration_until_next_timer_update().map_or(wait, |next| next.min(wait));
         let (is_readable, is_changed, is_called, is_idle) = {
             let fd = guard.connection_fd();
-            let mut fds = vec![PollFd::new(&fd, PollFlags::IN), PollFd::new(&watch.0, PollFlags::IN)];
+            let mut fds: Vec<PollFd> = [fd.as_fd(), snapshot_watch.0.as_fd(), settings_watch.0.as_fd()]
+                .map(|fd| PollFd::from_borrowed_fd(fd, PollFlags::IN))
+                .into();
             fds.extend(state.tray.as_ref().map(|tray| PollFd::new(tray, PollFlags::IN)));
             let timeout = Timespec { tv_sec: wait.as_secs() as i64, tv_nsec: i64::from(wait.subsec_nanos()) };
             let ready = match poll(&mut fds, Some(&timeout)) {
@@ -231,8 +256,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             };
             (
                 !fds[0].revents().is_empty(),
-                !fds[1].revents().is_empty(),
-                fds.get(2).is_some_and(|fd| !fd.revents().is_empty()),
+                !fds[1].revents().is_empty() || !fds[2].revents().is_empty(),
+                fds.get(3).is_some_and(|fd| !fd.revents().is_empty()),
                 ready == 0,
             )
         };
@@ -246,11 +271,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             state.answer_tray();
         }
         state.answer_popup();
+        state.answer_settings();
         let is_finished = is_busy && !refreshing.load(Ordering::Acquire);
         if is_finished {
             state.widget.set_refreshing(false);
         }
-        if (is_changed && watch.take_change()) || is_finished || (is_idle && !is_busy) {
+        // Both are read, so that neither stays ready.
+        let is_changed = is_changed && (snapshot_watch.take_change() | settings_watch.take_change());
+        if is_changed || is_finished || (is_idle && !is_busy) {
             state.load();
         }
     }
@@ -259,13 +287,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
 impl State {
     fn load(&mut self) {
-        self.settings = desktop_settings();
-        // An unreadable snapshot keeps what is on screen; a missing one shows the empty state.
-        match read_object(&data_path("snapshot.json")) {
-            Ok(snapshot) => self.snapshot = snapshot,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.snapshot = Object::new(),
-            Err(_) => return,
-        }
+        // An unreadable file keeps what is on screen; a missing one is an empty one.
+        let read = |path: &Path, last: &mut Object| match read_object(path) {
+            Ok(object) => *last = object,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => *last = Object::new(),
+            Err(error) => eprintln!("ai-usage-native: {}: {error}", path.display()),
+        };
+        read(&desktop_settings_path(), &mut self.settings);
+        read(&data_path("snapshot.json"), &mut self.snapshot);
         self.desktop = desktop::ask();
         let now = Stamp::now();
         let look = Look::of(&self.settings, &self.desktop);
@@ -277,6 +306,7 @@ impl State {
         self.window.request_redraw();
         self.update_tray(now);
         self.update_popup();
+        self.update_settings_window();
     }
 
     fn update_tray(&mut self, now: Stamp) {
@@ -304,6 +334,7 @@ impl State {
                     self.open_popup(None);
                     self.widget.invoke_refresh();
                 }
+                Action::OpenSettings => self.wants_settings.set(true),
                 Action::ToggleWidget => self.hidden_by_menu = Some(!self.is_hidden()),
                 Action::Quit => self.is_closed = true,
             }
@@ -336,8 +367,7 @@ impl State {
         let surface = self.compositor.create_surface(&self.handle);
         let output = spot.output.as_ref();
         let layer = self.shell.create_layer_surface(&self.handle, surface, Layer::Top, Some("ai-usage-popup"), output);
-        let blur = Blur::new(&self.globals, &self.handle, layer.wl_surface());
-        match PopupWindow::new(layer, blur, &spot, &self.newest) {
+        match PopupWindow::new(layer, &spot, &self.newest) {
             Ok(popup) => self.popup = Some(popup),
             Err(error) => eprintln!("ai-usage-native: the popup did not open: {error}"),
         }
@@ -361,6 +391,10 @@ impl State {
             match wish {
                 Wish::Close => self.popup = None,
                 Wish::Refresh => self.widget.invoke_refresh(),
+                Wish::OpenSettings => {
+                    self.wants_settings.set(true);
+                    self.popup = None;
+                }
                 Wish::ShowWidget => {
                     self.hidden_by_menu = Some(false);
                     self.popup = None;
@@ -375,9 +409,36 @@ impl State {
         }
     }
 
+    fn open_settings(&mut self) {
+        let Some(shell) = self.windows.as_ref().filter(|_| self.settings_window.is_none()) else { return };
+        let surface = self.compositor.create_surface(&self.handle);
+        let window = shell.create_window(surface, WindowDecorations::RequestServer, &self.handle);
+        match SettingsWindow::new(window, &self.settings, &self.newest) {
+            Ok(window) => self.settings_window = Some(window),
+            Err(error) => eprintln!("ai-usage-native: the settings did not open: {error}"),
+        }
+        self.update_settings_window();
+    }
+
+    fn update_settings_window(&mut self) {
+        if let Some(window) = &mut self.settings_window {
+            window.update(&self.snapshot, &self.settings, &self.desktop);
+        }
+    }
+
+    fn answer_settings(&mut self) {
+        if self.wants_settings.take() {
+            self.open_settings();
+        }
+        if self.settings_window.as_mut().is_some_and(|window| window.answer(&self.snapshot, &self.settings)) {
+            self.load();
+        }
+    }
+
     fn canvas_of(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut Canvas> {
         let popup = self.popup.as_mut().map(|popup| &mut popup.canvas);
-        self.canvas.iter_mut().chain(popup).find(|canvas| canvas.owns(surface))
+        let settings = self.settings_window.as_mut().map(|window| &mut window.canvas);
+        self.canvas.iter_mut().chain(popup).chain(settings).find(|canvas| canvas.owns(surface))
     }
 
     /// The widget only hides while the tray icon can bring it back.
@@ -405,7 +466,7 @@ impl State {
         layer.set_margin(place.margin, place.margin, place.margin, place.margin);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         let blur = Blur::new(&self.globals, &self.handle, layer.wl_surface());
-        self.canvas = Some(Canvas::new(layer, blur, self.window.clone()));
+        self.canvas = Some(Canvas::new(Role::Layer(layer), Some(blur), self.window.clone()));
         self.place = place;
     }
 
@@ -455,6 +516,18 @@ impl LayerShellHandler for State {
     ) {
         if let Some(canvas) = self.canvas_of(layer.wl_surface()) {
             canvas.configure(configure.new_size);
+        }
+    }
+}
+
+impl WindowHandler for State {
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
+        self.settings_window = None;
+    }
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
+        if let Some(canvas) = self.canvas_of(window.wl_surface()) {
+            let (width, height) = configure.new_size;
+            canvas.configure((width.map_or(0, NonZeroU32::get), height.map_or(0, NonZeroU32::get)));
         }
     }
 }
@@ -551,3 +624,5 @@ delegate_pointer!(State);
 delegate_registry!(State);
 delegate_seat!(State);
 delegate_shm!(State);
+delegate_xdg_shell!(State);
+delegate_xdg_window!(State);

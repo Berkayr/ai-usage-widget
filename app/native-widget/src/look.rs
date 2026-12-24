@@ -7,10 +7,39 @@ use slint::Color;
 use crate::Theme;
 use crate::desktop::Desktop;
 
-const THEMES: [(&str, &str); 2] = [
-    ("system", include_str!("../../src/themes/system/theme.json")),
-    ("liquid-glass", include_str!("../../src/themes/liquid-glass/theme.json")),
+pub struct ThemeFile {
+    pub id: &'static str,
+    pub name: &'static str,
+    text: &'static str,
+}
+
+pub const THEMES: [ThemeFile; 2] = [
+    ThemeFile { id: "system", name: "System", text: include_str!("../../src/themes/system/theme.json") },
+    ThemeFile { id: "liquid-glass", name: "Clear Glass", text: include_str!("../../src/themes/liquid-glass/theme.json") },
 ];
+
+/// The chosen theme, or System for those that are not drawn yet.
+pub fn theme(settings: &Object) -> &'static ThemeFile {
+    THEMES.iter().find(|theme| settings.text("theme") == Some(theme.id)).unwrap_or(&THEMES[0])
+}
+
+/// Names of the palettes by id: those of the theme, never none, then those of the user.
+pub fn palettes(settings: &Object, theme: &ThemeFile) -> Vec<(String, String)> {
+    let manifest = parse(theme.text).unwrap_or(Value::Null);
+    let of_theme = manifest.field("palettes").as_object().cloned().unwrap_or_default();
+    let mut all: Vec<(String, String)> =
+        of_theme.iter().map(|(id, palette)| (id.to_owned(), palette.text("name").unwrap_or(id).to_owned())).collect();
+    if all.is_empty() {
+        all.push(("default".into(), "Default".into()));
+    }
+    let own = settings.field("userPalettes").objects().filter_map(|palette| {
+        let id = palette.text("id")?;
+        Some((id.to_owned(), palette.text("name").unwrap_or(id).to_owned()))
+    });
+    all.extend(own);
+    all
+}
+
 const TOKENS: [&str; 11] = [
     "bgWidget",
     "bgCard",
@@ -179,9 +208,8 @@ impl Look {
 
     /// The colors of the theme. The desktop decides what the settings leave open.
     fn base(settings: &Object, desktop: &Desktop) -> Self {
-        let wanted = settings.text("theme").unwrap_or("system");
-        let (theme, manifest) = THEMES.iter().find(|(id, _)| *id == wanted).copied().unwrap_or(THEMES[0]);
-        let manifest = parse(manifest).unwrap_or(Value::Null);
+        let theme = theme(settings);
+        let manifest = parse(theme.text).unwrap_or(Value::Null);
         let is_dark = match settings.text("appearance") {
             Some("dark") => true,
             Some("light") => false,
@@ -193,7 +221,7 @@ impl Look {
         let [widget, card, track, primary, secondary, muted, border, accent, normal, warning, danger] = palette.colors;
         let chosen = |key: &str| settings.text(key).and_then(|text| parse_color(text, WHITE));
         let background = chosen("background").unwrap_or(widget);
-        let is_native = theme == "system" && matches!(settings.text("palette"), None | Some("default"));
+        let is_native = theme.id == "system" && matches!(settings.text("palette"), None | Some("default"));
         let accent = chosen("accent").or(desktop.accent.filter(|_| is_native)).unwrap_or(accent);
         let neutral = if is_dark { rgb(0xe0e3e7) } else { rgb(0x292d32) };
         let calm = |color: Color| if is_calm { mix(color, neutral, 0.25) } else { color };
@@ -213,7 +241,7 @@ impl Look {
         Self {
             is_dark,
             is_mono,
-            is_glass: theme == "liquid-glass",
+            is_glass: theme.id == "liquid-glass",
             text,
             secondary: readable(calm(secondary), card, 5.0),
             muted: readable(calm(muted), card, 5.0),
@@ -228,7 +256,7 @@ impl Look {
             meter: ink,
             edges,
             surface: Surface { fill: background.with_alpha(opacity), radius: 8.0, line: border, glass: None },
-            name: if theme == "system" { "SYSTEM" } else { "LIQUID GLASS" },
+            name: if theme.id == "system" { "SYSTEM" } else { "LIQUID GLASS" },
         }
     }
 
@@ -306,6 +334,7 @@ impl Look {
         theme.set_chrome(self.chrome);
         theme.set_chrome_muted(self.chrome_muted);
         theme.set_card(self.card);
+        theme.set_solid(self.surface.fill.with_alpha(1.0));
         theme.set_track(self.track);
         theme.set_border(self.border);
         theme.set_line(self.line);

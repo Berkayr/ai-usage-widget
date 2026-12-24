@@ -4,19 +4,33 @@ use quotacore::json::Object;
 use quotacore::value::plain_number;
 
 pub const WIDTH: f32 = 340.0;
-const PRESETS: [(&str, f64); 7] = [
-    ("Small", 85.0),
-    ("Medium", 100.0),
-    ("Normal", 100.0),
-    ("Large", 120.0),
-    ("X-Large", 150.0),
-    ("Huge", 150.0),
-    ("2X-Large", 200.0),
-];
+pub const PRESETS: [(&str, f64); 5] =
+    [("Small", 85.0), ("Medium", 100.0), ("Large", 120.0), ("X-Large", 150.0), ("2X-Large", 200.0)];
 
 /// Design pixels for this many cards: header, footer and borders, then 200 and a gap for each card.
 pub fn height(cards: usize) -> f32 {
     116.0 + cards.max(1) as f32 * 210.0
+}
+
+/// The chosen size with its percentage, and the fine-tuning. A file without them has a scale.
+pub fn preset(settings: &Object) -> ((&'static str, f64), f64) {
+    let name = match settings.text("sizePreset") {
+        Some("Normal") => Some("Medium"),
+        Some("Huge") => Some("X-Large"),
+        name => name,
+    };
+    let number = |key: &str| plain_number(settings.field(key)).unwrap_or(100.0);
+    let scale = number("scale").clamp(10.0, 300.0);
+    let (preset, tune) = match PRESETS.into_iter().find(|(known, _)| Some(*known) == name) {
+        Some(preset) => (preset, number("fineTune")),
+        None => {
+            let distance = |preset: &(&str, f64)| (preset.1 - scale).abs();
+            let nearest = PRESETS.into_iter().min_by(|a, b| distance(a).total_cmp(&distance(b)));
+            let nearest = nearest.unwrap_or(PRESETS[1]);
+            (nearest, scale / nearest.1 * 100.0)
+        }
+    };
+    (preset, tune.clamp(50.0, 150.0))
 }
 
 /// Many cards on a low screen scroll below this scale instead of shrinking further.
@@ -36,11 +50,8 @@ pub fn scale(settings: &Object, cards: usize, area: (f32, f32)) -> f32 {
         let wanted = f64::from(down) * fraction * (number("fitFineTune", 100.0) / 100.0).clamp(0.5, 1.5);
         return (wanted as f32).min(across * 0.3).min(most);
     }
-    let preset = settings.text("sizePreset").and_then(|name| PRESETS.iter().find(|(known, _)| *known == name));
-    let wanted = match preset {
-        Some((_, percent)) => percent * number("fineTune", 100.0).clamp(50.0, 150.0) / 100.0,
-        None => number("scale", 100.0).clamp(50.0, 300.0),
-    };
+    let ((_, percent), tune) = preset(settings);
+    let wanted = percent * tune / 100.0;
     ((wanted / 100.0) as f32).min(most)
 }
 

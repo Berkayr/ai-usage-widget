@@ -11,6 +11,7 @@ use smithay_client_toolkit::reexports::client::protocol::{wl_shm, wl_surface::Wl
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::LayerSurface;
+use smithay_client_toolkit::shell::xdg::window::Window;
 use smithay_client_toolkit::shm::slot::SlotPool;
 
 use crate::blur::Blur;
@@ -20,9 +21,28 @@ use crate::paint::{Pixel, surface_below};
 /// `BTN_LEFT` in Linux input event codes.
 const LEFT_BUTTON: u32 = 0x110;
 
+/// `BTN_RIGHT` in Linux input event codes.
+const RIGHT_BUTTON: u32 = 0x111;
+
+/// A layer surface has a place on the desktop; a window is moved and resized by the user.
+pub enum Role {
+    Layer(LayerSurface),
+    Window(Window),
+}
+
+impl Role {
+    fn surface(&self) -> &WlSurface {
+        match self {
+            Self::Layer(layer) => layer.wl_surface(),
+            Self::Window(window) => window.wl_surface(),
+        }
+    }
+}
+
 pub struct Canvas {
-    pub layer: LayerSurface,
-    pub blur: Blur,
+    role: Role,
+    /// Only for translucent surfaces.
+    blur: Option<Blur>,
     pub window: Rc<MinimalSoftwareWindow>,
     /// Logical size: what was asked for, and what the compositor granted.
     requested: (u32, u32),
@@ -33,12 +53,12 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub fn new(layer: LayerSurface, blur: Blur, window: Rc<MinimalSoftwareWindow>) -> Self {
-        Self { layer, blur, window, requested: (0, 0), size: None, scale: 1, zoom: 1.0 }
+    pub fn new(role: Role, blur: Option<Blur>, window: Rc<MinimalSoftwareWindow>) -> Self {
+        Self { role, blur, window, requested: (0, 0), size: None, scale: 1, zoom: 1.0 }
     }
 
     pub fn owns(&self, surface: &WlSurface) -> bool {
-        self.layer.wl_surface() == surface
+        self.role.surface() == surface
     }
 
     /// Buffer pixels in a design pixel.
@@ -54,8 +74,16 @@ impl Canvas {
         }
         if size != self.requested {
             self.requested = size;
-            self.layer.set_size(size.0, size.1);
-            self.layer.commit();
+            match &self.role {
+                Role::Layer(layer) => {
+                    layer.set_size(size.0, size.1);
+                    layer.commit();
+                }
+                Role::Window(window) => {
+                    window.set_min_size(Some(size));
+                    window.commit();
+                }
+            }
         }
     }
 
@@ -82,7 +110,7 @@ impl Canvas {
         let Some(logical) = self.size else { return Ok(()) };
         let (width, height) = (logical.0 * self.scale, logical.1 * self.scale);
         let mut result = Ok(());
-        let surface = self.layer.wl_surface();
+        let surface = self.role.surface();
         self.window.draw_if_needed(|renderer| {
             result = pool
                 .create_buffer(width as i32, height as i32, width as i32 * 4, wl_shm::Format::Argb8888)
@@ -92,7 +120,9 @@ impl Canvas {
                     pixels.fill(Pixel::background());
                     renderer.render(pixels, width as usize);
                     surface_below(pixels, width as usize, look, self.density());
-                    self.blur.set(compositor, logical, look.radius * self.zoom);
+                    if let Some(blur) = &self.blur {
+                        blur.set(compositor, logical, look.radius * self.zoom);
+                    }
                     surface.set_buffer_scale(self.scale as i32);
                     surface.damage_buffer(0, 0, width as i32, height as i32);
                     buffer.attach_to(surface)?;
@@ -105,16 +135,19 @@ impl Canvas {
 
     pub fn point(&self, event: &PointerEvent) {
         let position = LogicalPosition::new(event.position.0 as f32 / self.zoom, event.position.1 as f32 / self.zoom);
-        let button = PointerEventButton::Left;
+        let named = |button| match button {
+            LEFT_BUTTON => PointerEventButton::Left,
+            RIGHT_BUTTON => PointerEventButton::Right,
+            _ => PointerEventButton::Other,
+        };
         self.window.dispatch_event(match event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => WindowEvent::PointerMoved { position },
             PointerEventKind::Leave { .. } => WindowEvent::PointerExited,
-            PointerEventKind::Press { button: LEFT_BUTTON, .. } => WindowEvent::PointerPressed { position, button },
-            PointerEventKind::Release { button: LEFT_BUTTON, .. } => WindowEvent::PointerReleased { position, button },
+            PointerEventKind::Press { button, .. } => WindowEvent::PointerPressed { position, button: named(button) },
+            PointerEventKind::Release { button, .. } => WindowEvent::PointerReleased { position, button: named(button) },
             PointerEventKind::Axis { vertical, .. } => {
                 WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -vertical.absolute as f32 }
             }
-            _ => return,
         });
     }
 }
