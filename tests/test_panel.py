@@ -236,6 +236,27 @@ class PanelTests(unittest.TestCase):
         self.assertIn("Sixth", frames[1])
         self.assertIn("First", frames[2])
 
+    def test_later_pages_repeat_the_provider_they_continue(self):
+        for provider in self.providers:
+            provider["windows"] = [window(f"w{n}", "other", f"{provider['id']} {n}", 10 + n, 90) for n in range(4)]
+        output = io.StringIO()
+        atomic_json(self.root / "snapshot.json", {"providers": self.providers, "generated_at": NOW.isoformat()})
+        with redirect_stdout(output), patch.object(output, "isatty", return_value=True), \
+                patch.object(sys.stdin, "isatty", return_value=False), \
+                patch.object(panel, "get_terminal_size", return_value=os.terminal_size((72, 5))), \
+                patch.object(panel, "_wait", side_effect=["j", "j", "j", "q"]):
+            self.assertEqual(panel.watch_panel(1, no_color=True), 0)
+        frames = [re.sub(r"\x1b\[[^a-zA-Z]*[a-zA-Z]", "", part).split("\r\n") for part in output.getvalue().split("\x1b[H")[1:]]
+        # Lines: Claude title, four quotas, blank, Gemini title, four quotas; three fit on a page.
+        self.assertEqual(frames[1][0], "Claude Code | Pro")
+        self.assertIn("claude 2", frames[1][1])
+        self.assertEqual(frames[2][0], "Google Gemini")
+        self.assertEqual(frames[3][0], "Google Gemini")
+        self.assertIn("gemini 2", frames[3][1])
+        for frame in frames:
+            self.assertLessEqual(len(frame), 5)
+            self.assertEqual(len([line for line in frame if line in ("Claude Code | Pro", "Google Gemini")]), 1)
+
     def test_watch_rechecks_age_and_reset_on_each_redraw(self):
         path = self.root / "snapshot.json"
         snapshot = {"providers": self.providers, "generated_at": NOW.isoformat()}

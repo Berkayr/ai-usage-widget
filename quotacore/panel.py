@@ -242,7 +242,12 @@ def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
             rows = max(1, size.lines - 2)
             last = (len(lines) - 1) // rows
             page = min(page, last)
-            body = lines[page * rows:(page + 1) * rows] + [""]
+            start = page * rows
+            body = lines[start:start + rows] + [""]
+            if page and lines[start] and lines[start - 1]:
+                # The page starts inside a provider, so its title takes the spacer row.
+                title = max(n for n in range(start) if not n or not lines[n - 1])
+                body = [lines[title], *body[:-1]]
             hint = "q closes" if sys.stdin.isatty() else "Ctrl+C closes"
             if last:
                 hint = f"{page + 1}/{last + 1}  j/k pages  {hint}"

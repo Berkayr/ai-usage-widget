@@ -67,7 +67,7 @@ Explicit flags override file settings. Invalid configuration uses the defaults a
 
 ## Quota panel in a terminal
 
-`quotacore status --panel` prints every visible limit with a usage bar, its reset countdown and its projected time to limit. `quotacore status --watch` keeps that panel open and redraws it from the stored snapshot every 5 seconds, or every `SECONDS` with `--watch SECONDS`. Press `j` or `k` to page through limits that do not fit on the screen, and `q`, Esc or Ctrl+C to close it.
+`quotacore status --panel` prints every visible limit with a usage bar, its reset countdown and its projected time to limit. `quotacore status --watch` keeps that panel open and redraws it from the stored snapshot every 5 seconds, or every `SECONDS` with `--watch SECONDS`. Press `j` or `k` to page through limits that do not fit on the screen (a page that continues a provider repeats its name), and `q`, Esc or Ctrl+C to close it.
 
 ```text
 Claude Code · Pro
