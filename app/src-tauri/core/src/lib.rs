@@ -4,12 +4,15 @@
 pub mod codex_history;
 pub mod config;
 pub mod console;
+pub mod desktop_notification;
 pub mod display_privacy;
 pub mod forecast;
 pub mod http;
 pub mod json;
 pub mod limit_meters;
 pub mod local_history;
+pub mod notification_delivery;
+pub mod notifications;
 pub mod pace;
 pub mod paths;
 pub mod privacy;
