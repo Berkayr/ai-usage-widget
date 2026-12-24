@@ -16,7 +16,7 @@ use quotacore::time::Stamp;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, update_timers_and_animations};
-use slint::{ComponentHandle, Model, PlatformError};
+use slint::{ComponentHandle, Model, PlatformError, SharedString};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::globals::{GlobalList, registry_queue_init};
@@ -44,6 +44,7 @@ use crate::desktop::{self, Desktop};
 use crate::look::{Look, Surface};
 use crate::placement::{Edge, Monitor};
 use crate::popup_window::{self, PopupWindow, Wish};
+use crate::quote::{self, Quotes};
 use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
@@ -112,6 +113,9 @@ pub struct State {
     spot: Option<([Edge; 2], [i32; 2])>,
     drag: Option<Drag>,
     look: Surface,
+    quotes: Rc<RefCell<Quotes>>,
+    /// The text and the smallest size that the quote was fitted to.
+    fitted_quote: (SharedString, f32),
     window: Rc<MinimalSoftwareWindow>,
     widget: Widget,
     /// None while the widget is hidden.
@@ -166,6 +170,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         move || wants_settings.set(true)
     });
 
+    let quotes = Rc::new(RefCell::new(Quotes::default()));
+    widget.on_step_quote({
+        let quotes = quotes.clone();
+        move |delta| quotes.borrow_mut().step(delta)
+    });
+    widget.on_open_quote_link({
+        let quotes = quotes.clone();
+        move || quotes.borrow().open_link()
+    });
+
     let mut state = State {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &handle),
@@ -183,6 +197,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         spot: None,
         drag: None,
         look: Surface::default(),
+        quotes,
+        fitted_quote: Default::default(),
         window,
         widget,
         canvas: None,
@@ -226,7 +242,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let Some(guard) = queue.prepare_read() else { continue };
         let is_busy = state.widget.get_refreshing();
         // Countdowns change with the minute; a running refresh is checked sooner.
-        let wait = if is_busy { 0.2 } else { 60.0 - quotacore::time::epoch_now().rem_euclid(60.0) + 0.05 };
+        let wait = if is_busy || state.quotes.borrow().is_pending() {
+            0.2
+        } else {
+            60.0 - quotacore::time::epoch_now().rem_euclid(60.0) + 0.05
+        };
         let wait = Duration::from_secs_f64(wait);
         let wait = slint::platform::duration_until_next_timer_update().map_or(wait, |next| next.min(wait));
         let (is_readable, is_changed, is_called, is_idle) = {
@@ -262,6 +282,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if is_finished {
             state.widget.set_refreshing(false);
         }
+        let is_quote_changed = state.quotes.borrow_mut().take_change();
+        if is_quote_changed {
+            state.update_quote();
+        }
         // Both are read, so that neither stays ready.
         let is_changed = is_changed && (snapshot_watch.take_change() | settings_watch.take_change());
         if is_changed || is_finished || (is_idle && !is_busy) {
@@ -290,6 +314,8 @@ impl State {
         self.widget.set_status(model::status(&self.snapshot));
         // The surface below the contents is not Slint's, which would see no change.
         self.window.request_redraw();
+        self.quotes.borrow_mut().ask(&self.settings, now);
+        self.update_quote();
         self.update_tray(now);
         self.update_popup();
         self.update_settings_window();
@@ -422,6 +448,12 @@ impl State {
         }
     }
 
+    fn update_quote(&self) {
+        self.widget.set_has_quote(quote::is_shown(&self.settings));
+        self.widget.set_is_quote_on_top(self.settings.text("quotePosition") == Some("top"));
+        self.widget.set_quote(self.quotes.borrow().card(&self.settings));
+    }
+
     fn canvas_of(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut Canvas> {
         let popup = self.popup.as_mut().map(|popup| &mut popup.canvas);
         let settings = self.settings_window.as_mut().map(|window| &mut window.canvas);
@@ -481,6 +513,11 @@ impl State {
         // Text stays legible: 11 pixels, or 9 when the widget is made very small.
         let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
         theme.set_small((floor / zoom).clamp(11.0, 14.0));
+        let quote = (self.widget.get_quote().text, 11.0f32.max(floor / zoom));
+        if self.widget.get_has_quote() && quote != self.fitted_quote {
+            quote::fit(&self.widget, quote.1);
+            self.fitted_quote = quote;
+        }
         let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);
         let size = ((sizing::WIDTH * zoom).round() as u32, height.round() as u32);
 

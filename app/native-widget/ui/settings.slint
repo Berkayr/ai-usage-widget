@@ -1,10 +1,10 @@
-import { Theme } from "widget.slint";
+import { Theme } from "theme.slint";
 import { Line, Rule, Small } from "popup.slint";
 
 export struct SettingsRow {
     label: string,
     value: string,
-    // 0 is a switch, 1 a list of options, 2 a number.
+    // 0 is a switch, 1 a list of options, 2 a number, 3 a note.
     kind: int,
     is-on: bool,
     options: [string],
@@ -64,7 +64,11 @@ component Setting inherits VerticalLayout {
     callback opened();
     callback chosen(int);
     callback slid(float);
-    Rectangle {
+    if root.field.kind == 3: HorizontalLayout {
+        padding: 8px;
+        Small { text: root.field.label; wrap: word-wrap; }
+    }
+    if root.field.kind != 3: Rectangle {
         height: 40px;
         background: touch.has-hover ? Theme.card : transparent;
         touch := TouchArea {

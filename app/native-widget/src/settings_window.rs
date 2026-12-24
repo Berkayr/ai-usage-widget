@@ -133,6 +133,7 @@ impl SettingsWindow {
 fn row(field: Field) -> SettingsRow {
     let row = SettingsRow { label: field.label.into(), ..SettingsRow::default() };
     match field.control {
+        Control::Note => SettingsRow { kind: 3, ..row },
         Control::Toggle(is_on, _) => SettingsRow { is_on, ..row },
         Control::Choice { current, options } => SettingsRow {
             kind: 1,

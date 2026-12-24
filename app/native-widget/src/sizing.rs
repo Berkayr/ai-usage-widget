@@ -3,13 +3,16 @@
 use quotacore::json::Object;
 use quotacore::value::plain_number;
 
+use crate::quote;
+
 pub const WIDTH: f32 = 340.0;
 pub const PRESETS: [(&str, f64); 5] =
     [("Small", 85.0), ("Medium", 100.0), ("Large", 120.0), ("X-Large", 150.0), ("2X-Large", 200.0)];
 
 /// Design pixels for this many cards: header, footer and borders, then 200 and a gap for each card.
-pub fn height(cards: usize) -> f32 {
-    116.0 + cards.max(1) as f32 * 210.0
+pub fn height(settings: &Object, cards: usize) -> f32 {
+    let quote = if quote::is_shown(settings) { 320.0 } else { 0.0 };
+    quote + 116.0 + cards.max(1) as f32 * 210.0
 }
 
 /// The chosen size with its percentage, and the fine-tuning. A file without them has a scale.
@@ -38,7 +41,7 @@ const LEGIBLE: f32 = 0.65;
 
 /// The size of a design pixel on a screen with this free area, both in logical pixels.
 pub fn scale(settings: &Object, cards: usize, area: (f32, f32)) -> f32 {
-    let (width, height) = (WIDTH, height(cards));
+    let (width, height) = (WIDTH, height(settings, cards));
     let (across, down) = ((area.0 / width).max(0.1), (area.1 / height).max(0.1));
     // Never more than half of the screen.
     let half = (across * down / 2.0).sqrt();
@@ -67,6 +70,7 @@ mod tests {
         assert_eq!((fixed("Medium"), fixed("Small"), fixed("Unknown")), (1.0, 0.85, 1.0));
         assert!((fixed("2X-Large") - 1064.0 / 746.0).abs() < 1e-5);
         assert_eq!(scale(&Object::new().with("scale", 120), 3, area), 1.2);
+        assert!((scale(&Object::new().with("quoteEnabled", true), 3, area) - 1064.0 / 1066.0).abs() < 1e-5);
         let screen = Object::new().with("sizeMode", "screen").with("fitFraction", 0.5);
         assert!((scale(&screen, 3, area) - 532.0 / 746.0).abs() < 1e-5);
         // Ten cards would need a third of the size.

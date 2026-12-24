@@ -13,6 +13,7 @@ mod placement;
 mod popup;
 mod popup_window;
 mod providers;
+mod quote;
 mod readout;
 mod settings;
 mod settings_window;

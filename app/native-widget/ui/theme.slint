@@ -1,0 +1,57 @@
+export global Theme {
+    in property <color> text;
+    in property <color> secondary;
+    in property <color> muted;
+    // Text directly on the widget, outside the cards.
+    in property <color> chrome;
+    in property <color> chrome-muted;
+    in property <color> card;
+    // For what lies over other content.
+    in property <color> solid;
+    in property <color> track;
+    in property <color> border;
+    in property <color> line;
+    in property <color> accent;
+    in property <color> normal;
+    in property <color> warning;
+    in property <color> danger;
+    in property <color> meter-normal;
+    in property <color> meter-warning;
+    in property <color> meter-danger;
+    in property <string> name;
+    // Cards are sections below a line instead of boxes.
+    in property <bool> is-ruled;
+    in property <bool> has-gloss;
+    in property <bool> has-footer: true;
+    in property <float> number-factor: 1;
+    in property <int> number-weight: 600;
+    // Relative to the font size.
+    in property <float> number-spacing;
+    in property <int> text-weight: 400;
+    in property <length> meter-height: 8px;
+    in property <length> meter-radius: 3px;
+    in property <length> marker-width: 2px;
+    // The thinnest line that still covers a whole pixel.
+    in property <length> hair: 1px;
+    // Small text grows when the widget is scaled down.
+    in property <length> small: 11px;
+    out property <length> number: 20px * number-factor;
+    public pure function level(level: int) -> color {
+        level == 2 ? danger : level == 1 ? warning : level == 0 ? normal : muted
+    }
+    public pure function meter(level: int) -> color {
+        level == 2 ? meter-danger : level == 1 ? meter-warning : level == 0 ? meter-normal : muted
+    }
+}
+
+export global Icons {
+    out property <string> gear: "M10.3 5 L10.6 2.5 L13.4 2.5 L13.7 5 L15.7 5.8 L17.7 4.3 L19.7 6.3 L18.2 8.3 L19 10.3 L21.5 10.6 L21.5 13.4 L19 13.7 L18.2 15.7 L19.7 17.7 L17.7 19.7 L15.7 18.2 L13.7 19 L13.4 21.5 L10.6 21.5 L10.3 19 L8.3 18.2 L6.3 19.7 L4.3 17.7 L5.8 15.7 L5 13.7 L2.5 13.4 L2.5 10.6 L5 10.3 L5.8 8.3 L4.3 6.3 L6.3 4.3 L8.3 5.8 Z M 14.8 12 A 2.8 2.8 0 1 1 14.79 11.9 Z";
+}
+
+export component Label inherits Text {
+    color: Theme.secondary;
+    font-size: Theme.small;
+    font-weight: Theme.text-weight;
+    min-height: 1.4 * self.font-size;
+    vertical-alignment: center;
+}

@@ -12,12 +12,14 @@ use quotacore::value::plain_number;
 
 use crate::{look, placement, sizing};
 
-pub const SECTIONS: [&str; 6] = ["Look", "Size & position", "Limits", "Providers", "Tray", "Notifications"];
+pub const SECTIONS: [&str; 7] = ["Look", "Size & position", "Limits", "Providers", "Quote", "Tray", "Notifications"];
 
 /// A key, with a dot before a key inside a group, and its new value.
 type Edit = (&'static str, Value);
 
 pub enum Control {
+    /// Only text to read.
+    Note,
     /// On or off, and what a click writes.
     Toggle(bool, Vec<Edit>),
     /// Labels with what they write; the current one can be a value this window does not offer.
@@ -310,6 +312,25 @@ impl Form<'_> {
             .collect()
     }
 
+    fn quote(&self) -> Vec<Field> {
+        const MODES: [(&str, &str); 5] = [
+            ("qotd", "Quote of the day"),
+            ("born", "Born on this day"),
+            ("died", "Died on this day"),
+            ("on-this-day", "On this day"),
+            ("mixed", "Mixed"),
+        ];
+        const PRIVACY: &str = "Off by default. When on, AI Usage contacts en.wikiquote.org (and wikidata.org) once a day. \
+            No account or identifiers are sent.";
+        vec![
+            self.toggle("Show daily quote", "quoteEnabled", false),
+            self.choice("Mode", "quoteMode", &MODES),
+            self.choice("Position", "quotePosition", &[("bottom", "Bottom"), ("top", "Top")]),
+            self.toggle("Show quote navigation", "quoteNavigation", true),
+            Field { label: PRIVACY.into(), control: Control::Note },
+        ]
+    }
+
     fn tray(&self, snapshot: &Object) -> Vec<Field> {
         let mut enabled = self.toggle("Tray icon", "tray.enabled", false);
         // Without the icon nothing could bring a hidden widget back.
@@ -343,7 +364,8 @@ pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[
             form.toggle("Hide account details", "privacy.hide_account", false),
         ],
         3 => form.providers(snapshot),
-        4 => form.tray(snapshot),
+        4 => form.quote(),
+        5 => form.tray(snapshot),
         _ => vec![
             form.toggle("Enable notifications", "notifications.enabled", false),
             form.toggle("Usage thresholds", "notifications.threshold", false),
@@ -379,7 +401,7 @@ mod tests {
         std::fs::write(&path, &extra).unwrap();
         let settings = object(&extra);
         save(&path, press(&settings, 0, "Widget opacity", Input::Slide(20.4))).unwrap();
-        save(&path, press(&settings, 4, "Tray icon", Input::Toggle)).unwrap();
+        save(&path, press(&settings, 5, "Tray icon", Input::Toggle)).unwrap();
         let mut expected = settings.clone().with("widgetOpacity", 20);
         let tray = expected.field("tray").as_object().unwrap().clone();
         expected.set("tray", tray.with("enabled", false).with("hide_widget", false));
