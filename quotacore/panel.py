@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import time
 from datetime import datetime, timezone
@@ -212,11 +213,18 @@ def _wait(seconds):
     return "q" if not key or key == b"\x1b" else key.decode("ascii", "ignore")
 
 
+def _terminated(signum, _frame):
+    # Senders such as timeout signal twice; the second one must not interrupt the terminal cleanup.
+    signal.signal(signum, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
 def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
     if not sys.stdout.isatty():
         print("status --watch needs a terminal; use status --panel for one reading.", file=sys.stderr)
         return 2
     saved = None
+    previous = signal.signal(signal.SIGTERM, _terminated)
     if os.name != "nt" and sys.stdin.isatty():
         import termios
         import tty
@@ -257,3 +265,4 @@ def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
         finally:
             if saved is not None:
                 termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
+            signal.signal(signal.SIGTERM, previous)

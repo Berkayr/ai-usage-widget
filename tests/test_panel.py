@@ -274,6 +274,29 @@ class PanelTests(unittest.TestCase):
         self.assertIn("limit in ~40m", frames[4])
 
     @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
+    def test_watch_restores_the_terminal_when_terminated(self):
+        import pty
+        import signal
+        import termios
+
+        self.panel()
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        before = termios.tcgetattr(slave)
+        process = subprocess.Popen([sys.executable, "-m", "quotacore", "status", "--watch", "30"], cwd=ROOT,
+                                   stdin=slave, stdout=slave, stderr=slave, env={**os.environ, "TERM": "xterm"})
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        seen = b""
+        while b"q closes" not in seen:
+            seen += os.read(master, 65536)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.wait(timeout=5), 128 + signal.SIGTERM)
+        self.assertEqual(termios.tcgetattr(slave), before)
+        self.assertIn(b"\x1b[?25h\x1b[?1049l", os.read(master, 65536))
+
+    @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
     def test_watch_redraws_new_data_and_restores_the_terminal(self):
         import pty
         import select
