@@ -31,6 +31,7 @@ pub mod quote;
 pub mod samples;
 pub mod schema;
 pub mod service_status;
+pub mod session_bus;
 pub mod statusline;
 pub mod time;
 pub mod value;
