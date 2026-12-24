@@ -572,7 +572,8 @@ impl State {
         if is_moved {
             canvas.commit();
         }
-        theme.set_hair((1.0 / canvas.density()).max(1.0));
+        // Slint cuts a border that rounding leaves just below one pixel.
+        theme.set_hair((1.001 / canvas.density()).max(1.0));
     }
 
     /// Follow the pointer that holds the widget by its header.
