@@ -2,8 +2,10 @@
 #![deny(unsafe_code)]
 
 pub mod bar;
+pub mod cli;
 pub mod codex_history;
 pub mod collector;
+pub mod commands;
 pub mod config;
 pub mod console;
 pub mod desktop_notification;
@@ -16,6 +18,7 @@ pub mod limit_meters;
 pub mod local_history;
 pub mod notification_delivery;
 pub mod notifications;
+pub mod options;
 pub mod pace;
 pub mod panel;
 pub mod paths;

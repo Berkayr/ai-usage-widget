@@ -6,6 +6,11 @@ license = "MIT"
 edition = "2024"
 publish = false
 
+# The app's Python resources already use the name "quotacore" in the target directory.
+[[bin]]
+name = "quotacore-cli"
+path = "src/main.rs"
+
 [features]
 # Lets the parity suite fix the clock and point provider requests at a local server. Never in releases.
 test-hooks = []
