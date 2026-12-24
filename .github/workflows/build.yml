@@ -144,9 +144,14 @@ jobs:
               throw new Error(`Release ${tag} is published with its installers. Tag a new release instead of replacing them.`);
             }
             const names = fs.readdirSync('release-artifacts').filter(name => name !== checksums).sort();
-            for (const name of [...names, checksums]) {
+            const remove = async name => {
               const existing = assets.find(asset => asset.name === name);
               if (existing) await github.rest.repos.deleteReleaseAsset({owner, repo, asset_id: existing.id});
+            };
+            // Old checksums go first: an interrupted run must not leave them beside replaced installers.
+            await remove(checksums);
+            for (const name of [...names, checksums]) {
+              if (name !== checksums) await remove(name);
               await github.rest.repos.uploadReleaseAsset({owner, repo, release_id: release.id, name, data: fs.readFileSync(`release-artifacts/${name}`)});
             }
   install-smoke:
