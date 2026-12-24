@@ -4,11 +4,12 @@ use crate::obj;
 use crate::paths::{atomic_json, data_path, lock, read_store};
 use crate::process::{Chunk, Output};
 use crate::providers::{
-    gemini_snapshot_path as snapshot_path, gemini_windows as windows_from_usage, write_gemini_snapshot as write_snapshot,
+    MAX_OBSERVATION_AGE, gemini_snapshot_path as snapshot_path, gemini_windows as windows_from_usage,
+    write_gemini_snapshot as write_snapshot,
 };
 use crate::quota_history::Sample;
 use crate::samples::append_observations;
-use crate::schema::{iso_now, timestamp};
+use crate::schema::{canonical_window_id, instant, iso_now, timestamp};
 use crate::time::{Stamp, epoch_now};
 use crate::value::{number, plain_number};
 use std::io::{self, ErrorKind, Read, Write};
@@ -19,6 +20,7 @@ use std::time::{Duration, Instant};
 pub const MAX_HOOK_INPUT: usize = 1024 * 1024;
 const MAX_CHAIN_OUTPUT: usize = 64 * 1024;
 const CHAIN_TIMEOUT: Duration = Duration::from_secs(5);
+const RESET_JITTER: f64 = 60.0;
 const GRACE: Duration = Duration::from_millis(500);
 
 /// The quota readings in Claude Code's statusline input.
@@ -48,19 +50,78 @@ pub fn claude_windows(observation: &Object) -> Vec<Object> {
     [("five", "session"), ("seven", "weekly")].into_iter().filter_map(window).collect()
 }
 
+/// Whether the result comes from an idle session that still repeats limits measured before the held ones.
+fn is_older_claude_reading(result: &Object, held: &Object) -> bool {
+    let now = number(result.field("epoch")).unwrap_or_default();
+    // A reading the collector no longer accepts protects nothing.
+    let Some(seen) = number(held.field("epoch")).filter(|seen| (0.0..=MAX_OBSERVATION_AGE).contains(&(now - seen))) else {
+        return false;
+    };
+    let (mut older, mut lower) = (false, Vec::new());
+    for key in ["five", "seven"] {
+        let reset_key = format!("{key}_reset");
+        let (Some(used), Some(reset)) = (number(held.field(key)), number(held.field(&reset_key))) else { continue };
+        if reset <= now {
+            continue;
+        }
+        let Some(reported) = number(result.field(key)) else {
+            older = true;
+            continue;
+        };
+        let moved = number(result.field(&reset_key)).map_or(0.0, |new| new - reset);
+        if moved > RESET_JITTER {
+            return false;
+        }
+        if moved < -RESET_JITTER {
+            older = true;
+        } else if reported < used {
+            lower.push((key, used));
+        }
+    }
+    let since = number(held.field("unchanged_since")).filter(|since| *since != 0.0).unwrap_or(seen);
+    older || !lower.is_empty() && !live_usage_dropped(&lower, since)
+}
+
+/// Whether the usage API reported less for one of the windows after the held reading appeared.
+fn live_usage_dropped(windows: &[(&str, f64)], since: f64) -> bool {
+    let snapshot = read_store(&data_path("snapshot.json")).unwrap_or_default();
+    let Some(live) = snapshot.field("providers").objects().find(|provider| provider.text("id") == Some("claude")) else {
+        return false;
+    };
+    let is_newer = instant(live.field("captured_at")).is_some_and(|captured| captured.epoch() > since);
+    if live.text("source") != Some("oauth-usage") || !is_newer {
+        return false;
+    }
+    // The API keeps decimals that the status line rounds.
+    windows.iter().any(|(key, used)| {
+        let matches = |row: &&Object| row.text("id").is_some_and(|id| canonical_window_id("claude", id) == *key);
+        let measured = live.field("windows").objects().rfind(matches);
+        measured.and_then(|row| number(row.field("used_percent"))).is_some_and(|measured| measured <= used - 1.0)
+    })
+}
+
 /// Store an observation unless a newer one exists; returns the recent samples.
 pub fn write_claude_observation(result: &Object) -> io::Result<Option<Vec<Sample>>> {
     let path = data_path("claude-observation.json");
     let _lock = lock(&path)?;
-    let previous = match read_store(&path) {
-        Err(error) if error.kind() == ErrorKind::InvalidData => None,
-        result => number(result?.field("epoch")),
+    let held = match read_store(&path) {
+        Err(error) if error.kind() == ErrorKind::InvalidData => Object::new(),
+        result => result?,
     };
+    let previous = number(held.field("epoch"));
     let epoch = number(result.field("epoch")).unwrap_or_default();
     if previous.is_some_and(|previous| epoch < previous && previous <= epoch_now()) {
         return Ok(None);
     }
-    atomic_json(&path, &result.clone().into())?;
+    if is_older_claude_reading(result, &held) {
+        return Ok(None);
+    }
+    let mut stored = result.clone();
+    if let Some(previous) = previous.filter(|_| claude_windows(result) == claude_windows(&held)) {
+        let since = number(held.field("unchanged_since")).filter(|since| *since != 0.0).unwrap_or(previous);
+        stored.set("unchanged_since", since);
+    }
+    atomic_json(&path, &stored.into())?;
     let provider = obj! {
         "id" => "claude", "state" => "OK", "captured_at" => timestamp(result.field("epoch")),
         "windows" => claude_windows(result),

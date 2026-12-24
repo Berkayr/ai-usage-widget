@@ -11,7 +11,7 @@ from typing import Any
 
 from .paths import atomic_json, data_path, file_lock, read_json_store
 from .numbers import number
-from .schema import timestamp
+from .schema import canonical_window_id, timestamp
 
 
 def _claude(payload: Any) -> dict[str, Any] | None:
@@ -76,17 +76,70 @@ def claude_windows(observation: dict[str, Any]):
     ]
 
 
+RESET_JITTER = 60
+
+
+def _is_older_claude_reading(result: dict[str, Any], held: dict[str, Any]) -> bool:
+    """Whether result comes from an idle session that still repeats limits measured before the held ones."""
+    from .providers.claude import MAX_OBSERVATION_AGE
+
+    now = result["epoch"]
+    seen = number(held.get("epoch"))
+    # A reading the collector no longer accepts protects nothing.
+    if seen is None or not 0 <= now - seen <= MAX_OBSERVATION_AGE:
+        return False
+    older, lower = False, []
+    for key in ("five", "seven"):
+        used, reset = number(held.get(key)), number(held.get(key + "_reset"))
+        if used is None or reset is None or reset <= now:
+            continue
+        if key not in result:
+            older = True
+            continue
+        moved = result.get(key + "_reset", reset) - reset
+        if moved > RESET_JITTER:
+            return False
+        if moved < -RESET_JITTER:
+            older = True
+        elif result[key] < used:
+            lower.append((key, used))
+    return older or bool(lower) and not _live_usage_dropped(lower, number(held.get("unchanged_since")) or seen)
+
+
+def _live_usage_dropped(windows: list[tuple[str, float]], since: float) -> bool:
+    """Whether the usage API reported less for one of the windows after the held reading appeared."""
+    try:
+        providers = read_json_store(data_path("snapshot.json")).get("providers")
+    except (OSError, ValueError, RecursionError):
+        return False
+    live = next((row for row in providers if isinstance(row, dict) and row.get("id") == "claude"), {}) \
+        if isinstance(providers, list) else {}
+    captured = timestamp(live.get("captured_at"))
+    if live.get("source") != "oauth-usage" or not captured or datetime.fromisoformat(captured).timestamp() <= since:
+        return False
+    rows = live.get("windows")
+    measured = {canonical_window_id("claude", row["id"]): number(row.get("used_percent")) for row in rows
+                if isinstance(row, dict) and isinstance(row.get("id"), str)} if isinstance(rows, list) else {}
+    # The API keeps decimals that the status line rounds.
+    return any(measured.get(key) is not None and measured[key] <= used - 1 for key, used in windows)
+
+
 def _write_claude_observation(result: dict[str, Any]):
     from .forecast import append_samples
 
     path = data_path("claude-observation.json")
     with file_lock(path):
         try:
-            previous_epoch = number(read_json_store(path).get("epoch"))
+            held = read_json_store(path)
         except (ValueError, RecursionError):
-            previous_epoch = None
+            held = {}
+        previous_epoch = number(held.get("epoch"))
         if previous_epoch is not None and result["epoch"] < previous_epoch <= time.time():
             return
+        if _is_older_claude_reading(result, held):
+            return
+        if previous_epoch is not None and claude_windows(result) == claude_windows(held):
+            result = {**result, "unchanged_since": number(held.get("unchanged_since")) or previous_epoch}
         atomic_json(path, result)
         provider = {"id": "claude", "state": "OK", "captured_at": timestamp(result["epoch"]),
                     "windows": claude_windows(result)}

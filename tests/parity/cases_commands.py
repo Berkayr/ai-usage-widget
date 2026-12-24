@@ -187,6 +187,25 @@ def hooks():
     for path, value in mutated({"rate_limits": claude["rate_limits"], "model": {"display_name": "Opus"}, "context_window": {"used_percentage": 5},
                                 "cost": claude["cost"]}):
         yield Case(f"hook/claude/{path}", [(["hook", "claude"], json.dumps(value)), (["statusline", "--preset", "full"], json.dumps(value))], home())
+    names = {"five": "five_hour", "seven": "seven_day"}
+    held = {"epoch": NOW - 30, "five": 24, "five_reset": NOW + 3600, "seven": 42, "seven_reset": NOW + 200000}
+    live = lambda used, age: {"schema": 1, "providers": [{"id": "claude", "state": "OK", "source": "oauth-usage", "captured_at": at(-age),
+        "windows": [{"id": name, "kind": "weekly", "used_percent": used, "resets_at": at(3000)} for name in ("sevenDay", "seven_day")]}]}
+    changes = {"same": {}, "week-only": {"five": None}, "week-lower": {"seven": 31}, "week-higher": {"seven": 43}, "no-reset": {"seven": 31, "seven_reset": None},
+               "five-lower": {"five": 3}, "five-older": {"five_reset": NOW + 1200}, "five-expired": {"five": 90, "five_reset": NOW - 60},
+               "five-newer": {"five": 1, "five_reset": NOW + 9000, "seven": 5}, "jitter": {"seven": 31, "seven_reset": NOW + 200030}}
+    for name, change in changes.items():
+        reading = {**held, **change}
+        limits = {names[key]: {"used_percentage": reading[key], **({"resets_at": reading[key + "_reset"]} if reading[key + "_reset"] else {})}
+                  for key in names if reading[key] is not None}
+        for state, stored, snapshot in (("fresh", {}, None), ("old", {"epoch": NOW - 2800}, None), ("expired", {"five_reset": NOW - 5}, None),
+                                        ("odd", {"seven": "42", "five_reset": [], "unchanged_since": 0}, None),
+                                        ("dropped", {"unchanged_since": NOW - 900}, live(5, 1)), ("grown", {"unchanged_since": NOW - 20}, live(5, 1)),
+                                        ("rounded", {}, live(41.6, 0.1)), ("bad-snapshot", {}, "x")):
+            files = home() | {STATE + "claude-observation.json": {**held, **stored}}
+            if snapshot is not None:
+                files[STATE + "snapshot.json"] = snapshot
+            yield Case(f"hook/held/{name}/{state}", [(["hook", "claude"], json.dumps({"rate_limits": limits}))] * 2, files)
     for path, value in mutated(agy):
         yield Case(f"hook/agy/{path}", [(["hook", "agy"], json.dumps(value))], home())
     for name, text in {"empty": "", "text": "x", "huge": "[" + " " * (3 << 20) + "]", "nested": "[" * 100000}.items():

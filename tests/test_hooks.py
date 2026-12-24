@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -216,6 +217,53 @@ class HookTests(unittest.TestCase):
                 path.write_bytes(previous)
                 self.assertEqual(hooks.run_hook("claude"), 0)
                 self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["five"], 0)
+
+    def observe(self, before, reading, *, age=30, snapshot=None):
+        """The stored observation after one status line reported (percent, minutes to reset) per window."""
+        now = time.time()
+        fields = lambda windows: {name: value for key, (used, minutes) in windows.items()
+                                  for name, value in ((key, used), (key + "_reset", round(now) + minutes * 60))}
+        names = {"five": "five_hour", "seven": "seven_day"}
+        payload = {"rate_limits": {names[key]: {"used_percentage": used, "resets_at": round(now) + minutes * 60}
+                                   for key, (used, minutes) in reading.items()}}
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"QUOTACORE_HOME": root}), \
+             mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            path = hooks.data_path("claude-observation.json")
+            path.write_text(json.dumps({"epoch": now - age, **fields(before)}))
+            if snapshot:
+                source, used, live_age = snapshot
+                hooks.data_path("snapshot.json").write_text(json.dumps({"providers": [{
+                    "id": "claude", "source": source, "captured_at": hooks.timestamp(now - live_age),
+                    "windows": [{"id": names[key], "used_percent": used, "resets_at": hooks.timestamp(round(now) + minutes * 60)}
+                                for key, (_, minutes) in before.items()]}]}))
+            self.assertEqual(hooks.run_hook("claude"), 0)
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            return {key: stored[key] for key in names if key in stored}
+
+    def test_idle_sessions_do_not_replace_a_newer_claude_reading(self):
+        fresh = {"five": (24, 60), "seven": (42, 4000)}
+        for stale in ({"seven": (34, 4000)}, {"seven": (31, 4000)}, {"five": (20, 60), "seven": (42, 4000)},
+                      {"five": (90, -30), "seven": (42, 4000)}, {"five": (90, 20), "seven": (42, 4000)}):
+            with self.subTest(stale=stale):
+                self.assertEqual(self.observe(fresh, stale), {"five": 24, "seven": 42})
+
+    def test_newer_claude_readings_are_stored(self):
+        fresh = {"five": (24, 60), "seven": (42, 4000)}
+        for reading in ({"five": (24, 60), "seven": (43, 4000)}, {"five": (0, 300), "seven": (42, 4000)},
+                        {"five": (1, 300), "seven": (3, 10000)}, {"five": (25, 60), "seven": (2, 9000)}):
+            with self.subTest(reading=reading):
+                self.assertEqual(self.observe(fresh, reading), {key: used for key, (used, _) in reading.items()})
+        self.assertEqual(self.observe({"five": (24, -1), "seven": (42, 4000)}, {"seven": (42, 4000)}), {"seven": 42})
+
+    def test_a_held_claude_reading_gives_way_to_a_real_drop(self):
+        fresh, lower = {"five": (24, 60), "seven": (42, 4000)}, {"five": (24, 60), "seven": (5, 4000)}
+        held, dropped = {"five": 24, "seven": 42}, {"five": 24, "seven": 5}
+        self.assertEqual(self.observe(fresh, lower, age=46 * 60), dropped)
+        # A live reading taken after the held one settles which of the two is current.
+        self.assertEqual(self.observe(fresh, lower, snapshot=("oauth-usage", 5, 10)), dropped)
+        self.assertEqual(self.observe(fresh, lower, snapshot=("oauth-usage", 5, 300)), held)
+        self.assertEqual(self.observe(fresh, lower, snapshot=("statusline", 5, 10)), held)
+        self.assertEqual(self.observe(fresh, lower, snapshot=("oauth-usage", 41.6, 10)), held)
 
     @unittest.skip("Changing the hook exit status for an unlaunchable chain needs a CLI contract decision")
     def test_missing_chain_program_reports_failure(self):

@@ -10,6 +10,7 @@ mod gemini;
 mod jetbrains;
 mod keyed;
 
+pub use claude::MAX_OBSERVATION_AGE;
 pub use codex::executable as codex_executable;
 pub use common::estimate_expired_windows;
 pub use gemini::{
