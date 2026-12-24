@@ -77,14 +77,19 @@ pub fn read_store(path: &Path) -> io::Result<Object> {
 
 /// Desktop app settings, read without creating them.
 pub fn desktop_settings() -> Object {
+    read_object(&desktop_settings_path()).unwrap_or_default()
+}
+
+pub fn desktop_settings_path() -> PathBuf {
     let override_path = env("AI_USAGE_DESKTOP_SETTINGS").or_else(|| env("QUOTACORE_DESKTOP_SETTINGS"));
     if let Some(path) = override_path {
-        return read_object(&expand_user(&path)).unwrap_or_default();
+        return expand_user(&path);
     }
     if env("QUOTACORE_HOME").is_some() {
-        match read_object(&config_dir().join("settings.json")) {
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            result => return result.unwrap_or_default(),
+        let path = config_dir().join("settings.json");
+        // An unreadable file is still the one in use.
+        if !fs::metadata(&path).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
+            return path;
         }
     }
     let root = if cfg!(target_os = "macos") {
@@ -93,7 +98,7 @@ pub fn desktop_settings() -> Object {
         // The app ignores a relative XDG path, as the specification requires.
         env("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).unwrap_or_else(|| user_home().join(".config"))
     };
-    read_object(&root.join("ai-usage/settings.json")).unwrap_or_default()
+    root.join("ai-usage/settings.json")
 }
 
 pub fn setting_enabled(settings: &Object, group: &str, key: &str) -> bool {
