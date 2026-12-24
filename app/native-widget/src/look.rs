@@ -287,7 +287,7 @@ impl Look {
         }
         // Calm meters let the card shine through, but dots only where nothing is wrong.
         let is_faint = |level: usize| is_calm && (level == 0 || !matches!(self.style.meter, Meter::Dots));
-        let opacity = [0, 1, 2].map(|level| if is_faint(level) && !self.style.is_round { 0.85 } else { 1.0 });
+        let opacity = [0, 1, 2].map(|level| if is_faint(level) && !self.style.is_solid() { 0.85 } else { 1.0 });
         self.meter = std::array::from_fn(|level| filter(mix(self.ink[level], self.card, opacity[level])));
         self.track = filter(self.track);
         if self.style.is_round {
@@ -412,6 +412,8 @@ impl Look {
         theme.set_is_device(self.style.is_device);
         theme.set_is_round(self.style.is_round);
         theme.set_is_soft(self.style.is_soft);
+        theme.set_is_table(self.style.is_table);
+        theme.set_is_banded(self.style.is_banded);
         theme.set_is_segmented(!matches!(self.style.meter, Meter::Bar));
         theme.set_is_dotted(matches!(self.style.meter, Meter::Dots));
         theme.set_is_mono(self.is_mono);
@@ -419,17 +421,33 @@ impl Look {
         theme.set_is_ruled(self.is_glass);
         theme.set_has_gloss(self.is_glass && !self.is_mono);
         theme.set_has_footer(!self.is_glass && !self.style.is_round);
-        theme.set_number_factor(if self.is_glass { 1.5 } else { 1.0 });
-        theme.set_number_weight(match self.style.is_round {
-            true if !self.style.is_soft => 700,
-            false if !self.is_glass => 600,
-            _ => 500,
+        theme.set_number_factor(match self.style {
+            _ if self.is_glass => 1.5,
+            Style { is_table: true, .. } => 0.75,
+            Style { is_banded: true, .. } => 0.8,
+            _ => 1.0,
+        });
+        theme.set_number_weight(match self.style {
+            _ if self.is_glass => 500,
+            Style { is_soft: true, .. } => 500,
+            Style { is_round: true, .. } | Style { is_banded: true, .. } => 700,
+            _ => 600,
         });
         theme.set_number_spacing(if self.is_glass { -0.045 } else { 0.0 });
         theme.set_text_weight(if self.is_glass { 500 } else { 400 });
-        theme.set_meter_height(if self.is_glass || self.style.is_soft { 6.0 } else { 8.0 });
-        theme.set_meter_radius(if self.style.is_round { 4.0 } else { 3.0 });
-        theme.set_marker_width(if self.is_glass || self.style.is_round { 1.0 } else { 2.0 });
+        theme.set_meter_height(match self.style {
+            Style { is_table: true, .. } => 3.0,
+            Style { is_banded: true, .. } => 7.0,
+            Style { is_soft: true, .. } => 6.0,
+            _ if self.is_glass => 6.0,
+            _ => 8.0,
+        });
+        theme.set_meter_radius(match self.style {
+            Style { is_table: true, .. } => 0.0,
+            Style { is_round: true, .. } | Style { is_banded: true, .. } => 4.0,
+            _ => 3.0,
+        });
+        theme.set_marker_width(if self.is_glass || self.style.is_solid() { 1.0 } else { 2.0 });
     }
 }
 

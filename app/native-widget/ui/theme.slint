@@ -40,15 +40,22 @@ export global Theme {
     in property <bool> is-round;
     in property <bool> is-soft;
     out property <bool> is-pebble: root.is-round && !root.is-soft;
+    // Each quota is one row of a table, with a thin bar.
+    in property <bool> is-table;
+    // Header and footer are bands over the full width, and cards have a colored top.
+    in property <bool> is-banded;
+    // Between the quotas of a card, and below the heading of a banded one.
+    out property <color> separator: root.is-pebble ? root.border : root.border.mix(root.card, root.is-table ? 45% : 72%);
+    out property <color> band: root.is-table ? root.text.mix(root.card, 4%) : root.track.mix(root.solid, 57%);
     // Little room around the meters.
-    out property <bool> is-dense: root.is-ruled || root.is-dotted || root.is-pebble;
+    out property <bool> is-dense: root.is-ruled || root.is-dotted || root.is-pebble || root.is-banded;
     // Meters of separate blocks, or of dots on a rail.
     in property <bool> is-segmented;
     in property <bool> is-dotted;
     in property <color> rail;
     // The setting "mono" of the color mode.
     in property <bool> is-mono;
-    out property <length> control-radius: root.is-prompt ? 0px : 8px;
+    out property <length> control-radius: root.is-prompt ? 0px : root.is-table ? 2px : root.is-banded ? 6px : 8px;
     in property <bool> has-gloss;
     in property <bool> has-footer: true;
     in property <float> number-factor: 1;

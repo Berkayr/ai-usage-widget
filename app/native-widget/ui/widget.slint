@@ -57,11 +57,12 @@ component Pill inherits Rectangle {
     border-radius: Theme.control-radius;
     border-width: Theme.hair;
     border-color: Theme.is-dotted ? Theme.line : Theme.border;
+    background: Theme.is-banded ? Theme.solid.mix(Theme.card, 60%) : transparent;
     horizontal-stretch: 0;
     HorizontalLayout {
-        padding-left: 5px;
-        padding-right: 5px;
-        Label { text: root.text; color: root.tone; font-family: Theme.detail-font; font-weight: Theme.is-pebble ? 700 : 400; overflow: root.can-shrink ? elide : clip; }
+        padding-left: Theme.is-banded ? 7px : 5px;
+        padding-right: self.padding-left;
+        Label { text: root.text; color: root.tone; font-family: Theme.detail-font; font-weight: Theme.is-pebble ? 700 : Theme.is-banded ? 600 : 400; overflow: root.can-shrink ? elide : clip; }
     }
 }
 
@@ -94,7 +95,7 @@ component Meter inherits Rectangle {
         Rectangle {
             x: 0;
             width: parent.width * min(100, root.quota.used) / 100;
-            border-radius: Theme.has-gloss || Theme.is-round ? Theme.meter-radius : 0;
+            border-radius: Theme.has-gloss || Theme.is-round || Theme.is-banded ? Theme.meter-radius : 0;
             background: root.quota.level == 0 && root.tint.alpha > 0 ? root.tint : Theme.meter(root.quota.level);
             if Theme.has-gloss: Rectangle {
                 border-radius: Theme.meter-radius;
@@ -156,7 +157,7 @@ component Quota inherits VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 6px;
                 padding-top: (Theme.number - 13px) * 0.72;
-                Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: Theme.is-dotted ? 600 : Theme.text-weight; overflow: elide; }
+                Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: Theme.is-dotted || Theme.is-banded ? 600 : Theme.text-weight; overflow: elide; }
                 if root.quota.delta != "": Label { text: root.quota.delta; }
                 Rectangle { horizontal-stretch: 1; }
             }
@@ -186,6 +187,27 @@ component Quota inherits VerticalLayout {
         Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; font-size: Theme.detail; horizontal-stretch: 1; overflow: elide; }
         Label { text: root.quota.reset; color: Theme.muted; font-size: Theme.detail; }
     }
+}
+
+// A quota in one row, like in a table.
+component TableRow inherits VerticalLayout {
+    in property <Row> quota;
+    padding-left: 10px;
+    padding-right: 10px;
+    alignment: center;
+    spacing: 2px;
+    HorizontalLayout {
+        spacing: 10px;
+        Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: 500; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Meter { quota: root.quota; }
+        }
+        Text { text: root.quota.value; color: Theme.level(root.quota.level); font-size: Theme.number; font-weight: Theme.number-weight; min-height: 21px; vertical-alignment: center; }
+        Label { text: root.quota.reset; }
+    }
+    if root.quota.limit != "": Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.muted; overflow: elide; }
 }
 
 // A quota that shares its row with another one.
@@ -238,7 +260,7 @@ component ProviderCard inherits Rectangle {
     background: Theme.is-ruled || Theme.is-open ? transparent : Theme.card;
     border-radius: Theme.card-radius;
     border-width: Theme.is-ruled || Theme.is-open || Theme.is-soft ? 0 : Theme.hair;
-    border-color: root.card.is-stale && !Theme.is-prompt && !Theme.is-dotted && !Theme.is-pebble ? Theme.warning : Theme.border;
+    border-color: root.card.is-stale && !Theme.is-prompt && !Theme.is-dotted && !Theme.is-pebble && !Theme.is-table && !Theme.is-banded ? Theme.warning : Theme.border;
     clip: true;
     if Theme.is-ruled: Rectangle { y: 0; height: Theme.hair; background: Theme.line; }
     if Theme.is-open: Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
@@ -247,7 +269,24 @@ component ProviderCard inherits Rectangle {
         background: @linear-gradient(180deg, Theme.line 0%, Theme.line.with-alpha(0%) 8%, Theme.line.with-alpha(0%) 92%, Theme.line 100%);
         Rectangle { background: @linear-gradient(90deg, Theme.line 0%, Theme.line.with-alpha(0%) 5%, Theme.line.with-alpha(0%) 95%, Theme.line 100%); }
     }
-    if !Theme.is-ruled && !Theme.is-round: Rectangle { x: Theme.hair; width: 2px; background: root.card.edge; }
+    if Theme.is-banded: Rectangle {
+        x: Theme.hair;
+        y: Theme.hair;
+        width: parent.width - 2 * self.x;
+        height: 24px;
+        border-radius: root.border-radius - Theme.hair;
+        background: root.card.edge;
+        Rectangle { y: 3px; border-radius: parent.border-radius; background: Theme.card; }
+    }
+    if Theme.is-table: Rectangle {
+        x: Theme.hair;
+        y: Theme.hair;
+        width: parent.width - 2 * self.x;
+        height: 36px;
+        background: Theme.band;
+        Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
+    }
+    if !Theme.is-ruled && !Theme.is-round && !Theme.is-table && !Theme.is-banded: Rectangle { x: Theme.hair; width: 2px; background: root.card.edge; }
     if root.card.can-open: TouchArea {
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
@@ -257,19 +296,23 @@ component ProviderCard inherits Rectangle {
         accessible-action-default => { root.toggled(); }
     }
     contents := VerticalLayout {
-        padding: Theme.is-ruled ? 12px : 13px;
-        padding-top: root.is-tight ? 3px : Theme.is-dotted ? 6px : 13px;
-        padding-bottom: root.is-tight ? 2px : 13px;
-        spacing: root.is-tight ? 1px : 10px;
+        padding: Theme.is-ruled ? 12px : Theme.is-table ? 1px : 13px;
+        padding-top: root.is-tight ? 3px : Theme.is-table ? 1px : Theme.is-dotted || Theme.is-banded ? 6px : 13px;
+        padding-bottom: root.is-tight ? 2px : Theme.is-table ? 1px : Theme.is-banded ? 3px : 13px;
+        spacing: Theme.is-table ? 0 : root.is-tight || Theme.is-banded ? 1px : 10px;
         heading := HorizontalLayout {
             vertical-stretch: 0;
             spacing: 5px;
+            padding-left: Theme.is-table ? 10px : 0;
+            padding-right: self.padding-left;
+            padding-top: Theme.is-table ? 6px : 0;
+            padding-bottom: Theme.is-table ? 7.5px : 0;
             Rectangle {
                 horizontal-stretch: 0;
                 border-radius: self.height / 2;
                 background: Theme.is-soft && !Theme.is-mono ? Theme.line : transparent;
                 HorizontalLayout {
-                    spacing: 5px;
+                    spacing: Theme.is-banded ? 8px : 5px;
                     padding-left: Theme.is-soft ? 10px : 0;
                     padding-right: self.padding-left;
                     alignment: start;
@@ -298,6 +341,17 @@ component ProviderCard inherits Rectangle {
                 Pill { text: root.card.badge; tone: Theme.warning; }
             }
         }
+        if Theme.is-banded: Rectangle { height: Theme.hair; background: Theme.separator; }
+        if !root.is-empty && Theme.is-table: VerticalLayout {
+            vertical-stretch: root.card.is-open ? 0 : 1;
+            for quota[index] in root.card.rows: VerticalLayout {
+                vertical-stretch: 1;
+                padding-top: root.card.is-open ? 6px : 0;
+                if index > 0: Rectangle { height: Theme.hair; vertical-stretch: 0; background: Theme.separator; }
+                if quota.is-balance: Balance { quota: quota; padding-left: 10px; padding-right: 10px; }
+                if !quota.is-balance: TableRow { quota: quota; }
+            }
+        }
         if !root.is-empty && root.is-paired: VerticalLayout {
             vertical-stretch: root.card.is-open ? 0 : 1;
             alignment: space-evenly;
@@ -312,12 +366,12 @@ component ProviderCard inherits Rectangle {
                 }
             }
         }
-        if !root.is-empty && !root.is-paired: VerticalLayout {
+        if !root.is-empty && !root.is-paired && !Theme.is-table: VerticalLayout {
             vertical-stretch: root.card.is-open ? 0 : 1;
             alignment: root.card.rows.length > 0 && root.card.rows[0].is-balance ? start : space-evenly;
             for quota[index] in root.card.rows: VerticalLayout {
                 padding-top: index > 0 && !root.is-tight ? 10px : 0;
-                if index > 0 && Theme.is-pebble: Rectangle { height: Theme.hair; background: Theme.border; }
+                if index > 0 && (Theme.is-pebble || Theme.is-banded): Rectangle { height: Theme.hair; background: Theme.separator; }
                 if quota.is-balance: Balance { quota: quota; }
                 if !quota.is-balance: Quota { quota: quota; dots: root.dots; tint: root.card.tint; }
             }
@@ -370,8 +424,9 @@ component Header inherits Rectangle {
         Text { text: "AI"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : 600; vertical-alignment: center; }
         Text { text: "USAGE"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : 600; vertical-alignment: center; }
     }
-    if !Theme.is-soft: Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: 2.5px; background: Theme.chrome-muted; }
+    if !Theme.is-soft: Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: Theme.is-table ? 1px : 2.5px; background: Theme.is-table ? Theme.accent : Theme.chrome-muted; }
     Label { x: Theme.is-soft ? 0 : 11px; y: Theme.is-pebble ? 32.6px : 30.2px; height: 15.4px; text: root.refreshing ? "REFRESHING" : root.status; color: Theme.chrome-muted; font-family: Theme.detail-font; }
+    if Theme.is-table: Rectangle { x: 0; y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
     if Theme.is-header-ruled: Dashes { x: 0; y: parent.height - self.height; tone: Theme.line; }
     if root.has-toggle: Rectangle {
         x: parent.width - 32px - 8px - self.width;
@@ -453,12 +508,13 @@ export component Widget inherits Window {
     property <length> main-x: root.has-panel && root.is-panel-left ? root.panel-width : 0px;
     property <length> total-height: root.history-total == "" ? 0px : 4.8px + 1.5 * Theme.small;
     // What stays the same when the cards get more or less room.
-    property <length> rest-height: 90px + root.footer-height + (root.has-quote ? 320px : 0px) + root.total-height;
+    property <length> rest-height: (Theme.is-banded ? 71px : 90px) + root.header-gap + root.footer-height + (root.has-quote ? 320px : 0px) + root.total-height;
     // The footer and the borders, then 200 and a gap for each card.
     property <length> wanted-height: 116px + max(1, root.cards.length) * 210px + (root.has-quote ? 320px : 0px) + root.history-height;
     property <length> cards-height: max(root.wanted-height, root.has-panel ? 560px : 0px) - root.rest-height - root.cards.length * 10px;
     property <bool> is-quote-open;
-    property <length> footer-height: Theme.has-footer ? 26px : 0px;
+    property <length> footer-height: Theme.is-banded ? 24.5px : Theme.has-footer ? 26px : 0px;
+    property <length> header-gap: Theme.is-table ? 2px : Theme.is-banded ? 6.1px : 0px;
     // The surface follows this height; a taller list scrolls.
     out property <length> content-height: max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height);
     background: transparent;
@@ -492,10 +548,32 @@ export component Widget inherits Window {
         day-picked(slot) => { root.select-day(slot); }
         day-stepped(step) => { root.step-day(step); }
     }
+    if Theme.is-banded: Rectangle {
+        x: root.main-x + 1px;
+        y: 1px;
+        width: parent.width - (root.has-panel ? root.panel-width : 0px) - 2px;
+        height: 60px;
+        border-top-left-radius: 7px;
+        border-top-right-radius: 7px;
+        background: Theme.band;
+        Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
+    }
+    if Theme.is-banded: Rectangle {
+        x: root.main-x + 1px;
+        y: parent.height - self.height - 1px;
+        width: parent.width - (root.has-panel ? root.panel-width : 0px) - 2px;
+        height: 29.5px;
+        border-bottom-left-radius: 7px;
+        border-bottom-right-radius: 7px;
+        background: Theme.band;
+        Rectangle { y: 0; height: Theme.hair; background: Theme.border; }
+    }
     VerticalLayout {
         x: root.main-x;
         width: parent.width - (root.has-panel ? root.panel-width : 0px);
         padding: Theme.is-round ? 14px : 15px;
+        padding-top: Theme.is-banded ? 5px : self.padding-left;
+        padding-bottom: Theme.is-banded ? 6px : self.padding-left;
         HorizontalLayout {
             padding-left: root.has-history-toggle ? 8px : 0px;
             padding-right: self.padding-left;
@@ -517,6 +595,7 @@ export component Widget inherits Window {
             step(delta) => { root.step-quote(delta); }
             opened => { root.is-quote-open = true; }
         }
+        if root.header-gap > 0: Rectangle { height: root.header-gap; }
         if root.history-total != "": VerticalLayout {
             height: root.total-height;
             alignment: start;
@@ -549,10 +628,10 @@ export component Widget inherits Window {
         }
         if Theme.has-footer: VerticalLayout {
             height: root.footer-height;
-            if !Theme.is-prompt: Rectangle { height: Theme.hair; background: Theme.line; }
+            if !Theme.is-prompt && !Theme.is-banded: Rectangle { height: Theme.hair; background: Theme.is-table ? Theme.border : Theme.line; }
             if Theme.is-prompt: Dashes { tone: Theme.line; }
             HorizontalLayout {
-                padding-top: 6px;
+                padding-top: Theme.is-banded ? 5px : 6px;
                 Label { text: "AI USAGE"; color: Theme.chrome-muted; horizontal-stretch: 1; }
                 Label { text: Theme.name; color: Theme.chrome-muted; }
             }

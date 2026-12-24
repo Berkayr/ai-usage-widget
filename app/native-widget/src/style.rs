@@ -36,6 +36,17 @@ pub struct Style {
     pub is_round: bool,
     /// Round, with glowing cards and headings on a chip.
     pub is_soft: bool,
+    /// Each quota is one row of a table, with a thin bar.
+    pub is_table: bool,
+    /// Header and footer are bands over the full width, and cards have a colored top.
+    pub is_banded: bool,
+}
+
+impl Style {
+    /// Its meters stay opaque in calm colors, and mark the pace with a thin line.
+    pub fn is_solid(&self) -> bool {
+        self.is_round || self.is_table || self.is_banded
+    }
 }
 
 const SYSTEM: Style = Style {
@@ -54,9 +65,11 @@ const SYSTEM: Style = Style {
     is_device: false,
     is_round: false,
     is_soft: false,
+    is_table: false,
+    is_banded: false,
 };
 
-pub const THEMES: [Style; 9] = [
+pub const THEMES: [Style; 11] = [
     SYSTEM,
     Style {
         id: "liquid-glass",
@@ -141,6 +154,16 @@ pub const THEMES: [Style; 9] = [
         is_round: true,
         ..SYSTEM
     },
+    Style {
+        id: "crisp",
+        name: "Crisp",
+        text: include_str!("../../src/themes/crisp/theme.json"),
+        radius: 3.0,
+        card_radius: 3.0,
+        is_table: true,
+        ..SYSTEM
+    },
+    Style { id: "layer", name: "Layer", text: include_str!("../../src/themes/layer/theme.json"), is_banded: true, ..SYSTEM },
 ];
 
 /// The chosen theme, or System for those that are not drawn yet.
