@@ -239,6 +239,7 @@ pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -
             },
             logo: logo.map(|svg| logo::shapes(svg, look.text())).unwrap_or_default(),
             edge: look.edge(place.unwrap_or(index)),
+            tint: look.tint(place.unwrap_or(index)),
             is_stale,
             rows: ModelRc::new(VecModel::from(rows)),
             empty_title,

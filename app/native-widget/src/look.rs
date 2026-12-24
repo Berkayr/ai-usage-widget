@@ -141,8 +141,10 @@ pub struct Look {
     ink: [Color; 3],
     meter: [Color; 3],
     edges: [Color; 12],
-    /// Below the dots of a meter.
+    /// Below the dots of a meter, or around a soft one.
     rail: Color,
+    /// Fills of meters at normal use, where the provider decides them.
+    tints: Option<[Color; 3]>,
     pub surface: Surface,
 }
 
@@ -251,6 +253,7 @@ impl Look {
             meter: ink,
             edges,
             rail: track,
+            tints: None,
             surface: Surface { fill: background.with_alpha(opacity), radius: theme.radius, line: border, glass: None },
         }
     }
@@ -284,9 +287,28 @@ impl Look {
         }
         // Calm meters let the card shine through, but dots only where nothing is wrong.
         let is_faint = |level: usize| is_calm && (level == 0 || !matches!(self.style.meter, Meter::Dots));
-        let opacity = [0, 1, 2].map(|level| if is_faint(level) { 0.85 } else { 1.0 });
+        let opacity = [0, 1, 2].map(|level| if is_faint(level) && !self.style.is_round { 0.85 } else { 1.0 });
         self.meter = std::array::from_fn(|level| filter(mix(self.ink[level], self.card, opacity[level])));
         self.track = filter(self.track);
+        if self.style.is_round {
+            self.surface.line = self.surface.fill;
+        }
+        if self.style.is_soft {
+            self.soft(is_calm);
+        }
+    }
+
+    /// The meters of Pastel Pink. Its gradients are so slight that their middle stands for them.
+    fn soft(&mut self, is_calm: bool) {
+        let filter = |color| saturate_by(color, if is_calm { 0.8 } else { 1.5 });
+        let tone = |color: u32| filter(mix(rgb(color), WHITE, if self.is_dark { 0.68 } else { 1.0 }));
+        self.tints = Some([0xca4b90, 0xce4e76, 0xba419e].map(tone));
+        let warning = rgb(if self.is_dark { 0xeabd70 } else { 0xae7504 });
+        (self.meter[1], self.meter[2]) = (filter(warning), tone(0xcf4e50));
+        let (track, rail) = if self.is_dark { (0x281524, 0x955f82) } else { (0xffffff, 0xbc779c) };
+        (self.track, self.rail) = (filter(rgb(track)), filter(rgb(rail)));
+        // Only a slight glow marks the edge of a card.
+        self.line = self.accent.with_alpha(0.12);
     }
 
     fn system(&mut self, is_calm: bool) {
@@ -339,6 +361,11 @@ impl Look {
         self.edges[provider % self.edges.len()]
     }
 
+    /// The fill of this provider's meters at normal use, or transparent for the usual one.
+    pub fn tint(&self, provider: usize) -> Color {
+        self.tints.map_or(Color::default(), |tints| tints.get(provider).copied().unwrap_or(tints[0]))
+    }
+
     /// The color of one series in a chart.
     pub fn series(&self, index: usize) -> Color {
         if self.is_mono { self.text } else { self.edge(index) }
@@ -383,20 +410,26 @@ impl Look {
         theme.set_is_paired(self.style.is_paired);
         theme.set_is_boxed(self.style.is_boxed);
         theme.set_is_device(self.style.is_device);
+        theme.set_is_round(self.style.is_round);
+        theme.set_is_soft(self.style.is_soft);
         theme.set_is_segmented(!matches!(self.style.meter, Meter::Bar));
         theme.set_is_dotted(matches!(self.style.meter, Meter::Dots));
         theme.set_is_mono(self.is_mono);
         theme.set_rail(self.rail);
         theme.set_is_ruled(self.is_glass);
         theme.set_has_gloss(self.is_glass && !self.is_mono);
-        theme.set_has_footer(!self.is_glass);
+        theme.set_has_footer(!self.is_glass && !self.style.is_round);
         theme.set_number_factor(if self.is_glass { 1.5 } else { 1.0 });
-        theme.set_number_weight(if self.is_glass { 500 } else { 600 });
+        theme.set_number_weight(match self.style.is_round {
+            true if !self.style.is_soft => 700,
+            false if !self.is_glass => 600,
+            _ => 500,
+        });
         theme.set_number_spacing(if self.is_glass { -0.045 } else { 0.0 });
         theme.set_text_weight(if self.is_glass { 500 } else { 400 });
-        theme.set_meter_height(if self.is_glass { 6.0 } else { 8.0 });
-        theme.set_meter_radius(3.0);
-        theme.set_marker_width(if self.is_glass { 1.0 } else { 2.0 });
+        theme.set_meter_height(if self.is_glass || self.style.is_soft { 6.0 } else { 8.0 });
+        theme.set_meter_radius(if self.style.is_round { 4.0 } else { 3.0 });
+        theme.set_marker_width(if self.is_glass || self.style.is_round { 1.0 } else { 2.0 });
     }
 }
 

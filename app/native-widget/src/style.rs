@@ -32,6 +32,10 @@ pub struct Style {
     pub is_boxed: bool,
     /// A thick frame inside the border, and headings in capitals.
     pub is_device: bool,
+    /// Round meters, no borders around the widget and no footer.
+    pub is_round: bool,
+    /// Round, with glowing cards and headings on a chip.
+    pub is_soft: bool,
 }
 
 const SYSTEM: Style = Style {
@@ -48,9 +52,11 @@ const SYSTEM: Style = Style {
     is_paired: false,
     is_boxed: false,
     is_device: false,
+    is_round: false,
+    is_soft: false,
 };
 
-pub const THEMES: [Style; 7] = [
+pub const THEMES: [Style; 9] = [
     SYSTEM,
     Style {
         id: "liquid-glass",
@@ -114,6 +120,25 @@ pub const THEMES: [Style; 7] = [
         meter: Meter::Segments,
         is_paired: true,
         is_boxed: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "pastel",
+        name: "Pastel Pink",
+        text: include_str!("../../src/themes/pastel/theme.json"),
+        radius: 16.0,
+        card_radius: 16.0,
+        is_round: true,
+        is_soft: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "pebble",
+        name: "Pebble",
+        text: include_str!("../../src/themes/pebble/theme.json"),
+        radius: 16.0,
+        card_radius: 12.0,
+        is_round: true,
         ..SYSTEM
     },
 ];

@@ -36,6 +36,12 @@ export global Theme {
     in property <bool> is-boxed;
     // A thick frame around everything, and headings in capitals.
     in property <bool> is-device;
+    // Round meters; soft cards glow and have their heading on a chip, others their numbers.
+    in property <bool> is-round;
+    in property <bool> is-soft;
+    out property <bool> is-pebble: root.is-round && !root.is-soft;
+    // Little room around the meters.
+    out property <bool> is-dense: root.is-ruled || root.is-dotted || root.is-pebble;
     // Meters of separate blocks, or of dots on a rail.
     in property <bool> is-segmented;
     in property <bool> is-dotted;
