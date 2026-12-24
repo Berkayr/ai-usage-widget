@@ -13,7 +13,12 @@ python3 -m unittest discover -s tests
 npm --prefix app ci
 node --test tests/*.mjs
 cargo test --locked --manifest-path app/src-tauri/Cargo.toml
+cargo test --locked --manifest-path app/src-tauri/core/Cargo.toml
+cargo build --manifest-path app/src-tauri/core/Cargo.toml --features test-hooks
+python3 tests/parity/run.py app/src-tauri/target/debug/quotacore-cli
 ```
+
+The parity suite gives the Python and Rust collectors the same files, programs and server replies, and compares their output and stored files. It takes several minutes; add a name filter such as `quote/`, or set `PARITY_EVERY=10` to run every tenth case. A change to one collector needs the same change in the other.
 
 The Node browser tests require Chrome and rebuild the frontend when the build is missing or stale. To run only the browser regression suite, use `npm --prefix app run test:browser` from the repository root after installing the app dependencies. Set `CHROME_BIN` to override the executable path. See the [browser test commands](docs/tools/README.md).
 

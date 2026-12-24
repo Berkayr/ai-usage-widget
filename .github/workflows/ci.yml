@@ -74,6 +74,17 @@ jobs:
       - name: Rust tests
         run: cargo test --locked
         working-directory: app/src-tauri
+      - name: Native collector tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked -p quotacore
+          cargo build --locked -p quotacore --features test-hooks
+        working-directory: app/src-tauri
+      - name: Compare the native and Python collectors
+        if: runner.os == 'Linux'
+        env:
+          PARITY_EVERY: 5
+        run: python tests/parity/run.py app/src-tauri/target/debug/quotacore-cli
   native-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
