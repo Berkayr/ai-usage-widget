@@ -215,6 +215,10 @@
   flex: none;
   margin-top: .25rem;
 }
+/* A narrow footer has no room for the theme name beside the centered button. */
+@media (max-width: 300px) {
+  :root[data-shape=portrait] .widget:has(> .all-limits-trigger) .footer span:last-child { display: none; }
+}
 .widget:has(section.all-limits-panel) { padding-bottom: calc(var(--size-pad) + 180px); }
 .widget:has(section.all-limits-panel) > .all-limits-trigger { bottom: 185px; }
 .all-limits-panel {

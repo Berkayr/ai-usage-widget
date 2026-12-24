@@ -417,6 +417,36 @@ test('All limits and history controls have space in compact widget shapes', asyn
   }
 });
 
+test('Narrow portrait footers stay clear of the limits button', async t => {
+  const b = await browser();
+  t.after(() => b.close());
+  await b.cdp('Page.addScriptToEvaluateOnNewDocument', {source: `Date.now = () => ${sampleTime}`});
+  await b.navigate('/?sample=a1', 'window.__AI_USAGE_DEMO__');
+  for (const [width, height, sizePreset, fineTune] of [
+    [228, 1064, 'Small', 82], [289, 634, 'Small', 100], [340, 760, 'Medium', 100],
+  ]) {
+    await b.cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    for (const theme of ['compact-strip', 'circular-rings', 'frosted-glass', 'minimal-pace']) {
+      const covered = await b.call(async function (theme, sizePreset, fineTune, snapshot) {
+        const api = window.__AI_USAGE_DEMO__;
+        // The button counts hidden limits only when the screen, not the widget, is wide enough.
+        await api.setWorkArea([{name: 'Synthetic display', x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: true}], 'linux');
+        await api.setSettings({theme, shape: 'portrait', sizeMode: 'fixed', sizePreset,
+          fineTune, quoteEnabled: false, showExtraWindows: true});
+        await api.setSnapshot(snapshot);
+        const button = document.querySelector('.all-limits-trigger');
+        if (!/^\d+ more limits?$/.test(button.textContent)) throw Error('unexpected button: ' + button.textContent);
+        const box = button.getBoundingClientRect();
+        return [...document.querySelectorAll('.footer span')].filter(span => {
+          const text = span.getBoundingClientRect();
+          return text.width && text.left < box.right && text.right > box.left && text.top < box.bottom && text.bottom > box.top;
+        }).map(span => span.textContent);
+      }, theme, sizePreset, fineTune, sample);
+      assert.deepEqual(covered, [], `${theme} at ${width}px`);
+    }
+  }
+});
+
 test('A viewport-constrained Circle keeps its dial text clear of controls and arc labels', async t => {
   const b = await browser();
   t.after(() => b.close());
