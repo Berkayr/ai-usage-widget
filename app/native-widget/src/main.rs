@@ -9,6 +9,7 @@ mod logo;
 mod look;
 mod model;
 mod paint;
+mod placement;
 mod popup;
 mod popup_window;
 mod providers;
@@ -19,6 +20,7 @@ mod sizing;
 mod surface;
 mod tray;
 mod tray_icon;
+mod watch;
 
 use std::process::ExitCode;
 

@@ -93,10 +93,14 @@ cargo run --release -- --collect  # collect as well, for use without the app
 
 It reads the same snapshot and `settings.json`: the System and Liquid Glass
 themes (others fall back to System) with their palettes, color modes and
-opacities, size, corner, margin, layer, and which providers and quotas are shown.
+opacities, size, position, monitor, layer, and which providers and quotas are shown.
 `look.rs` repeats the color rules of `appearance.js`, `providers.rs` the selection
-rules of `limits.js` and `provider-layout.js`, and `sizing.rs` those of
-`sizing.js`; change them together.
+rules of `limits.js` and `provider-layout.js`, `sizing.rs` those of `sizing.js`,
+and `placement.rs` those of the desktop app; change them together.
+
+With `lockPosition` off, dragging the header moves the widget. Reserved edges are
+those of the panels that the compositor reports; `reservedTop` and
+`reservedBottom` are not read.
 
 Slint draws the contents on a transparent buffer, then `paint.rs` puts the
 translucent surface below them. The compositor blurs the desktop behind it when

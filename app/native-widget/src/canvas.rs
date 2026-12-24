@@ -10,13 +10,14 @@ use smithay_client_toolkit::compositor::CompositorState;
 use smithay_client_toolkit::reexports::client::protocol::{wl_shm, wl_surface::WlSurface};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
 use smithay_client_toolkit::shell::WaylandSurface;
-use smithay_client_toolkit::shell::wlr_layer::LayerSurface;
+use smithay_client_toolkit::shell::wlr_layer::{Anchor, LayerSurface};
 use smithay_client_toolkit::shell::xdg::window::Window;
 use smithay_client_toolkit::shm::slot::SlotPool;
 
 use crate::blur::Blur;
 use crate::look::Surface;
 use crate::paint::{Pixel, surface_below};
+use crate::placement::Edge;
 
 /// `BTN_LEFT` in Linux input event codes.
 const LEFT_BUTTON: u32 = 0x110;
@@ -66,6 +67,11 @@ impl Canvas {
         self.scale as f32 * self.zoom
     }
 
+    /// The size and zoom last asked for.
+    pub fn requested(&self) -> ((u32, u32), f32) {
+        (self.requested, self.zoom)
+    }
+
     /// Ask for a size, in logical pixels.
     pub fn request(&mut self, size: (u32, u32), zoom: f32) {
         if zoom != self.zoom {
@@ -85,6 +91,18 @@ impl Canvas {
                 }
             }
         }
+    }
+
+    /// Move a layer surface, with the next commit.
+    pub fn put(&self, [x, y]: [Edge; 2]) {
+        let Role::Layer(layer) = &self.role else { return };
+        let horizontal = if x.is_far { Anchor::RIGHT } else { Anchor::LEFT };
+        layer.set_anchor(horizontal | if y.is_far { Anchor::BOTTOM } else { Anchor::TOP });
+        layer.set_margin(y.distance, x.distance, y.distance, x.distance);
+    }
+
+    pub fn commit(&self) {
+        self.role.surface().commit();
     }
 
     /// The compositor granted a size; zero leaves it to the requested one.

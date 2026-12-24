@@ -1,3 +1,8 @@
 export { Widget, Theme, Row, Card, Shape } from "widget.slint";
 export { Popup, PopupView, PopupRow } from "popup.slint";
 export { SettingsWindow, SettingsRow } from "settings.slint";
+
+// Shows where the widget goes while it is dragged; the surface below draws it.
+export component Outline inherits Window {
+    background: transparent;
+}

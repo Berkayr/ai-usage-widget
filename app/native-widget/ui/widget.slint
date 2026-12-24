@@ -304,6 +304,8 @@ export component Widget inherits Window {
     out property <length> content-height: 90px + root.footer-height + list.preferred-height;
     background: transparent;
 
+    // Held by the header.
+    out property <bool> is-held: background-touch.pressed && background-touch.pressed-y < 75px;
     background-touch := TouchArea {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {

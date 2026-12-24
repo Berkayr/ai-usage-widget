@@ -10,7 +10,7 @@ use quotacore::json::{Object, Value};
 use quotacore::paths::{atomic_json, read_object};
 use quotacore::value::plain_number;
 
-use crate::{look, sizing};
+use crate::{look, placement, sizing};
 
 pub const SECTIONS: [&str; 6] = ["Look", "Size & position", "Limits", "Providers", "Tray", "Notifications"];
 
@@ -94,6 +94,30 @@ fn saved(path: &Path) -> io::Result<Object> {
     }
 }
 
+/// The desktop app writes `x_ratio` and also reads `xRatio`, but refuses a file with both.
+fn ratio_keys(settings: &Object) -> [&'static str; 2] {
+    let placement = settings.field("placement");
+    let key = |other: &str, keys: [&'static str; 2]| keys[usize::from(placement.field(other) != &Value::Null)];
+    [key("xRatio", ["placement.x_ratio", "placement.xRatio"]), key("yRatio", ["placement.y_ratio", "placement.yRatio"])]
+}
+
+fn free(settings: &Object, (x, y): (f64, f64)) -> Vec<Edit> {
+    let [x_key, y_key] = ratio_keys(settings);
+    vec![("position", "Free".into()), (x_key, x.into()), (y_key, y.into())]
+}
+
+/// Free from where the widget is now.
+fn free_here(settings: &Object) -> Vec<Edit> {
+    free(settings, placement::ratios(settings))
+}
+
+/// After the user dragged the widget.
+pub fn moved(settings: &Object, monitor: &str, at: (f64, f64)) -> Vec<Edit> {
+    let mut edits = free(settings, at);
+    edits.push(("placement.monitor", monitor.into()));
+    edits
+}
+
 fn read<'a>(settings: &'a Object, key: &str) -> &'a Value {
     match key.split_once('.') {
         Some((group, key)) => settings.field(group).field(key),
@@ -160,7 +184,7 @@ impl Form<'_> {
         ]
     }
 
-    fn size_and_position(&self) -> Vec<Field> {
+    fn size_and_position(&self, monitors: &[String]) -> Vec<Field> {
         const SCREEN: [(&str, f64); 4] = [
             ("Full screen height", 1.0),
             ("3/4 of the screen", 0.75),
@@ -193,14 +217,80 @@ impl Form<'_> {
                 Field { label: "Fine-tune".into(), control: Control::Number { value: tune, range: 50..=150, unit: "%", write } }
             }
         };
-        let corners = ["Top right", "Bottom right", "Top left", "Bottom left"].map(|corner| (corner, corner));
-        vec![
+        let mut fields = vec![
             Field { label: "Size".into(), control: size },
             fine_tune,
-            self.choice("Position", "position", &corners),
+            self.position(),
             self.choice("Layer", "linux.layer", &[("bottom", "On desktop"), ("top", "Above windows")]),
-            self.number("Margin", "linux.margin", 12.0, 0..=64, " px"),
-        ]
+        ];
+        if self.0.text("position") == Some("Free") {
+            fields.extend(["Horizontal", "Vertical"].into_iter().enumerate().map(|(axis, label)| self.ratio(label, axis)));
+            fields.push(self.choice(
+                "Snap",
+                "placement.snap",
+                &[("off", "Off"), ("edges", "Edges & center"), ("grid", "Grid (8 px)")],
+            ));
+        } else {
+            fields.push(self.number("Margin", "linux.margin", 12.0, 8..=64, " px"));
+        }
+        fields.push(self.toggle("Lock position", "lockPosition", true));
+        fields.extend(self.monitor(monitors));
+        fields
+    }
+
+    fn position(&self) -> Field {
+        const FREE: [(&str, (f64, f64)); 3] = [("Top center", (0.5, 0.0)), ("Center", (0.5, 0.5)), ("Bottom center", (0.5, 1.0))];
+        let corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
+        let corners = corners.map(|corner| (corner.to_owned(), vec![("position", Value::from(corner))]));
+        let free = FREE.map(|(name, at)| (name.to_owned(), free(self.0, at)));
+        let same = ("Free".to_owned(), free_here(self.0));
+        let current = self.0.text("position").unwrap_or("Top right").to_owned();
+        Field {
+            label: "Position".into(),
+            control: Control::Choice { current, options: corners.into_iter().chain(free).chain([same]).collect() },
+        }
+    }
+
+    /// The position along one axis, in percent of the free room.
+    fn ratio(&self, label: &str, axis: usize) -> Field {
+        let at = placement::ratios(self.0);
+        let key = ratio_keys(self.0)[axis];
+        let write = Box::new(move |value: i32| vec![(key, (f64::from(value) / 100.0).into())]);
+        let value = if axis == 0 { at.0 } else { at.1 } * 100.0;
+        Field { label: label.into(), control: Control::Number { value, range: 0..=100, unit: "%", write } }
+    }
+
+    fn monitor(&self, monitors: &[String]) -> Vec<Field> {
+        let placement = self.0.field("placement");
+        let names = |label: &str, key: &'static str, current: Option<&str>| {
+            let auto = ("Auto".to_owned(), vec![(key, Value::Null)]);
+            let options = monitors.iter().map(|name| (name.clone(), vec![(key, name.as_str().into())]));
+            let current = match current {
+                Some(name) if monitors.iter().any(|monitor| monitor == name) => name.to_owned(),
+                Some(name) => format!("{name} (disconnected)"),
+                None => "Auto".to_owned(),
+            };
+            Field {
+                label: label.into(),
+                control: Control::Choice { current, options: std::iter::once(auto).chain(options).collect() },
+            }
+        };
+        let chosen = placement.text("monitor").or(self.0.field("linux").text("monitor"));
+        let mut monitor = names("Monitor", "placement.monitor", chosen);
+        if let Control::Choice { options, .. } = &mut monitor.control {
+            // Older files keep the monitor here.
+            options[0].1.push(("linux.monitor", Value::Null));
+        }
+        let mut fields = vec![monitor];
+        if chosen.is_some() {
+            let missing =
+                [("primary", "Move to primary monitor"), ("monitor", "Move to monitor"), ("hide", "Hide until it returns")];
+            fields.push(self.choice("When monitor is disconnected", "placement.disconnected", &missing));
+        }
+        if placement.text("disconnected") == Some("monitor") {
+            fields.push(names("Fallback monitor", "placement.fallbackMonitor", placement.text("fallbackMonitor")));
+        }
+        fields
     }
 
     fn providers(&self, snapshot: &Object) -> Vec<Field> {
@@ -238,11 +328,11 @@ impl Form<'_> {
     }
 }
 
-pub fn fields(section: usize, snapshot: &Object, settings: &Object) -> Vec<Field> {
+pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[String]) -> Vec<Field> {
     let form = Form(settings);
     match section {
         0 => form.look(),
-        1 => form.size_and_position(),
+        1 => form.size_and_position(monitors),
         2 => vec![
             form.toggle("Show all limits", "showExtraWindows", false),
             form.toggle("Separate cards for model pools", "separatePools", false),
@@ -278,7 +368,7 @@ mod tests {
 
     fn press(settings: &Object, section: usize, label: &str, input: Input) -> Vec<Edit> {
         let snapshot = object(include_str!("../../src/sample-snapshot.json"));
-        let field = fields(section, &snapshot, settings).into_iter().find(|field| field.label == label).unwrap();
+        let field = fields(section, &snapshot, settings, &[]).into_iter().find(|field| field.label == label).unwrap();
         field.edits(input)
     }
 
@@ -288,17 +378,13 @@ mod tests {
         let extra = FULL.replacen('{', r#"{"fromTheFuture": {"a": [1, 2.50]}, "#, 1);
         std::fs::write(&path, &extra).unwrap();
         let settings = object(&extra);
-        save(&path, press(&settings, 1, "Margin", Input::Slide(20.4))).unwrap();
+        save(&path, press(&settings, 0, "Widget opacity", Input::Slide(20.4))).unwrap();
         save(&path, press(&settings, 4, "Tray icon", Input::Toggle)).unwrap();
-        let mut expected = settings.clone();
-        for (group, key, value) in
-            [("linux", "margin", Value::from(20)), ("tray", "enabled", false.into()), ("tray", "hide_widget", false.into())]
-        {
-            let inner = expected.field(group).as_object().unwrap().clone().with(key, value);
-            expected.set(group, inner);
-        }
+        let mut expected = settings.clone().with("widgetOpacity", 20);
+        let tray = expected.field("tray").as_object().unwrap().clone();
+        expected.set("tray", tray.with("enabled", false).with("hide_widget", false));
         assert_eq!(line(&read_object(&path).unwrap().into()), line(&expected.into()));
-        restore(&path, &settings, &BTreeSet::from(["linux", "tray"])).unwrap();
+        restore(&path, &settings, &BTreeSet::from(["widgetOpacity", "tray"])).unwrap();
         assert_eq!(line(&read_object(&path).unwrap().into()), line(&settings.into()));
 
         std::fs::write(&path, "{ broken").unwrap();
@@ -330,7 +416,7 @@ mod tests {
     fn values_this_window_does_not_offer_stay_visible() {
         let settings = object(FULL);
         let current = |section, label: &str| {
-            let field = fields(section, &Object::new(), &settings).into_iter().find(|field| field.label == label);
+            let field = fields(section, &Object::new(), &settings, &[]).into_iter().find(|field| field.label == label);
             match field.unwrap().control {
                 Control::Choice { current, .. } => current,
                 _ => String::new(),

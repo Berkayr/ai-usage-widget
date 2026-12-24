@@ -35,6 +35,7 @@ pub struct SettingsWindow {
     /// The settings when the window opened, and the keys that changed since.
     opened: Object,
     changed: BTreeSet<&'static str>,
+    monitors: Vec<String>,
 }
 
 impl SettingsWindow {
@@ -68,15 +69,24 @@ impl SettingsWindow {
         view.on_undo(move || press(Press::Undo));
         let mut canvas = Canvas::new(Role::Window(window), None, slint_window);
         canvas.request(SIZE, 1.0);
-        Ok(Self { canvas, view, look: Surface::default(), presses, opened: settings.clone(), changed: BTreeSet::new() })
+        Ok(Self {
+            canvas,
+            view,
+            look: Surface::default(),
+            presses,
+            opened: settings.clone(),
+            changed: BTreeSet::new(),
+            monitors: Vec::new(),
+        })
     }
 
-    pub fn update(&mut self, snapshot: &Object, settings: &Object, desktop: &Desktop) {
+    pub fn update(&mut self, snapshot: &Object, settings: &Object, desktop: &Desktop, monitors: Vec<String>) {
+        self.monitors = monitors;
         let look = Look::solid(settings, desktop);
         look.apply(&self.view.global::<Theme>());
         // The desktop draws the frame.
         self.look = Surface { radius: 0.0, line: look.surface.fill, ..look.surface };
-        let rows = settings::fields(self.view.get_section() as usize, snapshot, settings).into_iter().map(row);
+        let rows = settings::fields(self.view.get_section() as usize, snapshot, settings, &self.monitors).into_iter().map(row);
         self.view.set_rows(ModelRc::new(VecModel::from_iter(rows)));
         self.view.set_can_undo(!self.changed.is_empty());
         self.canvas.window.request_redraw();
@@ -97,7 +107,9 @@ impl SettingsWindow {
                     result
                 }
                 Press::Field(row, input) => {
-                    let field = settings::fields(self.view.get_section() as usize, snapshot, settings).into_iter().nth(row);
+                    let field = settings::fields(self.view.get_section() as usize, snapshot, settings, &self.monitors)
+                        .into_iter()
+                        .nth(row);
                     let edits = field.map(|field| field.edits(input)).unwrap_or_default();
                     let keys: Vec<_> = edits.iter().map(|(key, _)| key.split('.').next().unwrap_or(key)).collect();
                     let result = settings::save(&desktop_settings_path(), edits);

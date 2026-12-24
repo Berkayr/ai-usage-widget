@@ -2,7 +2,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::mem::MaybeUninit;
 use std::num::NonZeroU32;
 use std::os::fd::AsFd;
 use std::path::Path;
@@ -11,12 +10,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use quotacore::json::Object;
+use quotacore::json::{Object, Value};
 use quotacore::paths::{data_path, desktop_settings_path, home_dir, read_object};
 use quotacore::time::Stamp;
-use quotacore::value::plain_number;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::inotify;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, update_timers_and_animations};
 use slint::{ComponentHandle, Model, PlatformError};
@@ -26,7 +23,7 @@ use smithay_client_toolkit::reexports::client::globals::{GlobalList, registry_qu
 use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
-use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerHandler};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
@@ -45,11 +42,13 @@ use crate::blur::Blur;
 use crate::canvas::{Canvas, Role};
 use crate::desktop::{self, Desktop};
 use crate::look::{Look, Surface};
+use crate::placement::{Edge, Monitor};
 use crate::popup_window::{self, PopupWindow, Wish};
 use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
-use crate::{Theme, Widget, model, sizing};
+use crate::watch::Watch;
+use crate::{Outline, Theme, Widget, model, placement, settings, sizing};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -76,45 +75,20 @@ pub fn show(component: &impl ComponentHandle, newest: &Newest) -> Result<Rc<Mini
     newest.take().ok_or(PlatformError::NoPlatform)
 }
 
-/// Reports when a file in a directory has been replaced.
-struct Watch(rustix::fd::OwnedFd, &'static [u8]);
-
-impl Watch {
-    fn new(directory: &Path, name: &'static [u8]) -> std::io::Result<Self> {
-        std::fs::create_dir_all(directory)?;
-        let fd = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)?;
-        inotify::add_watch(&fd, directory, inotify::WatchFlags::MOVED_TO | inotify::WatchFlags::CLOSE_WRITE)?;
-        Ok(Self(fd, name))
-    }
-
-    fn take_change(&self) -> bool {
-        let mut buffer = [MaybeUninit::uninit(); 4096];
-        let mut reader = inotify::Reader::new(&self.0, &mut buffer);
-        let mut is_changed = false;
-        while let Ok(event) = reader.next() {
-            is_changed |= event.file_name().is_some_and(|name| name.to_bytes() == self.1);
-        }
-        is_changed
-    }
-}
-
-/// The settings that a surface cannot change once it exists.
+/// What a surface cannot change once it exists.
 #[derive(Clone, Default, PartialEq)]
 struct Place {
-    position: String,
     is_top: bool,
-    margin: i32,
+    monitor: String,
+    monitor_size: (i32, i32),
 }
 
-impl Place {
-    fn of(settings: &Object) -> Self {
-        let linux = settings.field("linux");
-        Self {
-            position: settings.text("position").unwrap_or("Top right").to_owned(),
-            is_top: linux.text("layer") == Some("top"),
-            margin: plain_number(linux.field("margin")).unwrap_or(12.0).clamp(0.0, 64.0) as i32,
-        }
-    }
+/// A move of the widget by its header. Only an outline moves until the widget is dropped: compositors
+/// disagree on what pointer positions are relative to when the surface below the pointer moves.
+struct Drag {
+    /// Where the pointer took hold.
+    from: (f64, f64),
+    outline: Option<(Canvas, [Edge; 2])>,
 }
 
 pub struct State {
@@ -132,6 +106,11 @@ pub struct State {
     snapshot: Object,
     settings: Object,
     place: Place,
+    /// The part of the monitor that panels leave free; None until the compositor told.
+    area: Option<(u32, u32)>,
+    /// Distances from the left or right and from the top or bottom, and the free room.
+    spot: Option<([Edge; 2], [i32; 2])>,
+    drag: Option<Drag>,
     look: Surface,
     window: Rc<MinimalSoftwareWindow>,
     widget: Widget,
@@ -200,6 +179,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         snapshot: Object::new(),
         settings: Object::new(),
         place: Place::default(),
+        area: None,
+        spot: None,
+        drag: None,
         look: Surface::default(),
         window,
         widget,
@@ -228,6 +210,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if let Some(canvas) = &state.canvas {
             canvas.draw(&mut state.pool, &state.compositor, &state.look)?;
         }
+        if let Some((outline, _)) = state.drag.as_ref().and_then(|drag| drag.outline.as_ref()) {
+            let fill = state.look.line.with_alpha(0.25);
+            outline.draw(&mut state.pool, &state.compositor, &Surface { fill, glass: None, ..state.look })?;
+        }
         if let Some(popup) = &mut state.popup {
             popup.draw(&mut state.pool, &state.compositor)?;
         }
@@ -245,7 +231,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let wait = slint::platform::duration_until_next_timer_update().map_or(wait, |next| next.min(wait));
         let (is_readable, is_changed, is_called, is_idle) = {
             let fd = guard.connection_fd();
-            let mut fds: Vec<PollFd> = [fd.as_fd(), snapshot_watch.0.as_fd(), settings_watch.0.as_fd()]
+            let mut fds: Vec<PollFd> = [fd.as_fd(), snapshot_watch.as_fd(), settings_watch.as_fd()]
                 .map(|fd| PollFd::from_borrowed_fd(fd, PollFlags::IN))
                 .into();
             fds.extend(state.tray.as_ref().map(|tray| PollFd::new(tray, PollFlags::IN)));
@@ -421,8 +407,9 @@ impl State {
     }
 
     fn update_settings_window(&mut self) {
+        let names = self.monitors().into_iter().map(|monitor| monitor.name).collect();
         if let Some(window) = &mut self.settings_window {
-            window.update(&self.snapshot, &self.settings, &self.desktop);
+            window.update(&self.snapshot, &self.settings, &self.desktop, names);
         }
     }
 
@@ -438,7 +425,8 @@ impl State {
     fn canvas_of(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut Canvas> {
         let popup = self.popup.as_mut().map(|popup| &mut popup.canvas);
         let settings = self.settings_window.as_mut().map(|window| &mut window.canvas);
-        self.canvas.iter_mut().chain(popup).chain(settings).find(|canvas| canvas.owns(surface))
+        let outline = self.drag.as_mut().and_then(|drag| Some(&mut drag.outline.as_mut()?.0));
+        self.canvas.iter_mut().chain(popup).chain(settings).chain(outline).find(|canvas| canvas.owns(surface))
     }
 
     /// The widget only hides while the tray icon can bring it back.
@@ -449,43 +437,121 @@ impl State {
 
     /// Put the widget where the settings want it, or take it away.
     fn place(&mut self) {
-        let place = Place::of(&self.settings);
-        if self.is_hidden() {
+        let monitors = self.monitors();
+        let monitor = placement::monitor(&self.settings, &monitors).filter(|_| !self.is_hidden());
+        let Some(monitor) = monitor else {
             self.canvas = None;
             return;
-        }
+        };
+        let is_top = self.settings.field("linux").text("layer") == Some("top");
+        let place = Place { is_top, monitor: monitor.name.clone(), monitor_size: monitor.size };
         if self.canvas.is_some() && place == self.place {
             return;
         }
-        let level = if place.is_top { Layer::Top } else { Layer::Bottom };
-        let vertical = if place.position.starts_with("Bottom") { Anchor::BOTTOM } else { Anchor::TOP };
-        let horizontal = if place.position.ends_with("left") { Anchor::LEFT } else { Anchor::RIGHT };
+        let level = if is_top { Layer::Top } else { Layer::Bottom };
+        let output = self.outputs.outputs().find(|output| self.name(output).as_ref() == Some(&place.monitor));
         let surface = self.compositor.create_surface(&self.handle);
-        let layer = self.shell.create_layer_surface(&self.handle, surface, level, Some("ai-usage"), None);
-        layer.set_anchor(vertical | horizontal);
-        layer.set_margin(place.margin, place.margin, place.margin, place.margin);
+        let layer = self.shell.create_layer_surface(&self.handle, surface, level, Some("ai-usage"), output.as_ref());
+        // Without a size of its own, the surface is offered all the room there is.
+        layer.set_anchor(Anchor::all());
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
         let blur = Blur::new(&self.globals, &self.handle, layer.wl_surface());
         self.canvas = Some(Canvas::new(Role::Layer(layer), Some(blur), self.window.clone()));
+        (self.area, self.spot, self.drag) = (None, None, None);
         self.place = place;
     }
 
-    /// Ask for the size the settings and the contents need, within the screen.
+    fn name(&self, output: &wl_output::WlOutput) -> Option<String> {
+        self.outputs.info(output)?.name
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        let infos = self.outputs.outputs().filter_map(|output| self.outputs.info(&output));
+        infos.map(|info| Monitor { name: info.name.unwrap_or_default(), size: info.logical_size.unwrap_or_default() }).collect()
+    }
+
+    /// Ask for the size and position that the settings and the contents need, within the free part of the monitor.
     fn fit(&mut self) {
-        let Some(canvas) = &mut self.canvas else { return };
-        let sizes = self.outputs.outputs().filter_map(|output| self.outputs.info(&output)?.logical_size);
-        let (width, height) = sizes.min_by_key(|(_, height)| *height).unwrap_or((i32::MAX, i32::MAX));
-        let margin = 2.0 * self.place.margin.max(8) as f32;
-        let area = (width as f32 - margin, height as f32 - margin);
-        let zoom = sizing::scale(&self.settings, self.widget.get_cards().row_count(), area);
+        let (Some(canvas), Some(area)) = (&mut self.canvas, self.area) else { return };
+        let margin = placement::margin(&self.settings);
+        let most = (area.0 as f32 - 2.0 * margin as f32, area.1 as f32 - 2.0 * margin as f32);
+        let zoom = sizing::scale(&self.settings, self.widget.get_cards().row_count(), most);
         let theme = self.widget.global::<Theme>();
         // Text stays legible: 11 pixels, or 9 when the widget is made very small.
         let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
         theme.set_small((floor / zoom).clamp(11.0, 14.0));
-        let height = (self.widget.get_content_height() * zoom).min(area.1).max(1.0);
-        canvas.request(((sizing::WIDTH * zoom).round() as u32, height.round() as u32), zoom);
+        let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);
+        let size = ((sizing::WIDTH * zoom).round() as u32, height.round() as u32);
+
+        let room = [area.0 as i32 - size.0 as i32, area.1 as i32 - size.1 as i32];
+        let edges = edges(&self.settings, placement::ratios(&self.settings), room);
+        let is_moved = self.spot.is_none_or(|(last, _)| last != edges);
+        self.spot = Some((edges, room));
+        if is_moved {
+            canvas.put(edges);
+        }
+        canvas.request(size, zoom);
+        if is_moved {
+            canvas.commit();
+        }
         theme.set_hair((1.0 / canvas.density()).max(1.0));
     }
+
+    /// Follow the pointer that holds the widget by its header.
+    fn drag(&mut self, event: &PointerEvent) {
+        match event.kind {
+            PointerEventKind::Press { .. } if self.widget.get_is_held() && self.can_move() => {
+                self.drag = Some(Drag { from: event.position, outline: None });
+            }
+            PointerEventKind::Motion { .. } => {
+                let (Some(mut drag), Some((spot, room))) = (self.drag.take(), self.spot) else { return };
+                let moved = [event.position.0 - drag.from.0, event.position.1 - drag.from.1];
+                if drag.outline.is_none() && moved[0].hypot(moved[1]) > 3.0 {
+                    drag.outline = self.outline().map(|canvas| (canvas, spot));
+                }
+                if let Some((canvas, at)) = &mut drag.outline {
+                    let part = |axis: usize| placement::part(f64::from(spot[axis].offset(room[axis])) + moved[axis], room[axis]);
+                    *at = edges(&self.settings, (part(0), part(1)), room);
+                    canvas.put(*at);
+                    canvas.commit();
+                }
+                self.drag = Some(drag);
+            }
+            PointerEventKind::Release { .. } => {
+                let Some(((_, at), (_, room))) = self.drag.take().and_then(|drag| drag.outline).zip(self.spot) else { return };
+                let part = |axis: usize| placement::part(at[axis].offset(room[axis]).into(), room[axis]);
+                let edits = settings::moved(&self.settings, &self.place.monitor, (part(0), part(1)));
+                if let Err(error) = settings::save(&desktop_settings_path(), edits) {
+                    eprintln!("ai-usage-native: the position was not saved: {error}");
+                }
+                self.load();
+            }
+            _ => {}
+        }
+    }
+
+    fn outline(&self) -> Option<Canvas> {
+        let output = self.outputs.outputs().find(|output| self.name(output).as_ref() == Some(&self.place.monitor));
+        let surface = self.compositor.create_surface(&self.handle);
+        let layer = self.shell.create_layer_surface(&self.handle, surface, Layer::Top, Some("ai-usage-outline"), output.as_ref());
+        let component = Outline::new().ok()?;
+        let window = show(&component, &self.newest).ok()?;
+        let mut canvas = Canvas::new(Role::Layer(layer), None, window);
+        let (size, zoom) = self.canvas.as_ref()?.requested();
+        canvas.request(size, zoom);
+        Some(canvas)
+    }
+
+    fn can_move(&self) -> bool {
+        self.settings.field("lockPosition") == &Value::Bool(false)
+    }
+}
+
+fn edges(settings: &Object, (x, y): (f64, f64), room: [i32; 2]) -> [Edge; 2] {
+    let snap = settings.field("placement").text("snap");
+    let margin = placement::margin(settings);
+    [placement::edge(x, room[0], margin, snap), placement::edge(y, room[1], margin, snap)]
 }
 
 impl CompositorHandler for State {
@@ -502,8 +568,8 @@ impl CompositorHandler for State {
 
 impl LayerShellHandler for State {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        // A surface that was already replaced can still be reported.
-        self.is_closed |= self.canvas.as_ref().is_some_and(|canvas| canvas.owns(layer.wl_surface()));
+        // The monitor is gone; `place` looks for another one.
+        self.canvas.take_if(|canvas| canvas.owns(layer.wl_surface()));
         self.popup.take_if(|popup| popup.canvas.owns(layer.wl_surface()));
     }
     fn configure(
@@ -514,7 +580,10 @@ impl LayerShellHandler for State {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        if let Some(canvas) = self.canvas_of(layer.wl_surface()) {
+        let is_widget = self.canvas.as_ref().is_some_and(|canvas| canvas.owns(layer.wl_surface()));
+        if is_widget && self.area.is_none() {
+            self.area = Some(configure.new_size);
+        } else if let Some(canvas) = self.canvas_of(layer.wl_surface()) {
             canvas.configure(configure.new_size);
         }
     }
@@ -537,6 +606,9 @@ impl PointerHandler for State {
         for event in events {
             if let Some(canvas) = self.canvas_of(&event.surface) {
                 canvas.point(event);
+            }
+            if self.canvas.as_ref().is_some_and(|canvas| canvas.owns(&event.surface)) {
+                self.drag(event);
             }
         }
     }
