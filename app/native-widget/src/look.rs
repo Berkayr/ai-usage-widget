@@ -437,7 +437,7 @@ impl Look {
         theme.set_meter_warning(self.meter[1]);
         theme.set_meter_danger(self.meter[2]);
         theme.set_name(self.style.id.replace('-', " ").to_uppercase().into());
-        theme.set_font(if self.style.is_mono_font { "JetBrains Mono" } else { "" }.into());
+        theme.set_font(self.style.font.into());
         theme.set_card_radius(self.style.card_radius);
         theme.set_is_prompt(self.style.is_prompt);
         theme.set_is_open(self.style.is_open);

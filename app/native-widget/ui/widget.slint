@@ -1,21 +1,7 @@
 import { Dashes, Icons, Label, Theme } from "theme.slint";
+import { Balance, Quota, Row, TableRow, Tile } from "quota.slint";
 import { Block, HistoryPanel, Panel, Scroll } from "history.slint";
 import { QuoteCard, QuoteSection, QuoteDialog } from "quote.slint";
-
-export struct Row {
-    label: string,
-    // How far usage is from an even pace.
-    delta: string,
-    value: string,
-    // Negative when there is nothing to draw.
-    used: float,
-    pace: float,
-    level: int,
-    limit: string,
-    limit-soon: bool,
-    reset: string,
-    is-balance: bool,
-}
 
 export struct Shape {
     commands: string,
@@ -82,174 +68,6 @@ export component Logo inherits VerticalLayout {
             fill: @linear-gradient(shape.angle * 1deg, shape.start shape.start-at * 100%, shape.middle shape.middle-at * 100%, shape.end shape.end-at * 100%);
         }
     }
-}
-
-component Meter inherits Rectangle {
-    in property <Row> quota;
-    in property <color> tint;
-    height: Theme.meter-height;
-    Rectangle {
-        border-radius: Theme.meter-radius;
-        background: Theme.track;
-        border-width: Theme.is-soft ? Theme.hair : 0;
-        border-color: Theme.rail;
-        clip: true;
-        Rectangle {
-            x: 0;
-            width: parent.width * min(100, root.quota.used) / 100;
-            border-radius: Theme.has-gloss || Theme.is-round || Theme.is-banded || Theme.is-airy ? Theme.meter-radius : 0;
-            background: root.quota.level == 0 && root.tint.alpha > 0 ? root.tint : Theme.meter(root.quota.level);
-            if Theme.is-aurora && root.quota.level >= 0: Rectangle {
-                border-radius: parent.border-radius;
-                background: @linear-gradient(90deg, Theme.ribbon(root.quota.level) 0%, (root.quota.level == 0 ? Theme.ribbon-middle : Theme.ribbon(root.quota.level).mix(Theme.meter(root.quota.level), 50%)) 50%, Theme.meter(root.quota.level) 100%);
-            }
-            if Theme.has-gloss: Rectangle {
-                border-radius: Theme.meter-radius;
-                background: @linear-gradient(180deg, #ffffff45 0%, #ffffff00 65%);
-            }
-            if Theme.has-gloss: Rectangle { y: 0; height: 1px; border-radius: 0.5px; background: #ffffff45; }
-        }
-    }
-    if root.quota.pace >= 0: Rectangle {
-        x: min(parent.width - self.width, parent.width * root.quota.pace / 100 - self.width / 2);
-        width: max(Theme.marker-width, Theme.hair);
-        background: Theme.text;
-    }
-}
-
-// The blocks or dots that `segments` and `dots` make in the web widget.
-component Segments inherits Rectangle {
-    in property <Row> quota;
-    in property <int> count;
-    property <length> size: Theme.is-dotted ? min(8px, self.width / root.count) : 4px;
-    property <length> pitch: Theme.is-dotted ? (self.width - self.size) / (root.count - 1) : 6px;
-    property <length> start: Theme.is-dotted ? 0px : (self.width - (root.count - 1) * self.pitch - self.size) / 2;
-    property <int> lit: Theme.is-dotted && root.quota.used > 0 ? max(1, round(root.quota.used * root.count / 100)) : round(root.quota.used * root.count / 100);
-    property <int> marked: root.quota.pace < 0 ? -1 : round(root.quota.pace * (root.count - 1) / 100);
-    height: Theme.is-dotted ? 12px : 8px;
-    border-radius: Theme.is-dotted ? 8px : 0;
-    background: Theme.is-dotted ? Theme.rail : transparent;
-    for index in root.count: Rectangle {
-        // Without colors, hollow blocks tell high usage.
-        property <bool> is-hollow: Theme.is-mono && root.quota.used >= 50 && index < root.lit && index >= floor(root.count / 2) - 1;
-        x: root.start + index * root.pitch;
-        width: root.size;
-        height: 8px;
-        border-radius: Theme.is-dotted ? self.width / 2 : 0;
-        border-width: self.is-hollow || Theme.is-device ? Theme.hair : 0;
-        border-color: self.is-hollow ? Theme.text : Theme.border;
-        background: self.is-hollow ? Theme.card : index < root.lit ? Theme.meter(root.quota.level) : Theme.track;
-    }
-    if root.marked >= 0: Rectangle {
-        x: root.start + root.marked * root.pitch - 2px;
-        width: root.size + 4px;
-        height: 12px;
-        border-radius: Theme.is-dotted ? self.width / 2 : 0;
-        border-width: Theme.hair;
-        border-color: Theme.text;
-    }
-}
-
-component Quota inherits VerticalLayout {
-    in property <Row> quota;
-    in property <int> dots;
-    in property <color> tint;
-    Rectangle {
-        height: 1.4 * Theme.number + (Theme.is-pebble ? 4px : 0px);
-        HorizontalLayout {
-            spacing: 8px;
-            // On the baseline of the number.
-            HorizontalLayout {
-                horizontal-stretch: 1;
-                spacing: 6px;
-                padding-top: (Theme.number - 13px) * 0.72;
-                Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: Theme.is-dotted || Theme.is-banded ? 600 : Theme.text-weight; overflow: elide; }
-                if root.quota.delta != "": Label { text: root.quota.delta; }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            Rectangle {
-                border-radius: self.height / 2;
-                background: Theme.is-pebble ? Theme.solid : transparent;
-                HorizontalLayout {
-                    padding-left: Theme.is-pebble ? 8px : 0;
-                    padding-right: self.padding-left;
-                    Text {
-                        text: root.quota.value;
-                        color: Theme.level(root.quota.level);
-                        font-size: Theme.number;
-                        font-weight: Theme.number-weight;
-                        letter-spacing: self.font-size * Theme.number-spacing;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-        }
-    }
-    Rectangle { height: Theme.is-dense ? 1px : Theme.is-airy ? 7px : 6px; }
-    if !Theme.is-segmented: Meter { quota: root.quota; tint: root.tint; }
-    if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; }
-    HorizontalLayout {
-        padding-top: Theme.is-dense ? 0 : Theme.is-airy ? 4px : 5px;
-        Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; font-size: Theme.detail; horizontal-stretch: 1; overflow: elide; }
-        Label { text: root.quota.reset; color: Theme.muted; font-size: Theme.detail; }
-    }
-}
-
-// A quota in one row, like in a table.
-component TableRow inherits VerticalLayout {
-    in property <Row> quota;
-    padding-left: 10px;
-    padding-right: 10px;
-    alignment: center;
-    spacing: 2px;
-    HorizontalLayout {
-        spacing: 10px;
-        Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: 500; }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            Meter { quota: root.quota; }
-        }
-        Text { text: root.quota.value; color: Theme.level(root.quota.level); font-size: Theme.number; font-weight: Theme.number-weight; min-height: 21px; vertical-alignment: center; }
-        Label { text: root.quota.reset; }
-    }
-    if root.quota.limit != "": Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.muted; overflow: elide; }
-}
-
-// A quota that shares its row with another one.
-component Tile inherits Rectangle {
-    in property <Row> quota;
-    in property <int> dots;
-    border-radius: 14px;
-    border-width: Theme.is-boxed ? Theme.hair : 0;
-    border-color: Theme.border;
-    background: Theme.is-boxed ? Theme.solid : transparent;
-    VerticalLayout {
-        padding: Theme.is-boxed ? 9px : 0;
-        alignment: start;
-        Label { text: Theme.is-device ? root.quota.label.to-uppercase() : root.quota.label; font-size: max(13px, Theme.small); overflow: elide; }
-        Rectangle { height: 5px; }
-        Text {
-            text: root.quota.value;
-            color: Theme.level(root.quota.level);
-            font-size: 36px;
-            font-weight: 600;
-            min-height: 50.4px;
-            vertical-alignment: center;
-        }
-        Rectangle { height: 6px; }
-        Segments { quota: root.quota; count: root.dots; }
-        Rectangle { height: 5px; }
-        if root.quota.limit != "": Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; overflow: elide; }
-        Label { text: root.quota.reset; color: Theme.muted; font-family: Theme.detail-font; horizontal-alignment: right; }
-    }
-}
-
-component Balance inherits HorizontalLayout {
-    in property <Row> quota;
-    spacing: 8px;
-    Label { text: root.quota.label; horizontal-stretch: 1; overflow: elide; }
-    Label { text: root.quota.value; font-weight: 700; }
 }
 
 component ProviderCard inherits Rectangle {
@@ -345,7 +163,7 @@ component ProviderCard inherits Rectangle {
                         text: Theme.is-device ? root.card.name.to-uppercase() : root.card.name;
                         color: Theme.is-soft ? Theme.accent : Theme.text;
                         font-size: Theme.is-dotted ? 16px : Theme.is-soft ? 13px : 15px;
-                        font-weight: Theme.is-airy ? 400 : 700;
+                        font-weight: Theme.is-airy ? 400 : Theme.font == "Inter" ? 600 : 700;
                         letter-spacing: 0.5px * Theme.tracking;
                         vertical-alignment: center;
                         min-height: Theme.is-soft ? 26.2px : root.card.badge == "" && root.is-tight ? 21px : 22.5px;
@@ -443,7 +261,7 @@ component Header inherits Rectangle {
         height: 1.394 * root.title;
         alignment: start;
         // The gap of the web widget, which has word-spacing.
-        spacing: Theme.font == "" ? root.title / 2 : 13.3px;
+        spacing: Theme.font == "" ? root.title / 2 : Theme.font == "Inter" ? 7.2px : 13.3px;
         if Theme.is-prompt: Text { text: ">"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-airy ? 400 : 600; letter-spacing: 1.6px * Theme.tracking; vertical-alignment: center; }
         Text { text: "AI"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-airy ? 400 : 600; letter-spacing: 1.6px * Theme.tracking; vertical-alignment: center; }
         Text { text: "USAGE"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-airy ? 400 : 600; letter-spacing: 1.6px * Theme.tracking; vertical-alignment: center; }

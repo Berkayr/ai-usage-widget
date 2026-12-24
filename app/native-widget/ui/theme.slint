@@ -24,7 +24,7 @@ export global Theme {
     // An empty name is the font of the desktop.
     in property <string> font;
     // For badges, times and the status.
-    out property <string> detail-font: root.is-boxed ? "JetBrains Mono" : root.font;
+    out property <string> detail-font: root.font == "Inter" ? "JetBrains Mono" : root.font;
     in property <length> card-radius: 8px;
     // Cards without a box: only the line below them shows.
     in property <bool> is-open;

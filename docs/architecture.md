@@ -100,6 +100,8 @@ and `placement.rs` those of the desktop app; change them together.
 
 Slint cannot read WOFF2, so `fonts/` holds the JetBrains Mono files of
 `app/src/fonts` as TrueType, converted with fontTools and under the same license.
+The Inter files are the weights 400, 600 and 900 of the variable font there, with
+the same Latin characters as JetBrains Mono.
 
 With `lockPosition` off, dragging the header moves the widget. Reserved edges are
 those of the panels that the compositor reports; `reservedTop` and

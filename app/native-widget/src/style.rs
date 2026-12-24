@@ -18,7 +18,8 @@ pub struct Style {
     pub text: &'static str,
     pub radius: f32,
     pub card_radius: f32,
-    pub is_mono_font: bool,
+    /// An empty name is the font of the desktop.
+    pub font: &'static str,
     pub meter: Meter,
     /// The accent draws every border, and prompts precede the headings.
     pub is_prompt: bool,
@@ -51,13 +52,16 @@ impl Style {
     }
 }
 
+const MONO: &str = "JetBrains Mono";
+const SANS: &str = "Inter";
+
 const SYSTEM: Style = Style {
     id: "system",
     name: "System",
     text: include_str!("../../src/themes/system/theme.json"),
     radius: 8.0,
     card_radius: 8.0,
-    is_mono_font: false,
+    font: "",
     meter: Meter::Bar,
     is_prompt: false,
     is_open: false,
@@ -88,7 +92,7 @@ pub const THEMES: [Style; 12] = [
         text: include_str!("../../src/themes/minimal-pace/theme.json"),
         radius: 16.0,
         card_radius: 0.0,
-        is_mono_font: true,
+        font: MONO,
         meter: Meter::Segments,
         is_open: true,
         ..SYSTEM
@@ -99,7 +103,7 @@ pub const THEMES: [Style; 12] = [
         text: include_str!("../../src/themes/terminal/theme.json"),
         radius: 0.0,
         card_radius: 0.0,
-        is_mono_font: true,
+        font: MONO,
         meter: Meter::Segments,
         is_prompt: true,
         is_header_ruled: true,
@@ -110,7 +114,7 @@ pub const THEMES: [Style; 12] = [
         name: "Dot Matrix",
         text: include_str!("../../src/themes/dot-matrix/theme.json"),
         radius: 15.0,
-        is_mono_font: true,
+        font: MONO,
         meter: Meter::Dots,
         is_header_ruled: true,
         ..SYSTEM
@@ -121,7 +125,7 @@ pub const THEMES: [Style; 12] = [
         text: include_str!("../../src/themes/retro-lcd/theme.json"),
         radius: 13.0,
         card_radius: 5.0,
-        is_mono_font: true,
+        font: MONO,
         meter: Meter::Segments,
         is_paired: true,
         is_device: true,
@@ -133,6 +137,7 @@ pub const THEMES: [Style; 12] = [
         text: include_str!("../../src/themes/frosted-glass/theme.json"),
         radius: 22.0,
         card_radius: 14.0,
+        font: SANS,
         meter: Meter::Segments,
         is_paired: true,
         is_boxed: true,
