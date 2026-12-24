@@ -16,7 +16,7 @@ use quotacore::time::Stamp;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, update_timers_and_animations};
-use slint::{ComponentHandle, Model, PlatformError, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, PlatformError, SharedString, VecModel};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::globals::{GlobalList, registry_queue_init};
@@ -41,6 +41,7 @@ use smithay_client_toolkit::{
 use crate::blur::Blur;
 use crate::canvas::{Canvas, Role};
 use crate::desktop::{self, Desktop};
+use crate::history::{self, History};
 use crate::look::{Look, Surface};
 use crate::placement::{Edge, Monitor};
 use crate::popup_window::{self, PopupWindow, Wish};
@@ -49,7 +50,7 @@ use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{Outline, Theme, Widget, model, placement, settings, sizing};
+use crate::{Card, Outline, Theme, Widget, model, placement, providers, settings, sizing};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -111,8 +112,13 @@ pub struct State {
     area: Option<(u32, u32)>,
     /// Distances from the left or right and from the top or bottom, and the free room.
     spot: Option<([Edge; 2], [i32; 2])>,
+    /// The width of the open panel, and whether it is on the left.
+    panel: (i32, bool),
     drag: Option<Drag>,
     look: Surface,
+    /// Kept, so that a card that stays also keeps what the user did to it.
+    cards: Rc<VecModel<Card>>,
+    history: Rc<RefCell<History>>,
     quotes: Rc<RefCell<Quotes>>,
     /// The text and the smallest size that the quote was fitted to.
     fitted_quote: (SharedString, f32),
@@ -146,6 +152,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     slint::platform::set_platform(Box::new(Backend { newest: newest.clone(), started: Instant::now() }))?;
     let widget = Widget::new()?;
     let window = show(&widget, &newest)?;
+    widget.global::<Theme>().set_line_factor(150.0 / widget.get_natural_line().max(50.0));
     let refreshing = Arc::new(AtomicBool::new(false));
     widget.on_refresh({
         let (widget, refreshing) = (widget.as_weak(), refreshing.clone());
@@ -180,6 +187,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         move || quotes.borrow().open_link()
     });
 
+    let history = history::connect(&widget);
+    let cards = Rc::new(VecModel::default());
+    widget.set_cards(ModelRc::from(cards.clone()));
+
     let mut state = State {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &handle),
@@ -195,8 +206,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         place: Place::default(),
         area: None,
         spot: None,
+        panel: (0, false),
         drag: None,
         look: Surface::default(),
+        cards,
+        history,
         quotes,
         fitted_quote: Default::default(),
         window,
@@ -288,6 +302,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
         // Both are read, so that neither stays ready.
         let is_changed = is_changed && (snapshot_watch.take_change() | settings_watch.take_change());
+        let is_changed = is_changed | state.history.borrow_mut().take_change();
         if is_changed || is_finished || (is_idle && !is_busy) {
             state.load();
         }
@@ -309,7 +324,7 @@ impl State {
         let now = Stamp::now();
         let look = Look::of(&self.settings, &self.desktop);
         look.apply(&self.widget.global::<Theme>());
-        self.widget.set_cards(model::cards(&self.snapshot, &self.settings, &look, now));
+        self.update_cards(&look, now);
         self.look = look.surface;
         self.widget.set_status(model::status(&self.snapshot));
         // The surface below the contents is not Slint's, which would see no change.
@@ -319,6 +334,24 @@ impl State {
         self.update_tray(now);
         self.update_popup();
         self.update_settings_window();
+    }
+
+    fn update_cards(&mut self, look: &Look, now: Stamp) {
+        let providers = providers::shown(&self.snapshot, &self.settings, now);
+        let mut cards = model::cards(&providers, &self.settings, look, now);
+        let view = self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now);
+        self.widget.set_total_weight(cards.iter().map(|card| card.weight).sum::<f32>().max(1.0));
+        if self.cards.row_count() == cards.len() {
+            cards.into_iter().enumerate().for_each(|(index, card)| self.cards.set_row_data(index, card));
+        } else {
+            self.cards.set_vec(cards);
+        }
+        self.widget.set_history_height(view.height);
+        self.widget.set_history_total(view.total.into());
+        self.widget.set_has_history_toggle(view.has_toggle);
+        self.widget.set_is_panel_left(history::is_panel_left(&self.settings));
+        self.widget.set_has_panel(view.panel.is_some());
+        self.widget.set_panel(view.panel.unwrap_or_default());
     }
 
     fn update_tray(&mut self, now: Stamp) {
@@ -508,7 +541,7 @@ impl State {
         let (Some(canvas), Some(area)) = (&mut self.canvas, self.area) else { return };
         let margin = placement::margin(&self.settings);
         let most = (area.0 as f32 - 2.0 * margin as f32, area.1 as f32 - 2.0 * margin as f32);
-        let zoom = sizing::scale(&self.settings, self.widget.get_cards().row_count(), most);
+        let zoom = sizing::scale(&self.settings, self.cards.row_count(), self.widget.get_history_height(), most);
         let theme = self.widget.global::<Theme>();
         // Text stays legible: 11 pixels, or 9 when the widget is made very small.
         let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
@@ -519,16 +552,22 @@ impl State {
             self.fitted_quote = quote;
         }
         let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);
+        let panel = if self.widget.get_has_panel() { history::panel_width(zoom, most.0) } else { 0.0 };
+        self.widget.set_panel_width(panel / zoom);
         let size = ((sizing::WIDTH * zoom).round() as u32, height.round() as u32);
 
+        // The cards stay where they are while the panel is open beside them.
         let room = [area.0 as i32 - size.0 as i32, area.1 as i32 - size.1 as i32];
         let edges = edges(&self.settings, placement::ratios(&self.settings), room);
-        let is_moved = self.spot.is_none_or(|(last, _)| last != edges);
+        let is_panel_left = self.widget.get_is_panel_left();
+        let panel = panel.round() as i32;
+        let is_moved = self.spot.is_none_or(|(last, _)| last != edges) || self.panel != (panel, is_panel_left);
+        self.panel = (panel, is_panel_left);
         self.spot = Some((edges, room));
         if is_moved {
-            canvas.put(edges);
+            canvas.put(beside(edges, self.panel));
         }
-        canvas.request(size, zoom);
+        canvas.request((size.0 + panel as u32, size.1), zoom);
         if is_moved {
             canvas.commit();
         }
@@ -550,7 +589,7 @@ impl State {
                 if let Some((canvas, at)) = &mut drag.outline {
                     let part = |axis: usize| placement::part(f64::from(spot[axis].offset(room[axis])) + moved[axis], room[axis]);
                     *at = edges(&self.settings, (part(0), part(1)), room);
-                    canvas.put(*at);
+                    canvas.put(beside(*at, self.panel));
                     canvas.commit();
                 }
                 self.drag = Some(drag);
@@ -583,6 +622,14 @@ impl State {
     fn can_move(&self) -> bool {
         self.settings.field("lockPosition") == &Value::Bool(false)
     }
+}
+
+/// Makes room for a panel, so that the cards stay where they are.
+fn beside([mut across, down]: [Edge; 2], (panel, is_left): (i32, bool)) -> [Edge; 2] {
+    if across.is_far != is_left {
+        across.distance = (across.distance - panel).max(0);
+    }
+    [across, down]
 }
 
 fn edges(settings: &Object, (x, y): (f64, f64), room: [i32; 2]) -> [Edge; 2] {

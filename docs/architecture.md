@@ -109,6 +109,11 @@ it supports `ext-background-effect-v1` or KDE's blur protocol.
 With `quoteEnabled`, `quote.rs` shows the daily quote. It asks the core, which
 contacts Wikiquote once a day at most and shares its cache with the desktop app.
 
+Usage history opens below a card, under every card or in a side panel. `usage.rs`
+and `blocks.rs` repeat the sums and texts of `history.js`, `history.rs` its choices
+of place, and `history.slint` draws the resulting blocks; change them together.
+Reading local logs is a permission of the collector that only the desktop app sets.
+
 With `tray.enabled`, `tray.rs` offers a StatusNotifierItem and its menu over
 `session_bus.rs` of the core, without a D-Bus library. `readout.rs` and
 `tray_icon.rs` follow `tray/model.rs` of the desktop app; change them together.

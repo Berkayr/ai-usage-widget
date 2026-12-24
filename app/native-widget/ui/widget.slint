@@ -1,4 +1,5 @@
 import { Icons, Label, Theme } from "theme.slint";
+import { Block, HistoryPanel, Panel, Scroll } from "history.slint";
 import { QuoteCard, QuoteSection, QuoteDialog } from "quote.slint";
 
 export struct Row {
@@ -38,6 +39,13 @@ export struct Card {
     empty-title: string,
     empty-detail: string,
     is-stale: bool,
+    id: string,
+    // Its part of the room that all cards share.
+    weight: float,
+    // A click shows or hides the history.
+    can-open: bool,
+    is-open: bool,
+    history: [Block],
 }
 
 component Pill inherits Rectangle {
@@ -141,9 +149,10 @@ component Balance inherits HorizontalLayout {
 component ProviderCard inherits Rectangle {
     in property <Card> card;
     in property <length> share;
+    callback toggled();
     property <bool> is-empty: root.card.empty-title != "";
     // Two large numbers need the room of the padding.
-    property <bool> is-tight: Theme.is-ruled && root.card.rows.length > 1;
+    property <bool> is-tight: Theme.is-ruled && root.card.rows.length > 1 && root.card.history.length == 0;
     height: max(root.share, contents.preferred-height);
     background: Theme.is-ruled ? transparent : Theme.card;
     border-radius: Theme.is-ruled ? 0 : 8px;
@@ -152,6 +161,14 @@ component ProviderCard inherits Rectangle {
     clip: true;
     if Theme.is-ruled: Rectangle { y: 0; height: Theme.hair; background: Theme.line; }
     if !Theme.is-ruled: Rectangle { x: 0; width: 3px; background: root.card.edge; }
+    if root.card.can-open: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+        accessible-role: button;
+        accessible-label: root.card.name + " usage history";
+        accessible-expanded: root.card.is-open;
+        accessible-action-default => { root.toggled(); }
+    }
     contents := VerticalLayout {
         padding: Theme.is-ruled ? 12px : 13px;
         padding-top: root.is-tight ? 3px : 13px;
@@ -172,7 +189,7 @@ component ProviderCard inherits Rectangle {
             if root.card.badge != "": Pill { text: root.card.badge; tone: Theme.warning; }
         }
         if !root.is-empty: VerticalLayout {
-            vertical-stretch: 1;
+            vertical-stretch: root.card.is-open ? 0 : 1;
             alignment: root.card.rows.length > 0 && root.card.rows[0].is-balance ? start : space-evenly;
             for quota[index] in root.card.rows: VerticalLayout {
                 padding-top: index > 0 && !root.is-tight ? 10px : 0;
@@ -187,13 +204,33 @@ component ProviderCard inherits Rectangle {
             Label { text: root.card.empty-title; font-weight: 700; horizontal-alignment: center; }
             Label { text: root.card.empty-detail; horizontal-alignment: center; wrap: word-wrap; }
         }
+        if root.card.is-open: Label { text: "▴ Hide history"; color: Theme.is-ruled ? Theme.secondary : Theme.accent; }
+        if root.card.history.length > 0: VerticalLayout {
+            vertical-stretch: root.card.is-open ? 1 : 0;
+            padding-top: 4px;
+            Rectangle { height: Theme.hair; background: Theme.is-ruled ? Theme.line : Theme.border; }
+            scroll := Scroll {
+                // A list that is open scrolls instead of pushing the other cards away.
+                min-height: root.card.is-open ? 48px : self.whole;
+                preferred-height: self.min-height;
+                max-height: root.card.is-open ? 200px : self.whole;
+                margin: root.card.is-open ? 8px : 0px;
+                blocks: root.card.history;
+                size: Theme.small;
+                label-size: root.card.is-open ? max(13px, Theme.small) : Theme.small;
+            }
+        }
     }
 }
 
 component Header inherits Rectangle {
     in property <string> status;
     in property <bool> refreshing;
+    in property <bool> has-toggle;
+    in property <bool> is-toggle-left;
+    in property <bool> is-panel-open;
     callback open-settings();
+    callback toggle-history();
     height: 60px;
     HorizontalLayout {
         x: 0;
@@ -208,6 +245,22 @@ component Header inherits Rectangle {
     }
     Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: 2.5px; background: Theme.chrome-muted; }
     Label { x: 11px; y: 30.2px; height: 15.4px; text: root.refreshing ? "REFRESHING" : root.status; color: Theme.chrome-muted; }
+    if root.has-toggle: Rectangle {
+        x: parent.width - 32px - 8px - self.width;
+        y: 11px;
+        width: 28px;
+        height: 28px;
+        border-radius: Theme.is-ruled ? 0 : 8px;
+        border-width: Theme.hair;
+        border-color: Theme.border;
+        background: toggle-touch.has-hover ? Theme.track : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
+        accessible-role: button;
+        accessible-label: root.is-panel-open ? "Close usage history" : "Open usage history";
+        accessible-expanded: root.is-panel-open;
+        accessible-action-default => { root.toggle-history(); }
+        Text { text: root.is-toggle-left != root.is-panel-open ? "‹" : "›"; color: Theme.accent; font-size: 16px; font-weight: Theme.text-weight; horizontal-alignment: center; vertical-alignment: center; }
+        toggle-touch := TouchArea { clicked => { root.toggle-history(); } }
+    }
     Rectangle {
         x: parent.width - self.width;
         y: 9px;
@@ -252,13 +305,38 @@ export component Widget inherits Window {
     callback open-settings();
     callback step-quote(int);
     callback open-quote-link();
+    // The room that open history needs besides the cards.
+    in property <length> history-height;
+    in property <string> history-total;
+    in property <float> total-weight: 1;
+    in property <bool> has-history-toggle;
+    in property <bool> has-panel;
+    in property <bool> is-panel-left;
+    in property <length> panel-width;
+    in property <Panel> panel;
+    callback toggle-card(string);
+    callback toggle-history();
+    callback choose-range(int);
+    callback choose-history(int);
+    callback select-day(int);
+    callback step-day(int);
+    property <length> main-x: root.has-panel && root.is-panel-left ? root.panel-width : 0px;
+    property <length> total-height: root.history-total == "" ? 0px : 4.8px + 1.5 * Theme.small;
+    // What stays the same when the cards get more or less room.
+    property <length> rest-height: 90px + root.footer-height + (root.has-quote ? 320px : 0px) + root.total-height;
+    // The footer and the borders, then 200 and a gap for each card.
+    property <length> wanted-height: 116px + max(1, root.cards.length) * 210px + (root.has-quote ? 320px : 0px) + root.history-height;
+    property <length> cards-height: max(root.wanted-height, root.has-panel ? 560px : 0px) - root.rest-height - root.cards.length * 10px;
     property <bool> is-quote-open;
     property <length> footer-height: Theme.has-footer ? 26px : 0px;
     // The surface follows this height; a taller list scrolls.
-    out property <length> content-height: 90px + root.footer-height + (root.has-quote ? 320px : 0px) + list.preferred-height;
+    out property <length> content-height: max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height);
     background: transparent;
     // Measured before the window has a size.
     quote-probe := Text { visible: false; width: 310px; text: root.quote.text; font-size: root.quote-size; line-height-factor: 1.4; wrap: word-wrap; }
+
+    out property <length> natural-line: line-probe.preferred-height;
+    line-probe := Text { visible: false; text: "x"; font-size: 100px; }
 
     // Held by the header.
     out property <bool> is-held: background-touch.pressed && background-touch.pressed-y < 75px;
@@ -271,12 +349,33 @@ export component Widget inherits Window {
             }
         }
     }
+    if root.has-panel: HistoryPanel {
+        x: root.is-panel-left ? 1px : parent.width - self.width - 1px;
+        y: 5px;
+        width: root.panel-width;
+        height: parent.height - 10px;
+        panel: root.panel;
+        range-chosen(index) => { root.choose-range(index); }
+        provider-chosen(index) => { root.choose-history(index); }
+        day-picked(slot) => { root.select-day(slot); }
+        day-stepped(step) => { root.step-day(step); }
+    }
     VerticalLayout {
+        x: root.main-x;
+        width: parent.width - (root.has-panel ? root.panel-width : 0px);
         padding: 15px;
-        Header {
-            status: root.status;
-            refreshing: root.refreshing;
-            open-settings => { root.open-settings(); }
+        HorizontalLayout {
+            padding-left: root.has-history-toggle ? 8px : 0px;
+            padding-right: self.padding-left;
+            Header {
+                status: root.status;
+                refreshing: root.refreshing;
+                has-toggle: root.has-history-toggle;
+                is-toggle-left: root.is-panel-left;
+                is-panel-open: root.has-panel;
+                open-settings => { root.open-settings(); }
+                toggle-history => { root.toggle-history(); }
+            }
         }
         if root.has-quote && root.is-quote-on-top: QuoteSection {
             card: root.quote;
@@ -285,6 +384,11 @@ export component Widget inherits Window {
             is-too-long: root.is-quote-too-long;
             step(delta) => { root.step-quote(delta); }
             opened => { root.is-quote-open = true; }
+        }
+        if root.history-total != "": VerticalLayout {
+            height: root.total-height;
+            alignment: start;
+            Label { text: root.history-total; color: Theme.chrome-muted; min-height: 1.5 * self.font-size; overflow: elide; }
         }
         Flickable {
             vertical-stretch: 1;
@@ -297,8 +401,8 @@ export component Widget inherits Window {
                 if root.cards.length == 0: Label { text: "NO ACTIVE PROVIDERS"; color: Theme.chrome-muted; font-size: 13px; horizontal-alignment: center; min-height: 200px; }
                 for card in root.cards: ProviderCard {
                     card: card;
-                    // The cards share the room of a hidden footer.
-                    share: 200px + (26px - root.footer-height) / root.cards.length;
+                    share: root.cards-height * card.weight / root.total-weight;
+                    toggled => { root.toggle-card(card.id); }
                 }
             }
         }

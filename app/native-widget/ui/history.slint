@@ -1,0 +1,379 @@
+import { Label, Theme } from "theme.slint";
+import { Button } from "quote.slint";
+
+export enum BlockKind { title, heading, note, text, split, rule, stats, boxes, plot, shares, heat, legend, day }
+
+export struct Mark {
+    label: string,
+    value: string,
+    note: string,
+    tone: color,
+}
+
+// Part of a chart; lengths are parts of its box.
+export struct Fill {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    tone: color,
+}
+
+export struct Block {
+    kind: BlockKind,
+    // The distance from the block above.
+    top: length,
+    text: string,
+    end: string,
+    note: string,
+    marks: [Mark],
+    fills: [Fill],
+    ground: [Fill],
+    // One for each column, shown below the pointer.
+    names: [string],
+    height: length,
+    gap: length,
+    is-selectable: bool,
+    selected: int,
+}
+
+export struct Panel {
+    blocks: [Block],
+    choices: [string],
+    choice: int,
+    has-ranges: bool,
+    range: int,
+}
+
+component Words inherits Text {
+    color: Theme.text;
+    font-weight: Theme.text-weight;
+    line-height-factor: Theme.line-factor;
+    wrap: word-wrap;
+}
+
+component Fills inherits Rectangle {
+    in property <[Fill]> fills;
+    in property <length> gap;
+    clip: true;
+    for fill in root.fills: Rectangle {
+        x: fill.x * (root.width + root.gap);
+        y: fill.y * root.height;
+        width: fill.w * (root.width + root.gap) - root.gap;
+        height: fill.h * root.height;
+        background: fill.tone;
+    }
+}
+
+component Plot inherits VerticalLayout {
+    in property <Block> block;
+    in property <length> size;
+    callback picked(int);
+    property <int> count: root.block.names.length;
+    property <int> pointed;
+    property <int> hovered: touch.has-hover && root.pointed < root.count ? root.pointed : -1;
+    Rectangle {
+        height: root.block.height + 1px;
+        Fills { y: 0; height: root.block.height; fills: root.block.fills; gap: root.block.gap; }
+        for run in root.block.ground: Rectangle {
+            x: run.x * parent.width;
+            y: root.block.height;
+            width: run.w * parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+        if root.block.selected >= 0: Rectangle {
+            property <length> slot: parent.width / root.count;
+            x: (root.block.selected + 0.5) * self.slot - self.width / 2;
+            y: 0;
+            width: max(self.slot, 3px);
+            height: 3px;
+            background: Theme.text;
+        }
+        touch := TouchArea {
+            mouse-cursor: root.block.is-selectable ? pointer : default;
+            pointer-event => { root.pointed = max(0, floor(self.mouse-x / self.width * root.count)); }
+            clicked => { if root.block.is-selectable { root.picked(root.hovered); } }
+        }
+    }
+    if root.block.text != "" || root.hovered >= 0: HorizontalLayout {
+        padding-top: 5px;
+        // The day below the pointer takes the place of the dates.
+        Words { text: root.hovered >= 0 ? root.block.names[root.hovered] : root.block.text; color: root.hovered >= 0 ? Theme.text : Theme.secondary; font-size: root.size; horizontal-stretch: 1; overflow: elide; wrap: no-wrap; }
+        if root.hovered < 0: Words { text: root.block.end; color: Theme.secondary; font-size: root.size; wrap: no-wrap; }
+    }
+}
+
+component Stat inherits Rectangle {
+    in property <Mark> mark;
+    in property <length> size;
+    in property <bool> is-filled;
+    background: !root.is-filled ? transparent : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
+    VerticalLayout {
+        alignment: start;
+        Words { text: root.mark.label; color: Theme.secondary; font-size: root.size; }
+        Words { text: root.mark.value; font-size: root.size; font-weight: 700; }
+        if root.mark.note != "": Words { text: root.mark.note; color: Theme.secondary; font-size: root.size; }
+    }
+}
+
+component Heat inherits VerticalLayout {
+    in property <Block> block;
+    in property <length> size;
+    property <[string]> days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    property <length> side: 2.6 * root.size;
+    property <length> line: 1.5 * root.size + 2px;
+    Rectangle {
+        height: 8 * root.line;
+        for hour in [0, 6, 12, 18]: Words {
+            x: root.side + (hour + 0.5) / 24 * (parent.width - root.side) - self.width / 2;
+            y: 0;
+            text: hour < 10 ? "0" + hour : hour;
+            color: Theme.secondary;
+            font-size: root.size;
+        }
+        for day[index] in root.days: Words { x: 0; y: (index + 1) * root.line; text: day; color: Theme.secondary; font-size: root.size; }
+        for fill in root.block.fills: Rectangle {
+            x: root.side + fill.x * (parent.width - root.side + 2px);
+            y: (fill.y + 1) * root.line + (root.line - 2px - self.height) / 2;
+            width: fill.w * (parent.width - root.side + 2px) - 2px;
+            height: 8px;
+            background: fill.tone;
+        }
+    }
+}
+
+component Day inherits Rectangle {
+    in property <Block> block;
+    callback stepped(int);
+    border-width: Theme.hair;
+    border-color: Theme.border;
+    border-radius: Theme.is-ruled ? 0 : 8px;
+    VerticalLayout {
+        padding: 8px;
+        Words { text: root.block.text; font-size: 12px; font-weight: 600; }
+        Words { text: root.block.end; font-size: 12px; font-weight: 600; }
+        if root.block.note != "": Words { text: root.block.note; color: Theme.secondary; font-size: 12px; }
+        Rectangle { height: 6px; }
+        for mark in root.block.marks: VerticalLayout {
+            HorizontalLayout {
+                spacing: 6px;
+                Words { text: mark.label; font-size: 12px; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; }
+                Words { text: mark.value; font-size: 12px; wrap: no-wrap; }
+            }
+            if mark.note != "": Words { text: mark.note; color: Theme.secondary; font-size: 12px; }
+        }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Button { text: "Previous day"; clicked => { root.stepped(-1); } }
+            Button { text: "Next day"; clicked => { root.stepped(1); } }
+        }
+    }
+}
+
+component BlockView inherits VerticalLayout {
+    in property <Block> block;
+    in property <length> size;
+    // For notes and dates.
+    in property <length> label-size;
+    in property <bool> is-panel;
+    callback day-picked(int);
+    callback day-stepped(int);
+    property <int> columns: root.is-panel ? 3 : 2;
+    padding-top: root.block.top;
+    if root.block.kind == BlockKind.title: Words { text: root.block.text; font-size: 13px; font-weight: 600; }
+    if root.block.kind == BlockKind.heading: Words { text: root.block.text; font-size: root.size; font-weight: 700; }
+    if root.block.kind == BlockKind.note: Words { text: root.block.text; color: Theme.secondary; font-size: root.label-size; }
+    if root.block.kind == BlockKind.text: Words { text: root.block.text; font-size: root.size; }
+    if root.block.kind == BlockKind.rule: Rectangle { height: Theme.hair; background: Theme.border; }
+    if root.block.kind == BlockKind.split: HorizontalLayout {
+        spacing: 6px;
+        Words { text: root.block.text; font-size: root.size; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; }
+        Words { text: root.block.end; font-size: root.size; font-weight: 700; color: Theme.secondary; wrap: no-wrap; }
+    }
+    if root.block.kind == BlockKind.stats: GridLayout {
+        spacing: 8px;
+        for mark[index] in root.block.marks: Stat {
+            row: floor(index / root.columns);
+            col: mod(index, root.columns);
+            horizontal-stretch: 1;
+            preferred-width: 0;
+            mark: mark;
+            size: root.size;
+            is-filled: root.is-panel;
+        }
+    }
+    if root.block.kind == BlockKind.boxes: FlexboxLayout {
+        spacing: 5px;
+        for mark in root.block.marks: Rectangle {
+            border-width: Theme.hair;
+            border-color: Theme.border;
+            border-radius: Theme.is-ruled ? 0 : 8px;
+            background: Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
+            HorizontalLayout { padding: 5px; Stat { mark: mark; size: root.size; } }
+        }
+    }
+    if root.block.kind == BlockKind.plot: Plot { block: root.block; size: root.label-size; picked(slot) => { root.day-picked(slot); } }
+    if root.block.kind == BlockKind.shares: Rectangle {
+        height: root.block.height;
+        border-radius: 3px;
+        clip: true;
+        Fills { fills: root.block.fills; gap: root.block.gap; }
+    }
+    if root.block.kind == BlockKind.heat: Heat { block: root.block; size: root.label-size; }
+    if root.block.kind == BlockKind.legend: FlexboxLayout {
+        spacing-horizontal: 10px;
+        spacing-vertical: 5px;
+        for mark in root.block.marks: HorizontalLayout {
+            spacing: 5px;
+            VerticalLayout { alignment: center; Rectangle { width: 6px; height: 6px; background: mark.tone; } }
+            Words { text: mark.label; font-size: root.size; }
+        }
+    }
+    if root.block.kind == BlockKind.day: Day { block: root.block; stepped(step) => { root.day-stepped(step); } }
+}
+
+// Blocks that scroll, with a mark for the position.
+export component Scroll inherits Rectangle {
+    in property <[Block]> blocks;
+    in property <length> size;
+    in property <length> label-size;
+    in property <bool> is-panel;
+    // Beside the text, for the mark.
+    in property <length> margin;
+    callback day-picked(int);
+    callback day-stepped(int);
+    out property <length> whole: list.preferred-height;
+    property <bool> is-long: list.preferred-height > self.height + 1px;
+    area := Flickable {
+        x: 0;
+        interactive: false;
+        content-height: max(self.height, list.preferred-height);
+        list := VerticalLayout {
+            x: 0;
+            width: root.width - root.margin;
+            alignment: start;
+            for block in root.blocks: BlockView {
+                block: block;
+                size: root.size;
+                label-size: root.label-size;
+                is-panel: root.is-panel;
+                day-picked(slot) => { root.day-picked(slot); }
+                day-stepped(step) => { root.day-stepped(step); }
+            }
+        }
+    }
+    if root.is-long: Rectangle {
+        x: parent.width - self.width;
+        y: -area.content-y / area.content-height * parent.height;
+        width: 5px;
+        height: parent.height * parent.height / area.content-height;
+        border-radius: 2.5px;
+        background: Theme.muted.with-alpha(50%);
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-chosen;
+    in property <bool> is-list;
+    callback clicked();
+    height: 28px;
+    border-radius: Theme.is-ruled ? 0 : 8px;
+    border-width: Theme.hair;
+    border-color: root.is-chosen ? Theme.accent : Theme.border;
+    background: root.is-chosen ? Theme.accent.with-alpha(18%) : touch.has-hover ? Theme.track : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.is-chosen;
+    accessible-action-default => { root.clicked(); }
+    if root.is-chosen: Rectangle { y: parent.height - self.height; height: 2px; background: Theme.accent; }
+    HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 5px;
+        spacing: 4px;
+        Label { text: root.text; color: Theme.text; font-size: 13px; horizontal-alignment: root.is-list ? left : center; horizontal-stretch: 1; overflow: root.is-list ? elide : clip; }
+        if root.is-list: VerticalLayout {
+            alignment: center;
+            Path { width: 9px; height: 9px; viewbox-width: 10; viewbox-height: 10; commands: "M 1 3 L 5 7 L 9 3"; stroke: Theme.text; stroke-width: 1.4px; }
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component HistoryPanel inherits Rectangle {
+    in property <Panel> panel;
+    callback range-chosen(int);
+    callback provider-chosen(int);
+    callback day-picked(int);
+    callback day-stepped(int);
+    property <bool> is-single: root.panel.choices.length > 0;
+    property <bool> is-listing;
+    property <[string]> names: ["Today", "7 days", "30 days", "3 months", "6 months"];
+    property <[string]> short-names: ["1d", "7d", "30d", "3m", "6m"];
+    border-width: Theme.hair;
+    border-color: Theme.is-ruled ? Theme.line : Theme.border;
+    border-radius: Theme.is-ruled ? 0 : 8px;
+    background: Theme.is-ruled ? transparent : Theme.card;
+    // Clicks do not reach the widget below.
+    TouchArea { }
+    VerticalLayout {
+        padding: 15px;
+        if root.is-single || root.panel.has-ranges: controls := HorizontalLayout {
+            spacing: 3px;
+            if root.is-single: Choice {
+                horizontal-stretch: 7;
+                min-width: 60px;
+                text: root.panel.choices[root.panel.choice];
+                is-list: true;
+                clicked => { root.is-listing = !root.is-listing; }
+            }
+            if root.panel.has-ranges: HorizontalLayout {
+                spacing: 3px;
+                for name[index] in root.is-single || root.width < 350px ? root.short-names : root.names: Choice {
+                    text: name;
+                    is-chosen: index == root.panel.range;
+                    clicked => { root.range-chosen(index); }
+                }
+            }
+        }
+        Scroll {
+            vertical-stretch: 1;
+            min-height: 0;
+            preferred-height: 0;
+            blocks: root.panel.blocks;
+            size: 13px;
+            label-size: 13px;
+            is-panel: true;
+            margin: 10px;
+            day-picked(slot) => { root.day-picked(slot); }
+            day-stepped(step) => { root.day-stepped(step); }
+        }
+    }
+    if root.is-single && root.is-listing: Rectangle {
+        x: 15px;
+        y: 46px;
+        width: 180px;
+        height: root.panel.choices.length * 28px + 8px;
+        border-width: Theme.hair;
+        border-color: Theme.border;
+        border-radius: 8px;
+        background: Theme.solid;
+        VerticalLayout {
+            padding: 4px;
+            for name[index] in root.panel.choices: Rectangle {
+                height: 28px;
+                border-radius: 5px;
+                background: touch.has-hover || index == root.panel.choice ? Theme.track : transparent;
+                accessible-role: list-item;
+                accessible-label: name;
+                accessible-action-default => { touch.clicked(); }
+                HorizontalLayout { padding-left: 8px; Label { text: name; color: Theme.text; overflow: elide; } }
+                touch := TouchArea { clicked => { root.is-listing = false; root.provider-chosen(index); } }
+            }
+        }
+    }
+}

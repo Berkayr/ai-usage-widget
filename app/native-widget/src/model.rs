@@ -7,7 +7,7 @@ use quotacore::value::{nonblank, plain_number, text};
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::look::Look;
-use crate::providers::{self, base_id};
+use crate::providers::base_id;
 use crate::{Card, Row, logo};
 
 pub const NAMES: [(&str, &str, &str); 12] = [
@@ -217,8 +217,7 @@ fn empty_state(provider: &Object, state: &str, has_data: bool) -> (SharedString,
     (title.into(), hint.into())
 }
 
-pub fn cards(snapshot: &Object, settings: &Object, look: &Look, now: Stamp) -> ModelRc<Card> {
-    let providers = providers::shown(snapshot, settings, now);
+pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -> Vec<Card> {
     let cards = providers.iter().enumerate().map(|(index, provider)| {
         let state = provider.text("state").unwrap_or("ERROR");
         let place = NAMES.iter().position(|(known, ..)| *known == base_id(provider));
@@ -244,9 +243,12 @@ pub fn cards(snapshot: &Object, settings: &Object, look: &Look, now: Stamp) -> M
             rows: ModelRc::new(VecModel::from(rows)),
             empty_title,
             empty_detail,
+            id: provider.text("id").unwrap_or_default().into(),
+            weight: 1.0,
+            ..Card::default()
         }
     });
-    ModelRc::new(VecModel::from(cards.collect::<Vec<_>>()))
+    cards.collect()
 }
 
 pub fn status(snapshot: &Object) -> SharedString {
@@ -258,6 +260,7 @@ pub fn status(snapshot: &Object) -> SharedString {
 mod tests {
     use super::*;
     use crate::desktop::Desktop;
+    use crate::providers::shown;
     use quotacore::json::parse;
     use slint::Model;
 
@@ -269,8 +272,8 @@ mod tests {
     fn shows_the_sample_as_the_web_widget_does() {
         let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
         let settings = Object::new();
-        let cards = cards(&sample(), &settings, &Look::of(&settings, &Desktop::default()), now);
-        let claude = cards.row_data(0).unwrap();
+        let cards = cards(&shown(&sample(), &settings, now), &settings, &Look::of(&settings, &Desktop::default()), now);
+        let claude = &cards[0];
         assert_eq!((claude.name.as_str(), claude.plan.as_str(), claude.badge.as_str()), ("Claude", "Pro", ""));
         // The extra window is hidden by default.
         let rows: Vec<Row> = claude.rows.iter().collect();
@@ -280,7 +283,7 @@ mod tests {
             ("34%", "Limit in ~1h 18m", "2h 40m")
         );
         assert_eq!((rows[1].level, rows[1].limit.as_str(), rows[1].reset.as_str()), (1, "", "1d 14h"));
-        assert_eq!(cards.row_data(1).unwrap().badge, "STALE");
+        assert_eq!(cards[1].badge, "STALE");
         let deepseek = cards.iter().find(|card| card.name == "DeepSeek").unwrap();
         assert_eq!(deepseek.empty_title, "Sign-in required");
     }
@@ -298,7 +301,8 @@ mod tests {
     fn an_old_forecast_is_not_shown() {
         let now = Stamp::parse("2026-10-31T18:53:00+00:00").unwrap();
         let settings = Object::new();
-        let card = cards(&sample(), &settings, &Look::of(&settings, &Desktop::default()), now).row_data(0).unwrap();
+        let card =
+            cards(&shown(&sample(), &settings, now), &settings, &Look::of(&settings, &Desktop::default()), now).swap_remove(0);
         let row = card.rows.row_data(0).unwrap();
         assert_eq!((row.limit.as_str(), row.pace), ("", -1.0));
     }

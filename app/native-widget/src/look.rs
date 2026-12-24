@@ -323,6 +323,19 @@ impl Look {
         self.edges[provider % self.edges.len()]
     }
 
+    /// The color of one series in a chart.
+    pub fn series(&self, index: usize) -> Color {
+        if self.is_mono { self.text } else { self.edge(index) }
+    }
+
+    pub fn accent(&self) -> Color {
+        self.accent
+    }
+
+    pub fn border(&self) -> Color {
+        self.border
+    }
+
     pub fn text(&self) -> Color {
         self.text
     }

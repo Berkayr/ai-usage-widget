@@ -12,7 +12,7 @@ use quotacore::value::plain_number;
 
 use crate::{look, placement, sizing};
 
-pub const SECTIONS: [&str; 7] = ["Look", "Size & position", "Limits", "Providers", "Quote", "Tray", "Notifications"];
+pub const SECTIONS: [&str; 8] = ["Look", "Size & position", "Limits", "Providers", "Quote", "Tray", "Notifications", "History"];
 
 /// A key, with a dot before a key inside a group, and its new value.
 type Edit = (&'static str, Value);
@@ -331,6 +331,28 @@ impl Form<'_> {
         ]
     }
 
+    fn history(&self) -> Vec<Field> {
+        const LOGS: &str = "Token counts come from the logs that the collector may read. The desktop app grants that permission.";
+        let modes = [("card", "Click a card"), ("under", "Under each card"), ("panel", "Side panel")];
+        let mut fields =
+            vec![self.toggle("Show usage history", "historyEnabled", true), self.choice("Show history", "historyMode", &modes)];
+        if self.0.text("historyMode") == Some("panel") {
+            fields.push(self.choice(
+                "Panel layout",
+                "historyPanelLayout",
+                &[("stacked", "Stacked"), ("single", "One at a time")],
+            ));
+        }
+        fields.extend([
+            self.toggle("API price equivalent", "historyCost", true),
+            self.toggle("Model breakdown", "historyModels", true),
+            self.toggle("Activity heatmap", "historyHeatmap", true),
+            self.toggle("Split by computer", "historyMachines", false),
+            Field { label: LOGS.into(), control: Control::Note },
+        ]);
+        fields
+    }
+
     fn tray(&self, snapshot: &Object) -> Vec<Field> {
         let mut enabled = self.toggle("Tray icon", "tray.enabled", false);
         // Without the icon nothing could bring a hidden widget back.
@@ -366,6 +388,7 @@ pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[
         3 => form.providers(snapshot),
         4 => form.quote(),
         5 => form.tray(snapshot),
+        7 => form.history(),
         _ => vec![
             form.toggle("Enable notifications", "notifications.enabled", false),
             form.toggle("Usage thresholds", "notifications.threshold", false),
@@ -431,6 +454,7 @@ mod tests {
             [r#"sizeMode="fixed""#, r#"sizePreset="Large""#, "fineTune=50.0", "scale=60.0"]
         );
         assert_eq!(written(press(&settings, 3, "OpenAI Codex", Input::Toggle)), [r#"hiddenProviders=["x~y"]"#]);
+        assert_eq!(written(press(&settings, 7, "Show history", Input::Choose(2))), [r#"historyMode="panel""#]);
         assert!(press(&settings, 0, "Theme", Input::Slide(1.0)).is_empty());
     }
 
