@@ -271,11 +271,25 @@ wait "$child"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / ".local/share/icons/hicolor/128x128/apps/ai-usage.png").read_text(), "small")
 
-    def test_install_message_has_correct_uninstall_command(self):
-        self.package("linux-x86_64-ai-usage.AppImage")
-        result = self.run_script("--from-dir", self.source)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall", result.stdout)
+    def test_printed_uninstall_commands_work_when_pasted(self):
+        curl = self.path / "curl"
+        curl.write_text(f"#!/bin/sh\nexec cat '{SCRIPT}'\n")
+        curl.chmod(0o755)
+        for name, command in (
+                ("linux-x86_64-ai-usage.AppImage", "curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall"),
+                ("linux-x86_64-ai-usage.deb", "sudo apt remove ai-usage"),
+                ("linux-x86_64-ai-usage.rpm", "sudo dnf remove ai-usage")):
+            with self.subTest(name=name):
+                for path in self.source.iterdir():
+                    path.unlink()
+                self.package(name)
+                result = self.run_script("--from-dir", self.source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                printed = result.stdout.strip().rpartition("Uninstall with: ")[2]
+                self.assertEqual(printed, command)
+                ran = subprocess.run(["sh", "-c", printed], env=self.env, text=True, capture_output=True)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertFalse((self.home / ".local/bin/ai-usage.AppImage").exists())
         self.assertNotIn("not on PATH", result.stdout)
 
     def test_icon_extraction_failure_still_installs(self):

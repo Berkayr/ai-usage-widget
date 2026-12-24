@@ -77,8 +77,8 @@ main() {
   (cd "$TMP" && sha256sum --ignore-missing -c SHA256SUMS.txt)
 
   case "$PACKAGE" in
-    *.deb) echo "Using sudo for apt installation."; sudo apt install -y "$PACKAGE"; echo "AI Usage is installed. Open it from your app menu (AI Usage). Uninstall with: sudo apt remove ai-usage." ;;
-    *.rpm) echo "Using sudo for dnf installation."; sudo dnf install -y "$PACKAGE"; echo "AI Usage is installed. Open it from your app menu (AI Usage). Uninstall with: sudo dnf remove ai-usage." ;;
+    *.deb) echo "Using sudo for apt installation."; sudo apt install -y "$PACKAGE"; echo "AI Usage is installed. Open it from your app menu (AI Usage). Uninstall with: sudo apt remove ai-usage" ;;
+    *.rpm) echo "Using sudo for dnf installation."; sudo dnf install -y "$PACKAGE"; echo "AI Usage is installed. Open it from your app menu (AI Usage). Uninstall with: sudo dnf remove ai-usage" ;;
     *.AppImage)
       mkdir -p "$BIN_DIR" "$DESKTOP_DIR"
       install -m 755 "$PACKAGE" "$BIN_DIR/ai-usage.AppImage"
@@ -104,7 +104,7 @@ main() {
       echo "AI Usage is installed. Open it from your app menu (AI Usage) or run:"
       # $HOME stays literal so the command survives pasting whatever the home path contains.
       printf '  %s"$HOME/.local/bin/ai-usage.AppImage"\n' "$RUN_ENV"
-      echo "Uninstall with: curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall."
+      echo "Uninstall with: curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall"
       ;;
   esac
 }
