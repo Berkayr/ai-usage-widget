@@ -149,9 +149,12 @@ fn provider_rows(provider: &Object, now: Stamp, local_reset: bool) -> Vec<Row> {
         let details = details.into_iter().filter(|part| !part.is_empty()).collect();
         rows.push(Row { label, used: usage.used, percent: usage.text(), details });
     }
-    // Balances only make sense for accounts without quota windows.
-    if !truthy(provider.field("windows")) && matches!(provider.text("state"), Some("OK" | "STALE")) {
+    if matches!(provider.text("state"), Some("OK" | "STALE")) {
         for row in project_limit_meters(&provider.clone().with("limit_meters", Vec::<Value>::new())) {
+            // A window already drew its row, and the projection folds its credits into it.
+            if row.contains("source_window_id") {
+                continue;
+            }
             let label = Some(single_line(row.field("label"))).filter(|label| !label.is_empty());
             let details = vec![amount(&row, row.text("unit").unwrap_or_default()).trim().to_owned()];
             rows.push(Row { label: label.unwrap_or_else(|| "Balance".into()), used: None, percent: String::new(), details });
@@ -236,8 +239,7 @@ fn chosen_providers(snapshot: &Object, settings: &Object) -> Object {
             };
             provider.field(key).objects().filter(visible).cloned().collect()
         };
-        let meters = if truthy(provider.field("windows")) { Vec::new() } else { rows("meters") };
-        provider.clone().with("windows", rows("windows")).with("meters", meters)
+        provider.clone().with("windows", rows("windows")).with("meters", rows("meters"))
     });
     // Pool choices are stored under real pool names, so rows are filtered before names are hidden.
     let chosen = obj! { "providers" => chosen.collect::<Vec<_>>() };
@@ -340,6 +342,18 @@ impl Drop for Keyboard {
     }
 }
 
+/// The lines of one page and its spacer row.
+fn page_lines<'a>(lines: &[&'a str], start: usize, rows: usize) -> Vec<&'a str> {
+    let mut page: Vec<&str> = lines[start..].iter().take(rows).copied().chain([""]).collect();
+    if start > 0 && !lines[start].is_empty() && !lines[start - 1].is_empty() {
+        // The page starts inside a provider, so its title takes the spacer row.
+        let title = lines[..start].iter().rposition(|line| line.is_empty()).map_or(0, |blank| blank + 1);
+        page.pop();
+        page.insert(0, lines[title]);
+    }
+    page
+}
+
 fn draw(page: usize, options: Options) -> io::Result<(usize, usize)> {
     let (columns, rows) = terminal_size();
     let text = render_panel(style(options, Some(options.width.map_or(columns, |width| width.min(columns)))));
@@ -352,8 +366,8 @@ fn draw(page: usize, options: Options) -> io::Result<(usize, usize)> {
         hint = format!("{}/{}  j/k pages  {hint}", page + 1, last + 1);
     }
     let hint = clip(&hint, columns);
-    let mut frame: Vec<&str> = lines.into_iter().skip(page * rows).take(rows).collect();
-    frame.extend(["", &hint]);
+    let mut frame = page_lines(&lines, page * rows, rows);
+    frame.push(&hint);
     let mut stdout = io::stdout().lock();
     write!(stdout, "\x1b[H{}\x1b[K\x1b[J", frame.join("\x1b[K\r\n"))?;
     stdout.flush()?;
@@ -397,6 +411,15 @@ mod tests {
         assert_eq!(wrap("limit in ~2h05m", 8), ["limit in", "~2h05m"]);
         assert_eq!(wrap("resets 2026-01-02 10:00 +0000", 6), ["resets", "2026-0", "1-02", "10:00", "+0000"]);
         assert_eq!(wrap("a bcdefgh", 4), ["a bc", "defg", "h"]);
+    }
+
+    #[test]
+    fn names_the_provider_a_later_page_continues() {
+        let lines = ["Claude", "a", "b", "", "Codex", "c", "d"];
+        assert_eq!(page_lines(&lines, 0, 2), ["Claude", "a", ""]);
+        assert_eq!(page_lines(&lines, 2, 2), ["Claude", "b", ""]);
+        assert_eq!(page_lines(&lines, 4, 2), ["Codex", "c", ""]);
+        assert_eq!(page_lines(&lines, 6, 2), ["Codex", "d"]);
     }
 
     #[test]
