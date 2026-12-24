@@ -110,8 +110,9 @@ fn readable(color: Color, background: Color, ratio: f32) -> Color {
 pub struct Surface {
     pub fill: Color,
     pub radius: f32,
-    /// The outermost pixel.
+    /// The outermost pixels, and how many.
     pub line: Color,
+    pub thickness: f32,
     pub glass: Option<Glass>,
     pub curtain: Option<Lights>,
 }
@@ -208,7 +209,7 @@ impl Look {
             look.mono(1.0);
         }
         let fill = look.surface.fill.with_alpha(1.0);
-        look.surface = Surface { fill, radius: 16.0, line: look.border, glass: None, curtain: None };
+        look.surface = Surface { fill, radius: 16.0, line: look.border, thickness: 1.0, glass: None, curtain: None };
         look
     }
 
@@ -270,6 +271,7 @@ impl Look {
                 radius: theme.radius,
                 line: border,
                 glass: None,
+                thickness: 1.0,
                 curtain: None,
             },
         }
@@ -285,8 +287,14 @@ impl Look {
         (self.border, self.line) = (pick(0x777777, 0x888888), pick(0x777777, 0x888888));
         (self.ink, self.meter, self.accent) = ([ink; 3], [ink; 3], ink);
         self.rail = self.track;
-        self.surface =
-            Surface { fill: paper.with_alpha(opacity), radius: self.style.radius, line: self.border, glass: None, curtain: None };
+        self.surface = Surface {
+            fill: paper.with_alpha(opacity),
+            radius: self.style.radius,
+            line: self.border,
+            thickness: 1.0,
+            glass: None,
+            curtain: None,
+        };
     }
 
     /// Themes that take all their colors from the palette.
@@ -313,6 +321,12 @@ impl Look {
         }
         if self.style.is_soft {
             self.soft(is_calm);
+        }
+        if self.style.is_brutal {
+            self.surface.thickness = 2.0;
+        }
+        if self.style.is_glyph {
+            self.edges = [self.text; 12];
         }
         if self.style.is_aurora {
             self.aurora(is_calm);
@@ -388,7 +402,7 @@ impl Look {
         self.ink = self.ink.map(|ink| mix(ink, self.text, weight));
         (self.muted, self.chrome, self.chrome_muted) = (self.secondary, self.text, self.secondary);
         let glass = Glass { sweep: translucent(0xffffff, sweep), rim };
-        self.surface = Surface { fill, radius: 22.0, line: self.line, glass: Some(glass), curtain: None };
+        self.surface = Surface { fill, radius: 22.0, line: self.line, thickness: 1.0, glass: Some(glass), curtain: None };
     }
 
     /// The color that tells this provider apart.
@@ -456,6 +470,15 @@ impl Look {
         theme.set_ribbon_warning(self.ribbon[1]);
         theme.set_ribbon_danger(self.ribbon[2]);
         theme.set_ribbon_middle(self.ribbon[3]);
+        theme.set_is_brutal(self.style.is_brutal);
+        theme.set_is_glyph(self.style.is_glyph);
+        theme.set_is_strip(self.style.is_strip);
+        if let Meter::Blocks { gap, height, radius } = self.style.meter {
+            theme.set_block_gap(gap);
+            theme.set_block_height(height);
+            theme.set_block_radius(radius);
+        }
+        theme.set_is_spread(matches!(self.style.meter, Meter::Blocks { .. }));
         theme.set_is_segmented(!matches!(self.style.meter, Meter::Bar));
         theme.set_is_dotted(matches!(self.style.meter, Meter::Dots));
         theme.set_is_mono(self.is_mono);
@@ -465,17 +488,25 @@ impl Look {
         theme.set_has_footer(!self.is_glass && !self.style.is_round);
         theme.set_number_factor(match self.style {
             _ if self.is_glass => 1.5,
-            Style { is_table: true, .. } => 0.75,
+            Style { is_table: true, .. } | Style { is_strip: true, .. } => 0.75,
+            Style { is_brutal: true, .. } => 1.1,
+            Style { is_glyph: true, .. } => 1.8,
             Style { is_banded: true, .. } | Style { is_aurora: true, .. } => 0.8,
             _ => 1.0,
         });
         theme.set_number_weight(match self.style {
             _ if self.is_glass => 500,
             Style { is_soft: true, .. } | Style { is_aurora: true, .. } => 500,
-            Style { is_round: true, .. } | Style { is_banded: true, .. } => 700,
+            Style { is_brutal: true, .. } => 900,
+            Style { is_glyph: true, .. } => 400,
+            Style { is_round: true, .. } | Style { is_banded: true, .. } | Style { is_strip: true, .. } => 700,
             _ => 600,
         });
-        theme.set_number_spacing(if self.is_glass { -0.045 } else { 0.0 });
+        theme.set_number_spacing(match self.style {
+            _ if self.is_glass => -0.045,
+            Style { is_brutal: true, .. } => -0.02,
+            _ => 0.0,
+        });
         theme.set_text_weight(if self.is_glass { 500 } else { 400 });
         theme.set_meter_height(match self.style {
             Style { is_table: true, .. } => 3.0,

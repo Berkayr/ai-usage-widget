@@ -68,7 +68,7 @@ pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scal
     let height = pixels.len() / width.max(1);
     let half = (width as f32 / 2.0, height as f32 / 2.0);
     let radius = (surface.radius * scale).min(half.0).min(half.1);
-    let line_width = scale.max(1.0);
+    let line_width = (surface.thickness * scale).max(1.0);
     let (fill, line) = (Ink::of(surface.fill), Ink::of(surface.line));
     let light = surface.glass.map(|glass| Light::new(&glass, scale, (width as f32, height as f32)));
     let curtain = surface.curtain.map(|light| Curtain::new(light.accent, light.is_dark, (width as f32, height as f32)));
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn contents_stay_above_the_surface() {
-        let surface = Surface { fill: Color::from_argb_u8(128, 255, 0, 0), radius: 4.0, ..Surface::default() };
+        let surface = Surface { fill: Color::from_argb_u8(128, 255, 0, 0), radius: 4.0, thickness: 1.0, ..Surface::default() };
         let mut pixels = [Pixel::background(); 256];
         pixels[8 * 16 + 8] = Pixel::from_rgb(1, 2, 3);
         surface_below(&mut pixels, 16, &surface, 1.0);

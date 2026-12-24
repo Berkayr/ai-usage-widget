@@ -52,20 +52,34 @@ export global Theme {
     in property <color> ribbon-middle;
     in property <color> ribbon-warning;
     in property <color> ribbon-danger;
+    // Borders are two pixels wide, headings black capitals.
+    in property <bool> is-brutal;
+    // Large dotted numbers in cards that are open except for a corner of lines.
+    in property <bool> is-glyph;
+    // Each quota is a strip of its own, and cards have no box.
+    in property <bool> is-strip;
+    out property <bool> is-upper: root.is-device || root.is-brutal;
+    out property <length> border-width: root.is-brutal ? 2 * root.hair : root.hair;
+    out property <string> number-font: root.is-glyph ? "DotGothic16" : root.font;
+    // Meters of blocks that share the full width.
+    in property <bool> is-spread;
+    in property <length> block-gap;
+    in property <length> block-height;
+    in property <length> block-radius;
     // More room between the letters.
     out property <float> tracking: root.is-airy ? 1 : 0;
     // Between the quotas of a card, and below the heading of a banded one.
-    out property <color> separator: root.is-pebble ? root.border : root.border.mix(root.card, root.is-table ? 45% : 72%);
+    out property <color> separator: root.is-pebble ? root.border : root.border.mix(root.card, root.is-table ? 45% : root.is-brutal ? 35% : 72%);
     out property <color> band: root.is-table ? root.text.mix(root.card, 4%) : root.track.mix(root.solid, 57%);
     // Little room around the meters.
-    out property <bool> is-dense: root.is-ruled || root.is-dotted || root.is-pebble || root.is-banded;
+    out property <bool> is-dense: root.is-ruled || root.is-dotted || root.is-pebble || root.is-banded || root.is-brutal || root.is-glyph;
     // Meters of separate blocks, or of dots on a rail.
     in property <bool> is-segmented;
     in property <bool> is-dotted;
     in property <color> rail;
     // The setting "mono" of the color mode.
     in property <bool> is-mono;
-    out property <length> control-radius: root.is-prompt ? 0px : root.is-table ? 2px : root.is-banded ? 6px : root.is-airy ? 10px : 8px;
+    out property <length> control-radius: root.is-prompt || root.is-brutal ? 0px : root.is-table ? 2px : root.is-banded ? 6px : root.is-airy ? 10px : 8px;
     in property <bool> has-gloss;
     in property <bool> has-footer: true;
     in property <float> number-factor: 1;

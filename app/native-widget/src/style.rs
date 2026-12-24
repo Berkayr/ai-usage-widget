@@ -7,8 +7,16 @@ pub enum Meter {
     Bar,
     /// Narrow blocks in the middle of the row.
     Segments,
+    /// Blocks that share the full width. Lengths are design pixels.
+    Blocks {
+        gap: f32,
+        height: f32,
+        radius: f32,
+    },
     /// Dots over the full width.
     Dots,
+    /// The same, but tiny and without a rail.
+    Pearls,
 }
 
 pub struct Style {
@@ -43,6 +51,12 @@ pub struct Style {
     pub is_banded: bool,
     /// Northern lights shine through the cards.
     pub is_aurora: bool,
+    /// Borders are two pixels wide, headings black capitals.
+    pub is_brutal: bool,
+    /// Large dotted numbers in cards that are open except for a corner of lines.
+    pub is_glyph: bool,
+    /// Each quota is a strip of its own, and cards have no box.
+    pub is_strip: bool,
 }
 
 impl Style {
@@ -74,9 +88,12 @@ const SYSTEM: Style = Style {
     is_table: false,
     is_banded: false,
     is_aurora: false,
+    is_brutal: false,
+    is_glyph: false,
+    is_strip: false,
 };
 
-pub const THEMES: [Style; 12] = [
+pub const THEMES: [Style; 15] = [
     SYSTEM,
     Style {
         id: "liquid-glass",
@@ -179,6 +196,38 @@ pub const THEMES: [Style; 12] = [
         radius: 16.0,
         card_radius: 14.0,
         is_aurora: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "brutalist",
+        name: "Brutalist",
+        text: include_str!("../../src/themes/brutalist/theme.json"),
+        radius: 0.0,
+        card_radius: 0.0,
+        font: SANS,
+        meter: Meter::Blocks { gap: 3.0, height: 10.0, radius: 0.0 },
+        is_brutal: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "glyph",
+        name: "Glyph",
+        text: include_str!("../../src/themes/glyph/theme.json"),
+        radius: 18.0,
+        card_radius: 0.0,
+        meter: Meter::Pearls,
+        is_glyph: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "compact-strip",
+        name: "Compact Strip",
+        text: include_str!("../../src/themes/compact-strip/theme.json"),
+        radius: 6.0,
+        card_radius: 0.0,
+        font: MONO,
+        meter: Meter::Blocks { gap: 1.0, height: 5.0, radius: 1.0 },
+        is_strip: true,
         ..SYSTEM
     },
 ];

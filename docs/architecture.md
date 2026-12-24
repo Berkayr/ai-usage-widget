@@ -92,7 +92,7 @@ cargo run --release -- --collect  # collect as well, for use without the app
 ```
 
 It reads the same snapshot and `settings.json`: the System, Liquid
-Glass, Frosted Glass, Minimal Pace, Terminal, Dot Matrix, Retro LCD, Pastel Pink, Pebble, Crisp, Layer and Aurora themes (others
+Glass, Frosted Glass, Minimal Pace, Terminal, Dot Matrix, Retro LCD, Pastel Pink, Pebble, Crisp, Layer, Aurora, Brutalist, Glyph and Compact Strip themes (others
 fall back to System) with their palettes, color modes and opacities, size, position, monitor, layer, and which providers and quotas are shown.
 `look.rs` repeats the color rules of `appearance.js`, `style.rs` the shapes of each `theme.css`, `providers.rs` the selection
 rules of `limits.js` and `provider-layout.js`, `sizing.rs` those of `sizing.js`,
@@ -100,7 +100,7 @@ and `placement.rs` those of the desktop app; change them together.
 
 Slint cannot read WOFF2, so `fonts/` holds the JetBrains Mono files of
 `app/src/fonts` as TrueType, converted with fontTools and under the same license.
-The Inter files are the weights 400, 600 and 900 of the variable font there, with
+DotGothic16 comes from there too. The Inter files are the weights 400, 600 and 900 of the variable font there, with
 the same Latin characters as JetBrains Mono.
 
 With `lockPosition` off, dragging the header moves the widget. Reserved edges are
