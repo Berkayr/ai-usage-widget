@@ -20,6 +20,7 @@ mod readout;
 mod settings;
 mod settings_window;
 mod sizing;
+mod style;
 mod surface;
 mod tray;
 mod tray_icon;

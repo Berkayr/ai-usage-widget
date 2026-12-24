@@ -1,0 +1,113 @@
+//! What each theme draws besides its colors: the measures and shapes of its CSS.
+
+use quotacore::json::Object;
+use quotacore::value::plain_number;
+
+pub enum Meter {
+    Bar,
+    /// Narrow blocks in the middle of the row.
+    Segments,
+    /// Dots over the full width.
+    Dots,
+}
+
+pub struct Style {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The palettes, shared with the desktop app.
+    pub text: &'static str,
+    pub radius: f32,
+    pub card_radius: f32,
+    pub is_mono_font: bool,
+    pub meter: Meter,
+    /// The accent draws every border, and prompts precede the headings.
+    pub is_prompt: bool,
+    /// Cards are open: a line below in place of a box.
+    pub is_open: bool,
+    /// A dashed line below the header.
+    pub is_header_ruled: bool,
+}
+
+const SYSTEM: Style = Style {
+    id: "system",
+    name: "System",
+    text: include_str!("../../src/themes/system/theme.json"),
+    radius: 8.0,
+    card_radius: 8.0,
+    is_mono_font: false,
+    meter: Meter::Bar,
+    is_prompt: false,
+    is_open: false,
+    is_header_ruled: false,
+};
+
+pub const THEMES: [Style; 5] = [
+    SYSTEM,
+    Style {
+        id: "liquid-glass",
+        name: "Clear Glass",
+        text: include_str!("../../src/themes/liquid-glass/theme.json"),
+        radius: 22.0,
+        card_radius: 0.0,
+        ..SYSTEM
+    },
+    Style {
+        id: "minimal-pace",
+        name: "Minimal Pace",
+        text: include_str!("../../src/themes/minimal-pace/theme.json"),
+        radius: 16.0,
+        card_radius: 0.0,
+        is_mono_font: true,
+        meter: Meter::Segments,
+        is_open: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "terminal",
+        name: "Terminal",
+        text: include_str!("../../src/themes/terminal/theme.json"),
+        radius: 0.0,
+        card_radius: 0.0,
+        is_mono_font: true,
+        meter: Meter::Segments,
+        is_prompt: true,
+        is_header_ruled: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "dot-matrix",
+        name: "Dot Matrix",
+        text: include_str!("../../src/themes/dot-matrix/theme.json"),
+        radius: 15.0,
+        is_mono_font: true,
+        meter: Meter::Dots,
+        is_header_ruled: true,
+        ..SYSTEM
+    },
+];
+
+/// The chosen theme, or System for those that are not drawn yet.
+pub fn style(settings: &Object) -> &'static Style {
+    THEMES.iter().find(|theme| settings.text("theme") == Some(theme.id)).unwrap_or(&THEMES[0])
+}
+
+pub const DOT_COUNTS: [i32; 3] = [10, 20, 30];
+
+/// How many blocks or dots a meter has; other values mean the default.
+pub fn dot_count(settings: &Object) -> i32 {
+    let wanted = plain_number(settings.field("dotCount"));
+    DOT_COUNTS.into_iter().find(|count| wanted == Some(f64::from(*count))).unwrap_or(20)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_themes_and_counts_fall_back() {
+        let settings = Object::new().with("theme", "someday").with("dotCount", 15);
+        assert_eq!((style(&settings).id, dot_count(&settings)), ("system", 20));
+        let settings = Object::new().with("theme", "terminal").with("dotCount", 30);
+        assert_eq!((style(&settings).id, dot_count(&settings)), ("terminal", 30));
+    }
+}

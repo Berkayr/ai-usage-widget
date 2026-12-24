@@ -21,6 +21,21 @@ export global Theme {
     in property <string> name;
     // Cards are sections below a line instead of boxes.
     in property <bool> is-ruled;
+    // An empty name is the font of the desktop.
+    in property <string> font;
+    in property <length> card-radius: 8px;
+    // Cards without a box: only the line below them shows.
+    in property <bool> is-open;
+    // The accent draws all lines, and prompts precede the headings.
+    in property <bool> is-prompt;
+    in property <bool> is-header-ruled;
+    // Meters of separate blocks, or of dots on a rail.
+    in property <bool> is-segmented;
+    in property <bool> is-dotted;
+    in property <color> rail;
+    // The setting "mono" of the color mode.
+    in property <bool> is-mono;
+    out property <length> control-radius: root.is-prompt ? 0px : 8px;
     in property <bool> has-gloss;
     in property <bool> has-footer: true;
     in property <float> number-factor: 1;
@@ -37,6 +52,8 @@ export global Theme {
     in property <length> hair: 1px;
     // Small text grows when the widget is scaled down.
     in property <length> small: 11px;
+    // The line below a meter.
+    out property <length> detail: root.is-dotted ? max(12px, root.small) : root.small;
     out property <length> number: 20px * number-factor;
     public pure function level(level: int) -> color {
         level == 2 ? danger : level == 1 ? warning : level == 0 ? normal : muted
@@ -44,6 +61,14 @@ export global Theme {
     public pure function meter(level: int) -> color {
         level == 2 ? meter-danger : level == 1 ? meter-warning : level == 0 ? meter-normal : muted
     }
+}
+
+// A dashed line, which Slint cannot draw as a border.
+export component Dashes inherits Rectangle {
+    in property <color> tone;
+    height: Theme.hair;
+    clip: true;
+    for index in ceil(root.width / 6px): Rectangle { x: index * 6px; width: 3px; background: root.tone; }
 }
 
 export global Icons {

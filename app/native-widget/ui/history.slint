@@ -148,7 +148,7 @@ component Day inherits Rectangle {
     callback stepped(int);
     border-width: Theme.hair;
     border-color: Theme.border;
-    border-radius: Theme.is-ruled ? 0 : 8px;
+    border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
     VerticalLayout {
         padding: 8px;
         Words { text: root.block.text; font-size: 12px; font-weight: 600; }
@@ -210,7 +210,7 @@ component BlockView inherits VerticalLayout {
         for mark in root.block.marks: Rectangle {
             border-width: Theme.hair;
             border-color: Theme.border;
-            border-radius: Theme.is-ruled ? 0 : 8px;
+            border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
             background: Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
             HorizontalLayout { padding: 5px; Stat { mark: mark; size: root.size; } }
         }
@@ -281,7 +281,7 @@ component Choice inherits Rectangle {
     in property <bool> is-list;
     callback clicked();
     height: 28px;
-    border-radius: Theme.is-ruled ? 0 : 8px;
+    border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
     border-width: Theme.hair;
     border-color: root.is-chosen ? Theme.accent : Theme.border;
     background: root.is-chosen ? Theme.accent.with-alpha(18%) : touch.has-hover ? Theme.track : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
@@ -316,7 +316,7 @@ export component HistoryPanel inherits Rectangle {
     property <[string]> short-names: ["1d", "7d", "30d", "3m", "6m"];
     border-width: Theme.hair;
     border-color: Theme.is-ruled ? Theme.line : Theme.border;
-    border-radius: Theme.is-ruled ? 0 : 8px;
+    border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
     background: Theme.is-ruled ? transparent : Theme.card;
     // Clicks do not reach the widget below.
     TouchArea { }

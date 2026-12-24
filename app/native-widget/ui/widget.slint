@@ -1,4 +1,4 @@
-import { Icons, Label, Theme } from "theme.slint";
+import { Dashes, Icons, Label, Theme } from "theme.slint";
 import { Block, HistoryPanel, Panel, Scroll } from "history.slint";
 import { QuoteCard, QuoteSection, QuoteDialog } from "quote.slint";
 
@@ -52,9 +52,9 @@ component Pill inherits Rectangle {
     in property <string> text;
     in property <color> tone: Theme.secondary;
     in property <bool> can-shrink;
-    border-radius: 8px;
+    border-radius: Theme.control-radius;
     border-width: Theme.hair;
-    border-color: Theme.border;
+    border-color: Theme.is-dotted ? Theme.line : Theme.border;
     horizontal-stretch: 0;
     HorizontalLayout {
         padding-left: 5px;
@@ -105,8 +105,42 @@ component Meter inherits Rectangle {
     }
 }
 
+// The blocks or dots that `segments` and `dots` make in the web widget.
+component Segments inherits Rectangle {
+    in property <Row> quota;
+    in property <int> count;
+    property <length> size: Theme.is-dotted ? min(8px, self.width / root.count) : 4px;
+    property <length> pitch: Theme.is-dotted ? (self.width - self.size) / (root.count - 1) : 6px;
+    property <length> start: Theme.is-dotted ? 0px : (self.width - (root.count - 1) * self.pitch - self.size) / 2;
+    property <int> lit: Theme.is-dotted && root.quota.used > 0 ? max(1, round(root.quota.used * root.count / 100)) : round(root.quota.used * root.count / 100);
+    property <int> marked: root.quota.pace < 0 ? -1 : round(root.quota.pace * (root.count - 1) / 100);
+    height: Theme.is-dotted ? 12px : 8px;
+    border-radius: Theme.is-dotted ? 8px : 0;
+    background: Theme.is-dotted ? Theme.rail : transparent;
+    for index in root.count: Rectangle {
+        // Without colors, hollow blocks tell high usage.
+        property <bool> is-hollow: Theme.is-mono && root.quota.used >= 50 && index < root.lit && index >= floor(root.count / 2) - 1;
+        x: root.start + index * root.pitch;
+        width: root.size;
+        height: 8px;
+        border-radius: Theme.is-dotted ? self.width / 2 : 0;
+        border-width: self.is-hollow ? Theme.hair : 0;
+        border-color: Theme.text;
+        background: self.is-hollow ? Theme.card : index < root.lit ? Theme.meter(root.quota.level) : Theme.track;
+    }
+    if root.marked >= 0: Rectangle {
+        x: root.start + root.marked * root.pitch - 2px;
+        width: root.size + 4px;
+        height: 12px;
+        border-radius: Theme.is-dotted ? self.width / 2 : 0;
+        border-width: Theme.hair;
+        border-color: Theme.text;
+    }
+}
+
 component Quota inherits VerticalLayout {
     in property <Row> quota;
+    in property <int> dots;
     Rectangle {
         height: 1.4 * Theme.number;
         HorizontalLayout {
@@ -116,7 +150,7 @@ component Quota inherits VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 6px;
                 padding-top: (Theme.number - 13px) * 0.72;
-                Label { text: root.quota.label; font-size: max(13px, Theme.small); overflow: elide; }
+                Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: Theme.is-dotted ? 600 : Theme.text-weight; overflow: elide; }
                 if root.quota.delta != "": Label { text: root.quota.delta; }
                 Rectangle { horizontal-stretch: 1; }
             }
@@ -130,12 +164,13 @@ component Quota inherits VerticalLayout {
             }
         }
     }
-    Rectangle { height: Theme.is-ruled ? 1px : 6px; }
-    Meter { quota: root.quota; }
+    Rectangle { height: Theme.is-ruled || Theme.is-dotted ? 1px : 6px; }
+    if !Theme.is-segmented: Meter { quota: root.quota; }
+    if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; }
     HorizontalLayout {
-        padding-top: Theme.is-ruled ? 0 : 5px;
-        Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; horizontal-stretch: 1; overflow: elide; }
-        Label { text: root.quota.reset; color: Theme.muted; }
+        padding-top: Theme.is-ruled || Theme.is-dotted ? 0 : 5px;
+        Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; font-size: Theme.detail; horizontal-stretch: 1; overflow: elide; }
+        Label { text: root.quota.reset; color: Theme.muted; font-size: Theme.detail; }
     }
 }
 
@@ -149,18 +184,20 @@ component Balance inherits HorizontalLayout {
 component ProviderCard inherits Rectangle {
     in property <Card> card;
     in property <length> share;
+    in property <int> dots;
     callback toggled();
     property <bool> is-empty: root.card.empty-title != "";
     // Two large numbers need the room of the padding.
     property <bool> is-tight: Theme.is-ruled && root.card.rows.length > 1 && root.card.history.length == 0;
     height: max(root.share, contents.preferred-height);
-    background: Theme.is-ruled ? transparent : Theme.card;
-    border-radius: Theme.is-ruled ? 0 : 8px;
-    border-width: Theme.is-ruled ? 0 : Theme.hair;
-    border-color: root.card.is-stale ? Theme.warning : Theme.border;
+    background: Theme.is-ruled || Theme.is-open ? transparent : Theme.card;
+    border-radius: Theme.card-radius;
+    border-width: Theme.is-ruled || Theme.is-open ? 0 : Theme.hair;
+    border-color: root.card.is-stale && !Theme.is-prompt && !Theme.is-dotted ? Theme.warning : Theme.border;
     clip: true;
     if Theme.is-ruled: Rectangle { y: 0; height: Theme.hair; background: Theme.line; }
-    if !Theme.is-ruled: Rectangle { x: 0; width: 3px; background: root.card.edge; }
+    if Theme.is-open: Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
+    if !Theme.is-ruled: Rectangle { x: Theme.hair; width: 2px; background: root.card.edge; }
     if root.card.can-open: TouchArea {
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
@@ -171,19 +208,20 @@ component ProviderCard inherits Rectangle {
     }
     contents := VerticalLayout {
         padding: Theme.is-ruled ? 12px : 13px;
-        padding-top: root.is-tight ? 3px : 13px;
+        padding-top: root.is-tight ? 3px : Theme.is-dotted ? 6px : 13px;
         padding-bottom: root.is-tight ? 2px : 13px;
         spacing: root.is-tight ? 1px : 10px;
         heading := HorizontalLayout {
             vertical-stretch: 0;
             spacing: 5px;
+            if Theme.is-prompt: Text { text: "./"; color: Theme.text; font-size: 15px; font-weight: 700; vertical-alignment: center; }
             if root.card.logo.length > 0: Logo { shapes: root.card.logo; size: 17.3px; }
-            Text { text: root.card.name; color: Theme.text; font-size: 15px; font-weight: 700; vertical-alignment: center; min-height: root.card.badge == "" && root.is-tight ? 21px : 22.5px; }
+            Text { text: root.card.name; color: Theme.text; font-size: Theme.is-dotted ? 16px : 15px; font-weight: 700; vertical-alignment: center; min-height: root.card.badge == "" && root.is-tight ? 21px : 22.5px; }
             if root.card.plan != "": HorizontalLayout {
                 padding-left: 7px;
                 padding-top: root.is-tight ? 1.5px : 0;
                 padding-bottom: root.is-tight ? 1.5px : 0;
-                Pill { text: root.card.plan; can-shrink: true; }
+                Pill { text: root.card.plan; can-shrink: true; border-width: Theme.is-open ? 0 : Theme.hair; }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.card.badge != "": Pill { text: root.card.badge; tone: Theme.warning; }
@@ -194,7 +232,7 @@ component ProviderCard inherits Rectangle {
             for quota[index] in root.card.rows: VerticalLayout {
                 padding-top: index > 0 && !root.is-tight ? 10px : 0;
                 if quota.is-balance: Balance { quota: quota; }
-                if !quota.is-balance: Quota { quota: quota; }
+                if !quota.is-balance: Quota { quota: quota; dots: root.dots; }
             }
         }
         if root.is-empty: VerticalLayout {
@@ -239,18 +277,20 @@ component Header inherits Rectangle {
         height: 23.7px;
         alignment: start;
         // The gap of the web widget, which has word-spacing.
-        spacing: 8.5px;
+        spacing: Theme.font == "" ? 8.5px : 13.3px;
+        if Theme.is-prompt: Text { text: ">"; color: Theme.chrome; font-size: 17px; font-weight: 600; vertical-alignment: center; }
         Text { text: "AI"; color: Theme.chrome; font-size: 17px; font-weight: 600; vertical-alignment: center; }
         Text { text: "USAGE"; color: Theme.chrome; font-size: 17px; font-weight: 600; vertical-alignment: center; }
     }
     Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: 2.5px; background: Theme.chrome-muted; }
     Label { x: 11px; y: 30.2px; height: 15.4px; text: root.refreshing ? "REFRESHING" : root.status; color: Theme.chrome-muted; }
+    if Theme.is-header-ruled: Dashes { x: 0; y: parent.height - self.height; tone: Theme.line; }
     if root.has-toggle: Rectangle {
         x: parent.width - 32px - 8px - self.width;
         y: 11px;
         width: 28px;
         height: 28px;
-        border-radius: Theme.is-ruled ? 0 : 8px;
+        border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
         border-width: Theme.hair;
         border-color: Theme.border;
         background: toggle-touch.has-hover ? Theme.track : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
@@ -266,9 +306,9 @@ component Header inherits Rectangle {
         y: 9px;
         width: 32px;
         height: 32px;
-        border-radius: 8px;
+        border-radius: Theme.control-radius;
         border-width: Theme.hair;
-        border-color: Theme.border;
+        border-color: Theme.is-dotted ? Theme.line : Theme.border;
         background: touch.has-hover ? Theme.track : Theme.card;
         accessible-role: button;
         accessible-label: "Settings";
@@ -295,6 +335,8 @@ export component Widget inherits Window {
     in property <[Card]> cards;
     in property <string> status;
     in property <bool> refreshing;
+    // How many blocks or dots a meter has.
+    in property <int> dots: 20;
     in property <bool> has-quote;
     in property <bool> is-quote-on-top;
     in property <QuoteCard> quote;
@@ -332,6 +374,7 @@ export component Widget inherits Window {
     // The surface follows this height; a taller list scrolls.
     out property <length> content-height: max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height);
     background: transparent;
+    default-font-family: Theme.font;
     // Measured before the window has a size.
     quote-probe := Text { visible: false; width: 310px; text: root.quote.text; font-size: root.quote-size; line-height-factor: 1.4; wrap: word-wrap; }
 
@@ -402,6 +445,7 @@ export component Widget inherits Window {
                 for card in root.cards: ProviderCard {
                     card: card;
                     share: root.cards-height * card.weight / root.total-weight;
+                    dots: root.dots;
                     toggled => { root.toggle-card(card.id); }
                 }
             }
@@ -416,7 +460,8 @@ export component Widget inherits Window {
         }
         if Theme.has-footer: VerticalLayout {
             height: root.footer-height;
-            Rectangle { height: Theme.hair; background: Theme.line; }
+            if !Theme.is-prompt: Rectangle { height: Theme.hair; background: Theme.line; }
+            if Theme.is-prompt: Dashes { tone: Theme.line; }
             HorizontalLayout {
                 padding-top: 6px;
                 Label { text: "AI USAGE"; color: Theme.chrome-muted; horizontal-stretch: 1; }

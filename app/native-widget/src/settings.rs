@@ -10,6 +10,7 @@ use quotacore::json::{Object, Value};
 use quotacore::paths::{atomic_json, read_object};
 use quotacore::value::plain_number;
 
+use crate::style::{self, Meter};
 use crate::{look, placement, sizing};
 
 pub const SECTIONS: [&str; 8] = ["Look", "Size & position", "Limits", "Providers", "Quote", "Tray", "Notifications", "History"];
@@ -155,8 +156,8 @@ impl Form<'_> {
     }
 
     fn look(&self) -> Vec<Field> {
-        let theme = look::theme(self.0);
-        let options = look::THEMES.iter().map(|other| {
+        let theme = style::style(self.0);
+        let options = style::THEMES.iter().map(|other| {
             let mut edits = vec![("theme", other.id.into())];
             // A palette belongs to a theme.
             if !look::palettes(self.0, other).iter().any(|(id, _)| Some(id.as_str()) == self.0.text("palette")) {
@@ -176,14 +177,20 @@ impl Form<'_> {
             (name, vec![("palette", id.into()), ("accent", Value::Null), ("background", Value::Null)])
         });
         let palette = Field { label: "Palette".into(), control: Control::Choice { current, options: options.collect() } };
-        vec![
+        let mut fields = vec![
             theme_field,
             palette,
             self.choice("Appearance", "appearance", &[("auto", "Auto"), ("light", "Light"), ("dark", "Dark")]),
             self.choice("Color mode", "colorMode", &[("calm", "Calm"), ("vivid", "Vivid"), ("mono", "Mono")]),
             self.number("Widget opacity", "widgetOpacity", 100.0, 20..=100, "%"),
             self.number("Background opacity", "backgroundOpacity", 100.0, 0..=100, "%"),
-        ]
+        ];
+        if !matches!(theme.meter, Meter::Bar) {
+            let options = style::DOT_COUNTS.map(|count| (count.to_string(), vec![("dotCount", count.into())]));
+            let current = style::dot_count(self.0).to_string();
+            fields.push(Field { label: "Meter segments".into(), control: Control::Choice { current, options: options.into() } });
+        }
+        fields
     }
 
     fn size_and_position(&self, monitors: &[String]) -> Vec<Field> {
@@ -460,7 +467,7 @@ mod tests {
 
     #[test]
     fn values_this_window_does_not_offer_stay_visible() {
-        let settings = object(FULL);
+        let settings = object(FULL).with("theme", "someday");
         let current = |section, label: &str| {
             let field = fields(section, &Object::new(), &settings, &[]).into_iter().find(|field| field.label == label);
             match field.unwrap().control {
@@ -468,7 +475,7 @@ mod tests {
                 _ => String::new(),
             }
         };
-        assert_eq!(current(0, "Theme"), "terminal (shown as System)");
+        assert_eq!(current(0, "Theme"), "someday (shown as System)");
         assert_eq!((current(1, "Position"), current(1, "Size")), ("Free".into(), "3/4 of the screen".into()));
     }
 }

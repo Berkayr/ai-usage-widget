@@ -50,7 +50,7 @@ use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{Card, Outline, Theme, Widget, model, placement, providers, settings, sizing};
+use crate::{Card, Outline, Theme, Widget, model, placement, providers, settings, sizing, style};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -346,6 +346,7 @@ impl State {
         } else {
             self.cards.set_vec(cards);
         }
+        self.widget.set_dots(style::dot_count(&self.settings));
         self.widget.set_history_height(view.height);
         self.widget.set_history_total(view.total.into());
         self.widget.set_has_history_toggle(view.has_toggle);

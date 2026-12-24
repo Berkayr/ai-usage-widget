@@ -6,25 +6,10 @@ use slint::Color;
 
 use crate::Theme;
 use crate::desktop::Desktop;
-
-pub struct ThemeFile {
-    pub id: &'static str,
-    pub name: &'static str,
-    text: &'static str,
-}
-
-pub const THEMES: [ThemeFile; 2] = [
-    ThemeFile { id: "system", name: "System", text: include_str!("../../src/themes/system/theme.json") },
-    ThemeFile { id: "liquid-glass", name: "Clear Glass", text: include_str!("../../src/themes/liquid-glass/theme.json") },
-];
-
-/// The chosen theme, or System for those that are not drawn yet.
-pub fn theme(settings: &Object) -> &'static ThemeFile {
-    THEMES.iter().find(|theme| settings.text("theme") == Some(theme.id)).unwrap_or(&THEMES[0])
-}
+use crate::style::{Meter, Style, style};
 
 /// Names of the palettes by id: those of the theme, never none, then those of the user.
-pub fn palettes(settings: &Object, theme: &ThemeFile) -> Vec<(String, String)> {
+pub fn palettes(settings: &Object, theme: &Style) -> Vec<(String, String)> {
     let manifest = parse(theme.text).unwrap_or(Value::Null);
     let of_theme = manifest.field("palettes").as_object().cloned().unwrap_or_default();
     let mut all: Vec<(String, String)> =
@@ -87,12 +72,17 @@ fn mix(color: Color, other: Color, weight: f32) -> Color {
     )
 }
 
-/// `filter: saturate(.55)`, which calm meters have.
-fn saturate(color: Color) -> Color {
+/// `filter: saturate()` with this amount.
+fn saturate_by(color: Color, amount: f32) -> Color {
     let [red, green, blue] = [color.red(), color.green(), color.blue()].map(f32::from);
-    let gray = 0.45 * (0.213 * red + 0.715 * green + 0.072 * blue);
-    let channel = |value: f32| (gray + 0.55 * value).round() as u8;
+    let gray = (1.0 - amount) * (0.213 * red + 0.715 * green + 0.072 * blue);
+    let channel = |value: f32| (gray + amount * value).round() as u8;
     Color::from_argb_u8(color.alpha(), channel(red), channel(green), channel(blue))
+}
+
+/// What calm meters have.
+fn saturate(color: Color) -> Color {
+    saturate_by(color, 0.55)
 }
 
 fn luminance(color: Color) -> f32 {
@@ -136,6 +126,7 @@ pub struct Look {
     is_dark: bool,
     is_mono: bool,
     is_glass: bool,
+    style: &'static Style,
     text: Color,
     secondary: Color,
     muted: Color,
@@ -150,8 +141,9 @@ pub struct Look {
     ink: [Color; 3],
     meter: [Color; 3],
     edges: [Color; 12],
+    /// Below the dots of a meter.
+    rail: Color,
     pub surface: Surface,
-    name: &'static str,
 }
 
 struct Palette {
@@ -188,8 +180,10 @@ impl Look {
             look.mono(opacity);
         } else if look.is_glass {
             look.glass(is_calm, opacity);
-        } else {
+        } else if look.style.id == "system" {
             look.system(is_calm);
+        } else {
+            look.plain(is_calm);
         }
         look
     }
@@ -208,7 +202,7 @@ impl Look {
 
     /// The colors of the theme. The desktop decides what the settings leave open.
     fn base(settings: &Object, desktop: &Desktop) -> Self {
-        let theme = theme(settings);
+        let theme = style(settings);
         let manifest = parse(theme.text).unwrap_or(Value::Null);
         let is_dark = match settings.text("appearance") {
             Some("dark") => true,
@@ -242,6 +236,7 @@ impl Look {
             is_dark,
             is_mono,
             is_glass: theme.id == "liquid-glass",
+            style: theme,
             text,
             secondary: readable(calm(secondary), card, 5.0),
             muted: readable(calm(muted), card, 5.0),
@@ -255,8 +250,8 @@ impl Look {
             ink,
             meter: ink,
             edges,
-            surface: Surface { fill: background.with_alpha(opacity), radius: 8.0, line: border, glass: None },
-            name: if theme.id == "system" { "SYSTEM" } else { "LIQUID GLASS" },
+            rail: track,
+            surface: Surface { fill: background.with_alpha(opacity), radius: theme.radius, line: border, glass: None },
         }
     }
 
@@ -269,8 +264,29 @@ impl Look {
             (pick(0xcccccc, 0x333333), pick(0xaaaaaa, 0x555555), pick(0xaaaaaa, 0x555555));
         (self.border, self.line) = (pick(0x777777, 0x888888), pick(0x777777, 0x888888));
         (self.ink, self.meter, self.accent) = ([ink; 3], [ink; 3], ink);
-        let radius = if self.is_glass { 22.0 } else { 8.0 };
-        self.surface = Surface { fill: paper.with_alpha(opacity), radius, line: self.border, glass: None };
+        self.rail = self.track;
+        self.surface = Surface { fill: paper.with_alpha(opacity), radius: self.style.radius, line: self.border, glass: None };
+    }
+
+    /// Themes that take all their colors from the palette.
+    fn plain(&mut self, is_calm: bool) {
+        let filter = |color| saturate_by(color, if is_calm { 0.55 } else { 1.5 });
+        if is_calm {
+            self.accent = self.text;
+        }
+        if self.style.is_prompt {
+            (self.border, self.line, self.surface.line) = (self.accent, self.accent, self.accent);
+        }
+        if let Meter::Dots = self.style.meter {
+            self.border = mix(self.secondary, self.border, 0.55);
+            self.rail = filter(mix(self.secondary, self.card, 0.22));
+            self.track = mix(self.secondary, self.card, 0.38);
+        }
+        // Calm meters let the card shine through, but dots only where nothing is wrong.
+        let is_faint = |level: usize| is_calm && (level == 0 || !matches!(self.style.meter, Meter::Dots));
+        let opacity = [0, 1, 2].map(|level| if is_faint(level) { 0.85 } else { 1.0 });
+        self.meter = std::array::from_fn(|level| filter(mix(self.ink[level], self.card, opacity[level])));
+        self.track = filter(self.track);
     }
 
     fn system(&mut self, is_calm: bool) {
@@ -358,7 +374,16 @@ impl Look {
         theme.set_meter_normal(self.meter[0]);
         theme.set_meter_warning(self.meter[1]);
         theme.set_meter_danger(self.meter[2]);
-        theme.set_name(self.name.into());
+        theme.set_name(self.style.id.replace('-', " ").to_uppercase().into());
+        theme.set_font(if self.style.is_mono_font { "JetBrains Mono" } else { "" }.into());
+        theme.set_card_radius(self.style.card_radius);
+        theme.set_is_prompt(self.style.is_prompt);
+        theme.set_is_open(self.style.is_open);
+        theme.set_is_header_ruled(self.style.is_header_ruled);
+        theme.set_is_segmented(!matches!(self.style.meter, Meter::Bar));
+        theme.set_is_dotted(matches!(self.style.meter, Meter::Dots));
+        theme.set_is_mono(self.is_mono);
+        theme.set_rail(self.rail);
         theme.set_is_ruled(self.is_glass);
         theme.set_has_gloss(self.is_glass && !self.is_mono);
         theme.set_has_footer(!self.is_glass);
