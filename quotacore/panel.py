@@ -80,9 +80,11 @@ def _provider_lines(provider, windows, snapshot, now, local_reset):
             details.append(f"limit in {_duration(minutes)}")
         label = single_line(window.get("label")) or KINDS.get(window.get("kind"), "Quota")
         yield label, used, quota_percent(used, estimated), details
-    # Balances only make sense for accounts without quota windows.
-    if not provider.get("windows") and provider.get("state") in ("OK", "STALE"):
+    if provider.get("state") in ("OK", "STALE"):
         for row in project_limit_meters({**provider, "limit_meters": []}, now=now.isoformat()):
+            # A window already drew its row, and the projection folds its credits into it.
+            if "source_window_id" in row:
+                continue
             yield single_line(row["label"]) or "Balance", None, "", [_amount(row, row["unit"]).strip()]
 
 
@@ -101,8 +103,7 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
     # Pool choices are stored under real pool names, so filter before names are hidden.
     chosen = [dict(provider,
                    windows=[row for row in _objects(provider.get("windows")) if visible(provider, row)],
-                   meters=[row for row in _objects(provider.get("meters")) if visible(provider, row)]
-                   if not provider.get("windows") else [])
+                   meters=[row for row in _objects(provider.get("meters")) if visible(provider, row)])
               for provider, _ in _provider_rows(snapshot)]
     if setting_enabled(settings, "privacy", "hide_account"):
         chosen = private_snapshot({"providers": chosen})["providers"]

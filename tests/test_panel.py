@@ -153,6 +153,22 @@ class PanelTests(unittest.TestCase):
         self.assertRegex(self.panel(), r"Credit balance +12\.48 USD remaining")
         self.assertIn("12.48 USD", self.panel(width=16))
 
+    def test_credits_without_a_percentage_stay_beside_percentage_quotas(self):
+        premium = window("premium", "monthly", "Premium", 25, 90)
+        chat = {"id": "chat-credits", "label": "Chat", "unit": "credits", "used": 4, "limit": 10, "remaining": 6}
+        self.providers = [{"id": "copilot", "label": "GitHub Copilot", "state": "OK", "windows": [premium],
+                           "meters": [{"id": "premium-credits", "label": "Premium", "unit": "credits", "used": 25,
+                                       "limit": 100}, chat]}]
+        text = self.panel()
+        self.assertRegex(text, r"Premium .* 25%")
+        self.assertRegex(text, r"Chat +4 credits of 10 credits used")
+        self.assertEqual(text.count("Premium"), 1)
+        self.assertNotIn("Chat", self.settings(limitVisibility={"copilot/main": False}))
+        self.providers[0]["windows"].append(window("chat", "monthly", "Chat", 40, 90))
+        text = self.panel()
+        self.assertEqual((text.count("Premium"), text.count("Chat")), (1, 1))
+        self.assertIn("40%", text)
+
     def test_bars_keep_started_and_unfinished_quotas_distinct(self):
         for used, filled in ((0, 0), (.4, 1), (50, 10), (99.6, 19), (100, 20)):
             with self.subTest(used=used):
