@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 
 pub mod codex_history;
+pub mod collector;
 pub mod config;
 pub mod console;
 pub mod desktop_notification;
@@ -21,6 +22,7 @@ pub mod providers;
 pub mod quota_history;
 pub mod samples;
 pub mod schema;
+pub mod service_status;
 pub mod time;
 pub mod value;
 
