@@ -93,6 +93,7 @@ Older application versions discard `widgets` when saving the settings file.
 | `showPaceMarker` | `true` | Mark the share of the quota window that has elapsed on meters with room. |
 | `showPaceDelta` | `false` | Show percentage points ahead of or behind even pace beside the reset countdown on wide Portrait and Landscape cards. |
 | `localResetTime` | `false` | Show when each quota resets as a local clock time, with the weekday or date when it is not today, instead of a countdown. The widget format follows the system locale. Also applies to secondary limits in the tray popup, which always includes the primary limit's countdown and local reset time, and to the terminal panel (`status --panel` / `--watch`), which shows the numeric date and UTC offset. |
+| `nativeCollector` | `true` | Linux: collect usage inside the app. When `false`, the app starts the Python collector for each refresh. Both read and write the same files. |
 | `limitVisibility` | `{}` | Per-pool overrides keyed as `<provider>/<pool>` (`true` to show, `false` to hide, absent for automatic); non-boolean values are ignored. |
 | `separatePools` | `false` | Show each visible non-main pool as its own card next to its base provider. |
 | `linux` | See below | Linux layer-shell controls; hidden when unsupported. |
@@ -169,7 +170,7 @@ before editing the choices again. Settings shows **Saving…** while applying
 provider and log-reading changes. If Settings cannot read the provider
 configuration, provider and log-reading controls stay unavailable until you
 reopen Settings and the read succeeds. **Settings → About** shows the result
-of the Python diagnostics check, including any error. It also shows the app
+of the collector diagnostics check, including any error. It also shows the app
 version and has buttons to open the project or report an issue in your browser.
 
 Linux data: `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Linux config: `$XDG_CONFIG_HOME/quotacore` or `~/.config/quotacore`. On Windows both use `%LOCALAPPDATA%/quotacore`. `QUOTACORE_HOME` overrides both for the collector and the shared snapshot location for the widget.

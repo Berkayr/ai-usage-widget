@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 mod snapshot_watch;
 mod display_privacy;
 mod collector;
+#[cfg(target_os = "linux")]
+mod native;
 mod history_export;
 mod notifications;
 mod runtime;
@@ -59,6 +61,7 @@ pub(crate) struct Settings {
     #[serde(rename="showPaceMarker")] show_pace_marker: bool,
     #[serde(rename="showPaceDelta")] show_pace_delta: bool,
     #[serde(rename="localResetTime")] local_reset_time: bool,
+    #[serde(rename="nativeCollector")] native_collector: bool,
     #[serde(rename="reactorMotion")] reactor_motion: bool, #[serde(rename="quoteEnabled")] quote_enabled: bool, #[serde(rename="quoteMode")] quote_mode: String, #[serde(default="default_quote_position", rename="quotePosition")] quote_position: String, #[serde(rename="quoteNavigation")] quote_navigation: bool, #[serde(default, rename="providerColors")] provider_colors: std::collections::BTreeMap<String,String>, #[serde(default, rename="widgetProviders")] widget_providers: Option<Vec<String>>, #[serde(default, rename="providerPreview")] provider_preview: Option<Vec<String>>, #[serde(default, rename="placementEditing")] placement_editing: bool, theme: String, #[serde(default, rename="stripLayoutVersion", skip_serializing_if="is_zero_layout_version")] strip_layout_version: u8, #[serde(default)] shape: Shape, #[serde(rename="colorMode")] color_mode: String, #[serde(rename="dotCount")] dot_count: u8, #[serde(default, rename="matchPhysicalSize")] match_physical_size: bool, #[serde(rename="accentEdge")] accent_edge: String, #[serde(default="default_fit_height", rename="lockPosition")] lock_position: bool, #[serde(default)] placement: placement::Placement, #[cfg(target_os = "linux")] #[serde(default)] linux: linux::Options, #[cfg(not(target_os = "linux"))] #[serde(default="default_linux_options")] linux: serde_json::Value, #[serde(default="default_auto")] appearance: String, palette: String, accent: Option<String>, background: Option<String>, #[serde(rename="widgetOpacity")] widget_opacity: u8, #[serde(rename="backgroundOpacity")] background_opacity: u8, #[serde(default="default_fit_height")] #[serde(rename="fitHeight")] fit_height: bool, #[serde(default="default_scale", deserialize_with="deserialize_scale")] scale: f64, #[serde(default, rename="sizePreset")] size_preset: Option<String>, #[serde(default, rename="fineTune")] fine_tune: Option<f64>, #[serde(default="default_position")] position: String, #[serde(default, rename="showExtraWindows")] show_extra_windows: bool, #[serde(default, rename="limitVisibility", deserialize_with="deserialize_limit_visibility")] limit_visibility: std::collections::BTreeMap<String, bool>, #[serde(default, rename="separatePools")] separate_pools: bool, #[serde(default)] taskbar: TaskbarSettings }
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -101,7 +104,7 @@ fn deserialize_limit_visibility<'de, D: serde::Deserializer<'de>>(deserializer: 
 #[serde(default, rename_all="camelCase")]
 struct HistorySettings { history_enabled: bool, history_mode: String, history_cost: bool, history_models: bool, history_heatmap: bool, history_machines: bool, history_panel_open: bool, history_panel_layout: String }
 impl Default for HistorySettings { fn default() -> Self { Self { history_enabled:true, history_mode:"card".into(), history_cost:true, history_models:true, history_heatmap:true, history_machines:false, history_panel_open:false, history_panel_layout:"stacked".into() } } }
-impl Default for Settings { fn default() -> Self { Self { tray: Default::default(), notifications: Default::default(), status_badge: Default::default(), privacy: Default::default(), widgets: vec![], strip_layout_version: 0, history: HistorySettings::default(), user_palettes: vec![], palette_load_error: None, size_mode: "fixed".into(), fit_fraction: 1., fit_fine_tune: 100., reserved_top: None, reserved_bottom: None, provider_order: vec![], hidden_providers: vec![], featured_provider: None, featured_position: None, reactor_motion: false, quote_enabled: false, quote_mode: "qotd".into(), quote_position: default_quote_position(), quote_navigation: true, provider_colors: Default::default(), widget_providers: None, provider_preview: None, placement_editing: false, theme: "system".into(), shape: Shape::default(), color_mode: "calm".into(), dot_count: 20, match_physical_size: false, accent_edge: "off".into(), lock_position: true, placement: Default::default(), #[cfg(target_os = "linux")] linux: linux::Options::default(), #[cfg(not(target_os = "linux"))] linux: default_linux_options(), appearance: default_auto(), palette: "signal-orange".into(), accent: None, background: None, widget_opacity: 100, background_opacity: 100, fit_height: true, scale: 100.0, size_preset: None, fine_tune: None, position: "Top right".into(), show_extra_windows: false, show_forecast: true, show_pace_marker: true, show_pace_delta: false, local_reset_time: false, limit_visibility: Default::default(), separate_pools: false, taskbar: TaskbarSettings::default() } } }
+impl Default for Settings { fn default() -> Self { Self { tray: Default::default(), notifications: Default::default(), status_badge: Default::default(), privacy: Default::default(), widgets: vec![], strip_layout_version: 0, history: HistorySettings::default(), user_palettes: vec![], palette_load_error: None, size_mode: "fixed".into(), fit_fraction: 1., fit_fine_tune: 100., reserved_top: None, reserved_bottom: None, provider_order: vec![], hidden_providers: vec![], featured_provider: None, featured_position: None, reactor_motion: false, quote_enabled: false, quote_mode: "qotd".into(), quote_position: default_quote_position(), quote_navigation: true, provider_colors: Default::default(), widget_providers: None, provider_preview: None, placement_editing: false, theme: "system".into(), shape: Shape::default(), color_mode: "calm".into(), dot_count: 20, match_physical_size: false, accent_edge: "off".into(), lock_position: true, placement: Default::default(), #[cfg(target_os = "linux")] linux: linux::Options::default(), #[cfg(not(target_os = "linux"))] linux: default_linux_options(), appearance: default_auto(), palette: "signal-orange".into(), accent: None, background: None, widget_opacity: 100, background_opacity: 100, fit_height: true, scale: 100.0, size_preset: None, fine_tune: None, position: "Top right".into(), show_extra_windows: false, show_forecast: true, show_pace_marker: true, show_pace_delta: false, local_reset_time: false, native_collector: true, limit_visibility: Default::default(), separate_pools: false, taskbar: TaskbarSettings::default() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all="camelCase")]
 struct TaskbarSettings { enabled: bool, providers: Vec<String>, window: String, show_bars: bool, offset_x: i32, style: String, theme: String, color_mode: String, dot_count: u8 }
@@ -171,8 +174,17 @@ fn collector_command(operation: &str, extra: &[String]) -> Result<std::process::
     }
     Ok(command)
 }
+/// Run a collector operation in this process or, when that is turned off or unavailable, with Python.
+fn collector_output(operation: &str, extra: &[String], timeout: u64, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let deadline = Duration::from_secs(timeout);
+    #[cfg(target_os = "linux")]
+    if native::is_enabled() {
+        return native::run(operation, extra, deadline, input);
+    }
+    collector::run_with_input(collector_command(operation, extra)?, deadline, input)
+}
 fn collector(operation: &str, extra: &[String]) -> Result<Value, String> {
-    let bytes = collector::run(collector_command(operation, extra)?, Duration::from_secs(COLLECTOR_TIMEOUT))?;
+    let bytes = collector_output(operation, extra, COLLECTOR_TIMEOUT, None)?;
     if bytes.is_empty() { Ok(Value::Null) } else { serde_json::from_slice(&bytes).map_err(|_| "Collector returned invalid JSON".into()) }
 }
 #[tauri::command]
@@ -771,6 +783,8 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     host_webkit::select();
     normalize_state_override();
+    #[cfg(target_os = "linux")]
+    native::prepare();
     tauri::Builder::default().invoke_handler(tauri::generate_handler![snapshot_rendered,open_service_status,open_project_page,get_quote,get_queue,get_runtime_diagnostics,notifications::get_webhook_status,notifications::save_webhook_url,notifications::send_test_notification,get_snapshot,refresh_now,get_provider_config,configure_providers,set_local_history,export_history,set_reset_grants,widgets::load_settings,widgets::save_settings,save_window_state,get_monitor_scale,fit_window_height,resize_widget,snap_window,set_autostart,get_autostart,get_desktop_info,set_linux_focus,get_linux_hint,settings_window::open_settings,settings_window::finish_settings,settings_window::settings_open,settings_window::save_history_panel,settings_window::preview_settings,tray::get_tray_settings,tray::resize_popup,tray::close_popup,tray::show_widget,placement::get_placement_monitors,placement::capture_position]).on_page_load(|webview,payload| { #[cfg(target_os="linux")] if widgets::id_from_label(webview.label()).is_ok() && payload.event()==tauri::webview::PageLoadEvent::Finished { let _=webview.eval(linux::SCRIPT); } }).setup(|app| { migration::run(); configure_python(app); settings_window::initialize(); let window=widgets::build(app.handle(), widgets::MAIN_ID)?; initialize_widget(&window)?; widgets::sync(app.handle().clone()); placement::watch(app.handle().clone()); tray::start(app.handle()); #[cfg(debug_assertions)] settings_window::start_soak(app.handle().clone()); #[cfg(windows)] taskbar::start(app.handle().clone()); start_background(app.handle().clone()); Ok(()) }).run(tauri::generate_context!()).expect("error while running AI Usage");
 }
 
@@ -1008,6 +1022,7 @@ mod settings_tests {
         assert!(legacy.show_pace_marker);
         assert!(!legacy.show_pace_delta);
         assert!(!legacy.local_reset_time);
+        assert!(legacy.native_collector);
     }
 
     #[test]

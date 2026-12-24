@@ -1,7 +1,10 @@
 # AI Usage architecture
 
-The Python `quotacore` collector converts provider-specific data into a shared
-JSON snapshot. The Tauri desktop app reads that snapshot and sends it to the
+The `quotacore` collector converts provider-specific data into a shared JSON
+snapshot. It exists twice: the Python package, and a Rust crate in
+`app/src-tauri/core` with the same commands, files and output. On Linux the
+desktop app runs the Rust crate in its own process unless `nativeCollector` is
+`false`; on Windows it starts the Python package. The Tauri desktop app reads that snapshot and sends it to the
 widget and Settings webviews. Linux panel integrations can read the same data
 through `quotacore bar` while the desktop app or a daemon writes snapshots.
 
@@ -41,9 +44,8 @@ flowchart LR
 ## Settings and diagnostics commands
 
 Tauri runs `get_provider_config`, `configure_providers`, `set_local_history`,
-and `get_runtime_diagnostics` as async commands. Collector process startup
-and waiting run on blocking workers, so the desktop event loop remains
-available while Python runs. The three provider configuration commands share
+and `get_runtime_diagnostics` as async commands. Collection runs on blocking
+workers, so the desktop event loop remains available meanwhile. The three provider configuration commands share
 a lock acquired on a worker to serialize desktop reads and writes. Runtime
 diagnostics do not take that lock.
 

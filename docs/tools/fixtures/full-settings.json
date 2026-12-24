@@ -86,6 +86,7 @@
   "showPaceMarker": false,
   "showPaceDelta": true,
   "localResetTime": true,
+  "nativeCollector": false,
   "limitVisibility": {
     "gemini/claude-and-gpt-models": true
   },

@@ -104,6 +104,7 @@ const descriptions = {
   'show-pace-marker':'Mark how much quota would be used at an even pace.',
   'show-pace-delta':'Show the difference from an even pace on wide Portrait and Landscape cards.',
   'local-reset-time':'Show the clock time and day of each reset instead of a countdown.',
+  'native-collector':'Collect usage inside the app. When off, the app starts Python for each refresh.',
   'separate-pools':'Give each visible additional pool its own provider card.',
   'quote-enabled':'Fetch a daily quote when enabled; see the privacy note below.',
   'quote-position':'Place the quote above or below usage.',

@@ -26,6 +26,7 @@ dependencies = [
  "gtk",
  "libloading",
  "notify",
+ "quotacore",
  "serde",
  "serde_json",
  "tauri",

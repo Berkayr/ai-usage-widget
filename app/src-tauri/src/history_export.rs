@@ -3,14 +3,13 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::Duration,
 };
 
 use chrono::{Local, NaiveDate};
 use serde_json::{json, Value};
 use tauri::WebviewWindow;
 
-use crate::{collector, collector_command, private_write, settings_path, COLLECTOR_TIMEOUT};
+use crate::{collector_output, private_write, settings_path, COLLECTOR_TIMEOUT};
 
 static EXPORT: Mutex<()> = Mutex::new(());
 
@@ -57,12 +56,9 @@ pub(super) fn save(window: &WebviewWindow, format: &str) -> Result<Value, String
     save_selected(
         selected,
         |path| {
-            let mut command = collector_command(
-                "history",
-                &["--export".into(), format.into(), "--out".into()],
-            )?;
-            command.arg(path);
-            collector::run(command, Duration::from_secs(COLLECTOR_TIMEOUT)).map(|_| ())
+            let path = path.to_str().ok_or("Choose a folder with a valid Unicode name")?;
+            let extra = ["--export", format, "--out", path].map(String::from);
+            collector_output("history", &extra, COLLECTOR_TIMEOUT, None).map(|_| ())
         },
         |folder| {
             if let Ok(bytes) = serde_json::to_vec(folder.as_os_str()) {

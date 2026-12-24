@@ -3,7 +3,6 @@ use serde_json::Value;
 use std::{
     sync::{mpsc, OnceLock},
     thread,
-    time::Duration,
 };
 use tauri::WebviewWindow;
 
@@ -57,8 +56,7 @@ enum WebhookFormat {
 
 fn notify(args: &[&str], input: Option<Vec<u8>>, timeout: u64) -> Result<Value, String> {
     let extra: Vec<_> = args.iter().map(|arg| (*arg).into()).collect();
-    let command = super::collector_command("notify", &extra)?;
-    let bytes = super::collector::run_with_input(command, Duration::from_secs(timeout), input)?;
+    let bytes = super::collector_output("notify", &extra, timeout, input)?;
     serde_json::from_slice(&bytes).map_err(|_| "Notification result unavailable".into())
 }
 

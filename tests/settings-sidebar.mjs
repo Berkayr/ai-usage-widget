@@ -382,7 +382,7 @@ test('Settings sidebar browser behavior', async t => {
     notifications:['notify-enabled','notify-test','webhook-url','webhook-status'],
     queue:['queue-refresh','queue-status','queue-next','queue-jobs'],
     taskbar:['taskbar-enabled','taskbar-style','taskbar-theme','taskbar-window','taskbar-bars'],
-    about:['runtime-diagnostics','app-version','data-folder']
+    about:['runtime-diagnostics','native-collector','app-version','data-folder']
   };
   assert.deepEqual(await b.evaluate(`Object.entries(${JSON.stringify(destinations)}).flatMap(([category, ids]) => ids.filter(id => !document.getElementById(id)?.closest('#category-' + category)))`), [], 'Control destination inventory');
   assert.equal(await b.evaluate(`new Set([...document.querySelectorAll('[id]')].map(el => el.id)).size === document.querySelectorAll('[id]').length`), true, 'Unique IDs');

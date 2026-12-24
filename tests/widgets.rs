@@ -52,7 +52,7 @@ fn legacy_fixture_adds_new_defaults_and_preserves_other_bytes_and_omits_empty_wi
         .replace("\"historyEnabled\"",
             "\"status_badge\": {\n    \"enabled\": false\n  },\n  \"privacy\": {\n    \"hide_account\": false\n  },\n  \"historyEnabled\"")
         .replace("\"historyPanelOpen\": false,", "\"historyPanelOpen\": false,\n  \"historyPanelLayout\": \"stacked\",")
-        .replace("\"featuredPosition\": \"top\",", "\"featuredPosition\": \"top\",\n  \"showForecast\": true,\n  \"showPaceMarker\": true,\n  \"showPaceDelta\": false,\n  \"localResetTime\": false,")
+        .replace("\"featuredPosition\": \"top\",", "\"featuredPosition\": \"top\",\n  \"showForecast\": true,\n  \"showPaceMarker\": true,\n  \"showPaceDelta\": false,\n  \"localResetTime\": false,\n  \"nativeCollector\": true,")
         .replace("\"showExtraWindows\": true,", "\"showExtraWindows\": true,\n  \"limitVisibility\": {},\n  \"separatePools\": false,");
     assert_eq!(serde_json::to_vec_pretty(&settings).unwrap(), expected.as_bytes());
     let mut with_empty: Value = serde_json::from_slice(bytes).unwrap();

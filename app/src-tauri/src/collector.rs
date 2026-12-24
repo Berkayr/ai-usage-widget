@@ -42,6 +42,17 @@ impl Drop for ProcessTree {
     }
 }
 
+/// Accept the output of a finished collection.
+pub(super) fn accept(code: Option<i32>, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if bytes.len() as u64 > MAX_OUTPUT { return Err("Collector output exceeds 1 MiB".into()); }
+    match code {
+        Some(0) => Ok(bytes),
+        // quotacore reserves exit code 3 for unreadable provider configuration.
+        Some(3) => Err("Unable to read provider settings. Check config.json and its permissions.".into()),
+        _ => Err("Collector failed; run quotacore doctor for local diagnostics".into()),
+    }
+}
+
 pub(super) fn run(command: Command, deadline: Duration) -> Result<Vec<u8>, String> {
     run_with_input(command, deadline, None)
 }
@@ -84,12 +95,7 @@ pub(super) fn run_with_input(mut command: Command, deadline: Duration, input: Op
     let (result, bytes) = receiver.recv_timeout(remaining.min(Duration::from_secs(1)))
         .map_err(|_| "Collector output timed out")?;
     result.map_err(|_| "Collector output unavailable")?;
-    if bytes.len() as u64 > MAX_OUTPUT { return Err("Collector output exceeds 1 MiB".into()); }
-    // quotacore reserves exit code 3 for unreadable provider configuration.
-    if status.code() == Some(3) {
-        return Err("Unable to read provider settings. Check config.json and its permissions.".into());
-    }
-    if !status.success() { return Err("Collector failed; run quotacore doctor for local diagnostics".into()); }
+    let bytes = accept(status.code(), bytes)?;
     if let Some(input) = input {
         input.join().map_err(|_| "Collector input unavailable")?
             .map_err(|_| "Collector input unavailable")?;

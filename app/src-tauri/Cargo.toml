@@ -37,6 +37,7 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_Win
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+quotacore = { path = "core" }
 # Already used by Tauri/Wry; matching the existing lockfile version.
 webkit2gtk = { version = "3", features = ["v2_40"] }
 libloading = "0.9"
@@ -45,5 +46,5 @@ libloading = "0.9"
 opt-level = "z"
 lto = true
 codegen-units = 1
-panic = "abort"
+# A panic while collecting must not close the widget, so it unwinds and ends only that thread.
 strip = true

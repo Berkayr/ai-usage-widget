@@ -11,7 +11,8 @@ export const settingsMarkup = `
     </fieldset>
     <fieldset>
       <legend>About / Diagnostics</legend>
-      <p id="runtime-diagnostics" class="setting-note" role="status">Python diagnostics available in the desktop app.</p>
+      <p id="runtime-diagnostics" class="setting-note" role="status">Collector diagnostics are available in the desktop app.</p>
+      <label class="toggle-setting" id="native-collector-row">Built-in collector<input id="native-collector" type="checkbox"></label>
     </fieldset>
     <fieldset class="theme-section">
       <legend class="sr-only">Choose a theme</legend>

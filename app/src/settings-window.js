@@ -101,6 +101,7 @@ export const defaults = {
   showPaceMarker : true,
   showPaceDelta : false,
   localResetTime : false,
+  nativeCollector : true,
   limitVisibility : {},
   separatePools : false,
   notifications : {
@@ -1055,6 +1056,7 @@ export const bindings = {
   'show-pace-marker' : 'showPaceMarker',
   'show-pace-delta' : 'showPaceDelta',
   'local-reset-time' : 'localResetTime',
+  'native-collector' : 'nativeCollector',
   'separate-pools' : 'separatePools',
   'notify-enabled': 'notifications.enabled',
   'notify-threshold': 'notifications.threshold',
@@ -1747,6 +1749,7 @@ async function readSession() {
   $('#start-at-login').disabled = !autostartAvailable;
   if(sample){ $('#desktop-layer').hidden=false; $('#desktop-layer-unavailable').hidden=true; }
   $('#linux-settings').hidden = desktopPlatform !== 'linux';
+  $('#native-collector-row').hidden = desktopPlatform !== 'linux';
   navigation.platform(desktopPlatform, queueAvailable);
   $('#data-folder').textContent = 'Data folder: ' + (desktopPlatform === 'windows'
       ? '%LOCALAPPDATA%\\quotacore' : '$XDG_STATE_HOME/quotacore (default ~/.local/state/quotacore)') +
@@ -1817,14 +1820,14 @@ try {
                                                 ? savePosition()
                                                 : cancelPlacement()));
     const diagnostics = $('#runtime-diagnostics');
-    diagnostics.textContent = 'Loading Python diagnostics…';
+    diagnostics.textContent = 'Loading collector diagnostics…';
     invoke('get_runtime_diagnostics')
         .then(value => {
-          diagnostics.textContent = `Python ${
-              value.paths.python_version} (${value.paths.runtime_source})`;
+          const {python_version: version, runtime_source: source} = value.paths;
+          diagnostics.textContent = source === 'native' ? `Built-in collector ${version}` : `Python ${version} (${source})`;
         })
         .catch(e => {
-          diagnostics.textContent = `Python diagnostics unavailable: ${errorText(e)}`;
+          diagnostics.textContent = `Collector diagnostics unavailable: ${errorText(e)}`;
         });
   }
 } catch (e) {
