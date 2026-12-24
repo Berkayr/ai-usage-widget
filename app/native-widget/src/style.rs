@@ -57,6 +57,10 @@ pub struct Style {
     pub is_glyph: bool,
     /// Each quota is a strip of its own, and cards have no box.
     pub is_strip: bool,
+    /// Rings around the main value stand beside the quotas.
+    pub is_ringed: bool,
+    /// A screen with scan lines, and brackets at the corners of the cards.
+    pub is_hud: bool,
 }
 
 impl Style {
@@ -91,9 +95,11 @@ const SYSTEM: Style = Style {
     is_brutal: false,
     is_glyph: false,
     is_strip: false,
+    is_ringed: false,
+    is_hud: false,
 };
 
-pub const THEMES: [Style; 15] = [
+pub const THEMES: [Style; 17] = [
     SYSTEM,
     Style {
         id: "liquid-glass",
@@ -228,6 +234,28 @@ pub const THEMES: [Style; 15] = [
         font: MONO,
         meter: Meter::Blocks { gap: 1.0, height: 5.0, radius: 1.0 },
         is_strip: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "circular-rings",
+        name: "Circular Rings",
+        text: include_str!("../../src/themes/circular-rings/theme.json"),
+        radius: 18.0,
+        card_radius: 14.0,
+        font: SANS,
+        meter: Meter::Blocks { gap: 2.0, height: 6.0, radius: 3.0 },
+        is_ringed: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "reactor",
+        name: "Reactor",
+        text: include_str!("../../src/themes/reactor/theme.json"),
+        radius: 4.0,
+        card_radius: 0.0,
+        font: MONO,
+        meter: Meter::Blocks { gap: 2.0, height: 7.0, radius: 0.0 },
+        is_hud: true,
         ..SYSTEM
     },
 ];

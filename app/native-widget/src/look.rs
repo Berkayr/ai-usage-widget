@@ -115,6 +115,8 @@ pub struct Surface {
     pub thickness: f32,
     pub glass: Option<Glass>,
     pub curtain: Option<Lights>,
+    /// The color of light on a screen with scan lines.
+    pub screen: Option<Color>,
 }
 
 /// What the northern lights of the Aurora theme depend on.
@@ -209,7 +211,7 @@ impl Look {
             look.mono(1.0);
         }
         let fill = look.surface.fill.with_alpha(1.0);
-        look.surface = Surface { fill, radius: 16.0, line: look.border, thickness: 1.0, glass: None, curtain: None };
+        look.surface = Surface { fill, radius: 16.0, line: look.border, thickness: 1.0, glass: None, ..Surface::default() };
         look
     }
 
@@ -272,7 +274,7 @@ impl Look {
                 line: border,
                 glass: None,
                 thickness: 1.0,
-                curtain: None,
+                ..Surface::default()
             },
         }
     }
@@ -293,7 +295,7 @@ impl Look {
             line: self.border,
             thickness: 1.0,
             glass: None,
-            curtain: None,
+            ..Surface::default()
         };
     }
 
@@ -327,6 +329,12 @@ impl Look {
         }
         if self.style.is_glyph {
             self.edges = [self.text; 12];
+        }
+        if self.style.is_hud {
+            self.track = self.track.with_alpha(0.85);
+            self.line = mix(self.accent, self.border, 0.5);
+            self.surface.line = mix(self.accent, self.border, 0.55);
+            self.surface.screen = Some(self.accent);
         }
         if self.style.is_aurora {
             self.aurora(is_calm);
@@ -402,7 +410,7 @@ impl Look {
         self.ink = self.ink.map(|ink| mix(ink, self.text, weight));
         (self.muted, self.chrome, self.chrome_muted) = (self.secondary, self.text, self.secondary);
         let glass = Glass { sweep: translucent(0xffffff, sweep), rim };
-        self.surface = Surface { fill, radius: 22.0, line: self.line, thickness: 1.0, glass: Some(glass), curtain: None };
+        self.surface = Surface { fill, radius: 22.0, line: self.line, thickness: 1.0, glass: Some(glass), ..Surface::default() };
     }
 
     /// The color that tells this provider apart.
@@ -473,6 +481,8 @@ impl Look {
         theme.set_is_brutal(self.style.is_brutal);
         theme.set_is_glyph(self.style.is_glyph);
         theme.set_is_strip(self.style.is_strip);
+        theme.set_is_ringed(self.style.is_ringed);
+        theme.set_is_hud(self.style.is_hud);
         if let Meter::Blocks { gap, height, radius } = self.style.meter {
             theme.set_block_gap(gap);
             theme.set_block_height(height);
@@ -491,7 +501,7 @@ impl Look {
             Style { is_table: true, .. } | Style { is_strip: true, .. } => 0.75,
             Style { is_brutal: true, .. } => 1.1,
             Style { is_glyph: true, .. } => 1.8,
-            Style { is_banded: true, .. } | Style { is_aurora: true, .. } => 0.8,
+            Style { is_banded: true, .. } | Style { is_aurora: true, .. } | Style { is_ringed: true, .. } => 0.8,
             _ => 1.0,
         });
         theme.set_number_weight(match self.style {
@@ -499,12 +509,13 @@ impl Look {
             Style { is_soft: true, .. } | Style { is_aurora: true, .. } => 500,
             Style { is_brutal: true, .. } => 900,
             Style { is_glyph: true, .. } => 400,
+            Style { is_ringed: true, .. } | Style { is_hud: true, .. } => 700,
             Style { is_round: true, .. } | Style { is_banded: true, .. } | Style { is_strip: true, .. } => 700,
             _ => 600,
         });
         theme.set_number_spacing(match self.style {
             _ if self.is_glass => -0.045,
-            Style { is_brutal: true, .. } => -0.02,
+            Style { is_brutal: true, .. } | Style { is_hud: true, .. } => -0.02,
             _ => 0.0,
         });
         theme.set_text_weight(if self.is_glass { 500 } else { 400 });

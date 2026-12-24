@@ -167,6 +167,17 @@ fn quota_row(provider: &Object, window: &Object, settings: &Object, now: Stamp) 
     }
 }
 
+/// The windows as rings from the outside in, the session first.
+fn rings(provider: &Object, settings: &Object, now: Stamp) -> Vec<Row> {
+    let mut windows: Vec<&Object> = provider.field("windows").objects().collect();
+    windows.sort_by_key(|window| match window.text("kind") {
+        Some("session") => 0,
+        Some("weekly") => 1,
+        _ => 2,
+    });
+    windows.into_iter().take(4).map(|window| quota_row(provider, window, settings, now)).collect()
+}
+
 fn balance_row(meter: &Object) -> Option<Row> {
     let (key, amount) = ["remaining", "used", "limit"].iter().find_map(|key| Some((*key, plain_number(meter.field(key))?)))?;
     let unit = meter.text("unit").unwrap_or_default();
@@ -242,6 +253,7 @@ pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -
             tint: look.tint(place.unwrap_or(index)),
             is_stale,
             rows: ModelRc::new(VecModel::from(rows)),
+            rings: ModelRc::new(VecModel::from(rings(provider, settings, now))),
             empty_title,
             empty_detail,
             id: provider.text("id").unwrap_or_default().into(),
@@ -285,6 +297,12 @@ mod tests {
         );
         assert_eq!((rows[1].level, rows[1].limit.as_str(), rows[1].reset.as_str()), (1, "", "1d 14h"));
         assert_eq!(cards[1].badge, "STALE");
+        let gemini = cards.iter().find(|card| card.name == "Gemini").unwrap();
+        let labels = |rows: &ModelRc<Row>| rows.iter().map(|row| row.label.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            (labels(&gemini.rows), labels(&gemini.rings)),
+            (vec!["Weekly".into(), "5-hour".into()], vec!["5-hour".into(), "Weekly".into()])
+        );
         let deepseek = cards.iter().find(|card| card.name == "DeepSeek").unwrap();
         assert_eq!(deepseek.empty_title, "Sign-in required");
     }

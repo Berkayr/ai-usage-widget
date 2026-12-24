@@ -58,7 +58,13 @@ export global Theme {
     in property <bool> is-glyph;
     // Each quota is a strip of its own, and cards have no box.
     in property <bool> is-strip;
-    out property <bool> is-upper: root.is-device || root.is-brutal;
+    // Rings around the main value stand beside the quotas.
+    in property <bool> is-ringed;
+    // A screen with scan lines, and brackets at the corners of the cards.
+    in property <bool> is-hud;
+    out property <bool> is-upper: root.is-device || root.is-brutal || root.is-hud;
+    // The border of a card tells that its values are old.
+    out property <bool> has-stale-border: !(root.is-airy || root.is-prompt || root.is-dotted || root.is-pebble || root.is-table || root.is-banded || root.is-brutal || root.is-ringed);
     out property <length> border-width: root.is-brutal ? 2 * root.hair : root.hair;
     out property <string> number-font: root.is-glyph ? "DotGothic16" : root.font;
     // Meters of blocks that share the full width.
@@ -68,8 +74,9 @@ export global Theme {
     in property <length> block-radius;
     // More room between the letters.
     out property <float> tracking: root.is-airy ? 1 : 0;
+    out property <float> heading-tracking: root.is-airy || root.is-hud ? 1 : 0;
     // Between the quotas of a card, and below the heading of a banded one.
-    out property <color> separator: root.is-pebble ? root.border : root.border.mix(root.card, root.is-table ? 45% : root.is-brutal ? 35% : 72%);
+    out property <color> separator: root.is-hud ? root.accent.mix(root.border, 40%) : root.is-ringed ? root.border.mix(root.card, 45%) : root.is-pebble ? root.border : root.border.mix(root.card, root.is-table ? 45% : root.is-brutal ? 35% : 72%);
     out property <color> band: root.is-table ? root.text.mix(root.card, 4%) : root.track.mix(root.solid, 57%);
     // Little room around the meters.
     out property <bool> is-dense: root.is-ruled || root.is-dotted || root.is-pebble || root.is-banded || root.is-brutal || root.is-glyph;

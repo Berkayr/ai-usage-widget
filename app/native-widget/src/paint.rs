@@ -4,7 +4,7 @@
 use slint::Color;
 use slint::platform::software_renderer::{PremultipliedRgbaColor, TargetPixel};
 
-use crate::curtain::Curtain;
+use crate::curtain::{Curtain, Screen};
 use crate::look::{Glass, Surface};
 
 /// Premultiplied `ARGB8888` as Wayland stores it: a little-endian word.
@@ -58,7 +58,7 @@ fn distance(x: f32, y: f32, half: (f32, f32), radius: f32) -> f32 {
 }
 
 /// The part of a blurred edge that is still covered this many standard deviations inside it.
-fn falloff(deviations: f32) -> f32 {
+pub fn falloff(deviations: f32) -> f32 {
     // A logistic curve stays within 1% of the normal distribution.
     1.0 / (1.0 + (-1.702 * deviations).exp())
 }
@@ -72,6 +72,7 @@ pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scal
     let (fill, line) = (Ink::of(surface.fill), Ink::of(surface.line));
     let light = surface.glass.map(|glass| Light::new(&glass, scale, (width as f32, height as f32)));
     let curtain = surface.curtain.map(|light| Curtain::new(light.accent, light.is_dark, (width as f32, height as f32)));
+    let screen = surface.screen.map(|light| Screen::new(light, (width as f32, height as f32), scale));
     for (row, pixels) in pixels.chunks_exact_mut(width).enumerate() {
         let y = row as f32 + 0.5;
         for (column, pixel) in pixels.iter_mut().enumerate() {
@@ -88,6 +89,9 @@ pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scal
             if let Some(curtain) = &curtain {
                 // As translucent as the surface itself.
                 ink = curtain.at(x, y).faded(fill.0[3]).over(ink);
+            }
+            if let Some(screen) = &screen {
+                ink = screen.at(x, y).faded(fill.0[3]).over(ink);
             }
             if let Some(light) = &light {
                 ink = light.sweep(x, y).over(ink);

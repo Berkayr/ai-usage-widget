@@ -1,8 +1,8 @@
-//! The northern lights behind the Aurora theme: the gradients of its CSS, one over the other.
+//! Light behind the cards of the Aurora and Reactor themes: the gradients of their CSS, one over the other.
 
 use slint::Color;
 
-use crate::paint::Ink;
+use crate::paint::{Ink, falloff};
 
 /// Colors and their positions from 0 to 1; what is outside takes the color at the end.
 struct Stops<const N: usize>([(f32, Ink); N]);
@@ -74,6 +74,31 @@ impl Curtain {
     }
 }
 
+/// The light on the screen of the Reactor theme: scan lines, a glow from above and one along the edges.
+pub struct Screen {
+    light: Ink,
+    size: (f32, f32),
+    scale: f32,
+}
+
+impl Screen {
+    pub fn new(light: Color, size: (f32, f32), scale: f32) -> Self {
+        Self { light: Ink::of(light), size, scale }
+    }
+
+    pub fn at(&self, x: f32, y: f32) -> Ink {
+        let (width, height) = self.size;
+        let lit = |inside: f32| falloff(inside / self.scale / 9.0);
+        let edge = 1.0 - lit(x) * lit(width - x) * lit(y) * lit(height - y);
+        // The lines start inside the border.
+        let line = if (y / self.scale - 1.0).rem_euclid(4.0) < 1.0 { 0.04 } else { 0.0 };
+        // An ellipse that reaches the farthest corner.
+        let away = ((x / width - 0.5) * 2.0).hypot(y / height) / std::f32::consts::SQRT_2;
+        let above = 0.14 * (1.0 - away / 0.72).max(0.0);
+        [edge * 0.1, line, above].iter().rev().fold(Ink::default(), |below, weight| self.light.faded(*weight).over(below))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +111,14 @@ mod tests {
         assert!(left[1] > left[2], "green on the left");
         assert!(right[0] > right[1] && right[2] > right[1], "violet on the right");
         assert!(middle[3] < left[3] && middle[3] < right[3], "dark in between");
+    }
+
+    #[test]
+    fn a_screen_is_brightest_at_the_top_and_on_its_lines() {
+        let screen = Screen::new(Color::from_rgb_u8(255, 255, 255), (340.0, 700.0), 1.0);
+        let light = |x, y| screen.at(x, y).0[3];
+        assert!(light(170.0, 101.5) > light(170.0, 102.5), "a line and the row below it");
+        assert!(light(170.0, 102.5) > light(170.0, 502.5), "above and below");
+        assert!(light(1.5, 502.5) > light(170.0, 502.5), "edge and middle");
     }
 }
