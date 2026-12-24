@@ -1,5 +1,7 @@
 export struct Row {
     label: string,
+    // How far usage is from an even pace.
+    delta: string,
     value: string,
     // Negative when there is nothing to draw.
     used: float,
@@ -8,122 +10,262 @@ export struct Row {
     limit: string,
     limit-soon: bool,
     reset: string,
+    is-balance: bool,
+}
+
+export struct Shape {
+    commands: string,
+    // In degrees, clockwise from bottom to top; positions are parts of the box.
+    angle: float,
+    start: color,
+    start-at: float,
+    middle: color,
+    middle-at: float,
+    end: color,
+    end-at: float,
 }
 
 export struct Card {
     name: string,
     plan: string,
     badge: string,
-    logo: string,
-    logo-color: color,
+    logo: [Shape],
     edge: color,
     rows: [Row],
     empty-title: string,
     empty-detail: string,
+    is-stale: bool,
 }
 
 export global Theme {
-    in property <color> widget;
-    in property <color> card;
-    in property <color> track;
     in property <color> text;
     in property <color> secondary;
     in property <color> muted;
+    // Text directly on the widget, outside the cards.
+    in property <color> chrome;
+    in property <color> chrome-muted;
+    in property <color> card;
+    in property <color> track;
     in property <color> border;
+    in property <color> line;
     in property <color> normal;
     in property <color> warning;
     in property <color> danger;
+    in property <color> meter-normal;
+    in property <color> meter-warning;
+    in property <color> meter-danger;
+    in property <string> name;
+    // Cards are sections below a line instead of boxes.
+    in property <bool> is-ruled;
+    in property <bool> has-gloss;
+    in property <bool> has-footer: true;
+    in property <float> number-factor: 1;
+    in property <int> number-weight: 600;
+    // Relative to the font size.
+    in property <float> number-spacing;
+    in property <int> text-weight: 400;
+    in property <length> meter-height: 8px;
+    in property <length> meter-radius: 3px;
+    in property <length> marker-width: 2px;
+    // The thinnest line that still covers a whole pixel.
+    in property <length> hair: 1px;
+    // Small text grows when the widget is scaled down.
+    in property <length> small: 11px;
+    out property <length> number: 20px * number-factor;
     public pure function level(level: int) -> color {
         level == 2 ? danger : level == 1 ? warning : level == 0 ? normal : muted
     }
+    public pure function meter(level: int) -> color {
+        level == 2 ? meter-danger : level == 1 ? meter-warning : level == 0 ? meter-normal : muted
+    }
+}
+
+component Label inherits Text {
+    color: Theme.secondary;
+    font-size: Theme.small;
+    font-weight: Theme.text-weight;
+    min-height: 1.4 * self.font-size;
+    vertical-alignment: center;
 }
 
 component Pill inherits Rectangle {
     in property <string> text;
-    in property <color> tone: Theme.text;
-    height: 22px;
-    border-radius: 7px;
-    border-width: 1px;
+    in property <color> tone: Theme.secondary;
+    in property <bool> can-shrink;
+    border-radius: 8px;
+    border-width: Theme.hair;
     border-color: Theme.border;
     horizontal-stretch: 0;
     HorizontalLayout {
         padding-left: 5px;
         padding-right: 5px;
-        Text { text: root.text; color: root.tone; font-size: 11px; vertical-alignment: center; }
+        Label { text: root.text; color: root.tone; overflow: root.can-shrink ? elide : clip; }
+    }
+}
+
+component Meter inherits Rectangle {
+    in property <Row> quota;
+    height: Theme.meter-height;
+    Rectangle {
+        border-radius: Theme.meter-radius;
+        background: Theme.track;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * min(100, root.quota.used) / 100;
+            border-radius: Theme.has-gloss ? Theme.meter-radius : 0;
+            background: Theme.meter(root.quota.level);
+            if Theme.has-gloss: Rectangle {
+                border-radius: Theme.meter-radius;
+                background: @linear-gradient(180deg, #ffffff45 0%, #ffffff00 65%);
+            }
+            if Theme.has-gloss: Rectangle { y: 0; height: 1px; border-radius: 0.5px; background: #ffffff45; }
+        }
+    }
+    if root.quota.pace >= 0: Rectangle {
+        x: min(parent.width - self.width, parent.width * root.quota.pace / 100 - self.width / 2);
+        width: max(Theme.marker-width, Theme.hair);
+        background: Theme.text;
     }
 }
 
 component Quota inherits VerticalLayout {
     in property <Row> quota;
-    HorizontalLayout {
-        spacing: 8px;
-        Text { text: root.quota.label; color: Theme.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-        Text { text: root.quota.value; color: Theme.level(root.quota.level); font-size: 20px; font-weight: 700; vertical-alignment: center; }
-    }
-    if root.quota.used >= 0: Rectangle {
-        height: 14px;
-        Rectangle {
-            y: 6px;
-            height: 8px;
-            border-radius: 3px;
-            background: Theme.track;
-            clip: true;
-            Rectangle {
-                x: 0;
-                width: parent.width * min(100, root.quota.used) / 100;
-                background: Theme.level(root.quota.level);
+    Rectangle {
+        height: 1.4 * Theme.number;
+        HorizontalLayout {
+            spacing: 8px;
+            // On the baseline of the number.
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                padding-top: (Theme.number - 13px) * 0.72;
+                Label { text: root.quota.label; font-size: max(13px, Theme.small); overflow: elide; }
+                if root.quota.delta != "": Label { text: root.quota.delta; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.quota.value;
+                color: Theme.level(root.quota.level);
+                font-size: Theme.number;
+                font-weight: Theme.number-weight;
+                letter-spacing: self.font-size * Theme.number-spacing;
+                vertical-alignment: center;
             }
         }
-        if root.quota.pace >= 0: Rectangle {
-            x: min(parent.width - self.width, parent.width * root.quota.pace / 100);
-            y: 4px;
-            width: 2px;
-            height: 12px;
-            background: Theme.text;
-        }
     }
-    if root.quota.reset != "": HorizontalLayout {
-        padding-top: 5px;
-        Text { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.muted; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
-        Text { text: root.quota.reset; color: Theme.muted; font-size: 11px; }
+    Rectangle { height: Theme.is-ruled ? 1px : 6px; }
+    Meter { quota: root.quota; }
+    HorizontalLayout {
+        padding-top: Theme.is-ruled ? 0 : 5px;
+        Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; horizontal-stretch: 1; overflow: elide; }
+        Label { text: root.quota.reset; color: Theme.muted; }
     }
+}
+
+component Balance inherits HorizontalLayout {
+    in property <Row> quota;
+    spacing: 8px;
+    Label { text: root.quota.label; horizontal-stretch: 1; overflow: elide; }
+    Label { text: root.quota.value; font-weight: 700; }
 }
 
 component ProviderCard inherits Rectangle {
     in property <Card> card;
-    background: Theme.card;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.border;
+    in property <length> share;
+    property <bool> is-empty: root.card.empty-title != "";
+    // Two large numbers need the room of the padding.
+    property <bool> is-tight: Theme.is-ruled && root.card.rows.length > 1;
+    height: max(root.share, contents.preferred-height);
+    background: Theme.is-ruled ? transparent : Theme.card;
+    border-radius: Theme.is-ruled ? 0 : 8px;
+    border-width: Theme.is-ruled ? 0 : Theme.hair;
+    border-color: root.card.is-stale ? Theme.warning : Theme.border;
     clip: true;
-    Rectangle { x: 0; width: 3px; background: root.card.edge; }
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 6px;
-            if root.card.logo != "": VerticalLayout {
+    if Theme.is-ruled: Rectangle { y: 0; height: Theme.hair; background: Theme.line; }
+    if !Theme.is-ruled: Rectangle { x: 0; width: 3px; background: root.card.edge; }
+    contents := VerticalLayout {
+        padding: Theme.is-ruled ? 12px : 13px;
+        padding-top: root.is-tight ? 3px : 13px;
+        padding-bottom: root.is-tight ? 2px : 13px;
+        spacing: root.is-tight ? 1px : 10px;
+        heading := HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 5px;
+            if root.card.logo.length > 0: VerticalLayout {
                 alignment: center;
-                Path {
-                    width: 17px;
-                    height: 17px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    commands: root.card.logo;
-                    fill: root.card.logo-color;
+                Rectangle {
+                    width: 17.3px;
+                    height: 17.3px;
+                    for shape in root.card.logo: Path {
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: shape.commands;
+                        fill: @linear-gradient(shape.angle * 1deg, shape.start shape.start-at * 100%, shape.middle shape.middle-at * 100%, shape.end shape.end-at * 100%);
+                    }
                 }
             }
-            Text { text: root.card.name; color: Theme.text; font-size: 15px; font-weight: 700; vertical-alignment: center; overflow: elide; min-height: 22px; }
-            if root.card.plan != "": Pill { text: root.card.plan; }
+            Text { text: root.card.name; color: Theme.text; font-size: 15px; font-weight: 700; vertical-alignment: center; min-height: root.card.badge == "" && root.is-tight ? 21px : 22.5px; }
+            if root.card.plan != "": HorizontalLayout {
+                padding-left: 7px;
+                padding-top: root.is-tight ? 1.5px : 0;
+                padding-bottom: root.is-tight ? 1.5px : 0;
+                Pill { text: root.card.plan; can-shrink: true; }
+            }
             Rectangle { horizontal-stretch: 1; }
             if root.card.badge != "": Pill { text: root.card.badge; tone: Theme.warning; }
         }
-        for quota in root.card.rows: Quota { quota: quota; }
-        if root.card.empty-title != "": VerticalLayout {
-            spacing: 2px;
-            Text { text: root.card.empty-title; color: Theme.text; font-size: 13px; horizontal-alignment: center; }
-            Text { text: root.card.empty-detail; color: Theme.muted; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+        if !root.is-empty: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: root.card.rows.length > 0 && root.card.rows[0].is-balance ? start : space-evenly;
+            for quota[index] in root.card.rows: VerticalLayout {
+                padding-top: index > 0 && !root.is-tight ? 10px : 0;
+                if quota.is-balance: Balance { quota: quota; }
+                if !quota.is-balance: Quota { quota: quota; }
+            }
         }
+        if root.is-empty: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Label { text: root.card.empty-title; font-weight: 700; horizontal-alignment: center; }
+            Label { text: root.card.empty-detail; horizontal-alignment: center; wrap: word-wrap; }
+        }
+    }
+}
+
+component Header inherits Rectangle {
+    in property <string> status;
+    in property <bool> refreshing;
+    callback refresh();
+    height: 60px;
+    HorizontalLayout {
+        x: 0;
+        y: 2.4px;
+        width: 100%;
+        height: 23.7px;
+        alignment: start;
+        // The gap of the web widget, which has word-spacing.
+        spacing: 8.5px;
+        Text { text: "AI"; color: Theme.chrome; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+        Text { text: "USAGE"; color: Theme.chrome; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+    }
+    Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: 2.5px; background: Theme.chrome-muted; }
+    Label { x: 11px; y: 30.2px; height: 15.4px; text: root.refreshing ? "REFRESHING" : root.status; color: Theme.chrome-muted; }
+    Rectangle {
+        x: parent.width - self.width;
+        y: 9px;
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        border-width: Theme.hair;
+        border-color: Theme.border;
+        background: touch.has-hover ? Theme.track : Theme.card;
+        accessible-role: button;
+        accessible-label: "Refresh";
+        accessible-action-default => { root.refresh(); }
+        Text { text: "↻"; color: Theme.text; font-size: 16px; }
+        touch := TouchArea { enabled: !root.refreshing; clicked => { root.refresh(); } }
     }
 }
 
@@ -132,63 +274,41 @@ export component Widget inherits Window {
     in property <string> status;
     in property <bool> refreshing;
     callback refresh();
+    property <length> footer-height: Theme.has-footer ? 26px : 0px;
     // The surface follows this height; a taller list scrolls.
-    out property <length> content-height: header.preferred-height + list.preferred-height + footer.preferred-height + 2 * edge.padding;
+    out property <length> content-height: 90px + root.footer-height + list.preferred-height;
     background: transparent;
-    default-font-size: 13px;
 
-    Rectangle {
-        background: Theme.widget;
-        border-radius: 8px;
-        border-width: 1px;
-        border-color: Theme.border;
-        edge := VerticalLayout {
-            padding: 14px;
-            header := HorizontalLayout {
+    VerticalLayout {
+        padding: 15px;
+        Header {
+            status: root.status;
+            refreshing: root.refreshing;
+            refresh => { root.refresh(); }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            interactive: false;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                alignment: start;
+                spacing: 10px;
                 padding-bottom: 10px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 4px;
-                    Text { text: "AI USAGE"; color: Theme.text; font-size: 17px; font-weight: 700; }
-                    Text { text: root.refreshing ? "REFRESHING" : root.status; color: Theme.secondary; font-size: 11px; }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 32px;
-                        height: 32px;
-                        border-radius: 7px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        background: touch.has-hover ? Theme.track : Theme.card;
-                        accessible-role: button;
-                        accessible-label: "Refresh";
-                        accessible-action-default => { root.refresh(); }
-                        Text { text: "↻"; color: Theme.text; font-size: 16px; }
-                        touch := TouchArea { enabled: !root.refreshing; clicked => { root.refresh(); } }
-                    }
+                if root.cards.length == 0: Label { text: "NO ACTIVE PROVIDERS"; color: Theme.chrome-muted; font-size: 13px; horizontal-alignment: center; min-height: 200px; }
+                for card in root.cards: ProviderCard {
+                    card: card;
+                    // The cards share the room of a hidden footer.
+                    share: 200px + (26px - root.footer-height) / root.cards.length;
                 }
             }
-            Flickable {
-                vertical-stretch: 1;
-                interactive: false;
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    alignment: start;
-                    spacing: 10px;
-                    padding-bottom: 10px;
-                    if root.cards.length == 0: Text { text: "NO ACTIVE PROVIDERS"; color: Theme.secondary; font-size: 13px; horizontal-alignment: center; min-height: 60px; vertical-alignment: center; }
-                    for card in root.cards: ProviderCard { card: card; }
-                }
-            }
-            footer := VerticalLayout {
-                spacing: 8px;
-                Rectangle { height: 1px; background: Theme.border; }
-                HorizontalLayout {
-                    Text { text: "AI USAGE"; color: Theme.muted; font-size: 11px; horizontal-stretch: 1; }
-                    Text { text: "SYSTEM"; color: Theme.muted; font-size: 11px; }
-                }
+        }
+        if Theme.has-footer: VerticalLayout {
+            height: root.footer-height;
+            Rectangle { height: Theme.hair; background: Theme.line; }
+            HorizontalLayout {
+                padding-top: 6px;
+                Label { text: "AI USAGE"; color: Theme.chrome-muted; horizontal-stretch: 1; }
+                Label { text: Theme.name; color: Theme.chrome-muted; }
             }
         }
     }

@@ -14,9 +14,9 @@ use quotacore::time::Stamp;
 use quotacore::value::plain_number;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify;
-use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, TargetPixel};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, TargetPixel};
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent, update_timers_and_animations};
-use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError};
+use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, PlatformError};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
@@ -36,31 +36,14 @@ use smithay_client_toolkit::{
     registry_handlers,
 };
 
-use crate::{Theme, Widget, desktop, model};
+use crate::blur::Blur;
+use crate::desktop::{self, Desktop};
+use crate::look::{Look, Surface};
+use crate::paint::{Pixel, surface_below};
+use crate::{Theme, Widget, model, sizing};
 
-const WIDTH: u32 = 340;
 /// `BTN_LEFT` in Linux input event codes.
 const LEFT_BUTTON: u32 = 0x110;
-
-/// Premultiplied `ARGB8888` as Wayland stores it: a little-endian word.
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-#[repr(transparent)]
-struct Pixel([u8; 4]);
-
-impl TargetPixel for Pixel {
-    fn blend(&mut self, color: PremultipliedRgbaColor) {
-        let rest = u16::from(u8::MAX - color.alpha);
-        for (below, above) in self.0.iter_mut().zip([color.blue, color.green, color.red, color.alpha]) {
-            *below = (u16::from(*below) * rest / 255) as u8 + above;
-        }
-    }
-    fn from_rgb(red: u8, green: u8, blue: u8) -> Self {
-        Self([blue, green, red, u8::MAX])
-    }
-    fn background() -> Self {
-        Self([0; 4])
-    }
-}
 
 struct Backend {
     window: Rc<MinimalSoftwareWindow>,
@@ -98,21 +81,27 @@ impl Watch {
     }
 }
 
-struct State {
+pub struct State {
     registry: RegistryState,
     seats: SeatState,
     outputs: OutputState,
     shm: Shm,
     pool: SlotPool,
     layer: LayerSurface,
+    compositor: CompositorState,
+    blur: Blur,
     pointer: Option<wl_pointer::WlPointer>,
+    settings: Object,
+    surface: Surface,
     window: Rc<MinimalSoftwareWindow>,
     widget: Widget,
     /// Logical size: what was asked for, and what the compositor granted.
-    requested: u32,
+    requested: (u32, u32),
     size: Option<(u32, u32)>,
+    /// Buffer pixels in a logical pixel, and logical pixels in a design pixel.
     scale: u32,
-    prefers_dark: bool,
+    zoom: f32,
+    desktop: Desktop,
     is_closed: bool,
 }
 
@@ -149,7 +138,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let settings = desktop_settings();
     let linux = settings.field("linux");
     let level = if linux.text("layer") == Some("top") { Layer::Top } else { Layer::Bottom };
-    let margin = plain_number(linux.field("margin")).unwrap_or(12.0).clamp(0.0, 64.0) as i32;
+    let margin = margin(&settings);
     let position = settings.text("position").unwrap_or("Top right");
     let vertical = if position.starts_with("Bottom") { Anchor::BOTTOM } else { Anchor::TOP };
     let horizontal = if position.ends_with("left") { Anchor::LEFT } else { Anchor::RIGHT };
@@ -162,16 +151,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &handle),
         outputs: OutputState::new(&globals, &handle),
-        pool: SlotPool::new((WIDTH * 400 * 4) as usize, &shm)?,
+        pool: SlotPool::new(340 * 746 * 4, &shm)?,
         shm,
+        blur: Blur::new(&globals, &handle, layer.wl_surface()),
+        compositor,
         layer,
         pointer: None,
+        settings,
+        surface: Surface::default(),
         window,
         widget,
-        requested: 0,
+        requested: (0, 0),
         size: None,
         scale: 1,
-        prefers_dark: false,
+        zoom: 1.0,
+        desktop: Desktop::default(),
         is_closed: false,
     };
     let watch = Watch::new(&home_dir())?;
@@ -216,40 +210,58 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The gap to the edges of the screen, in logical pixels.
+fn margin(settings: &Object) -> i32 {
+    plain_number(settings.field("linux").field("margin")).unwrap_or(12.0).clamp(0.0, 64.0) as i32
+}
+
 impl State {
     fn load(&mut self) {
-        let settings = desktop_settings();
+        self.settings = desktop_settings();
         // An unreadable snapshot keeps what is on screen; a missing one shows the empty state.
         let snapshot = match read_object(&data_path("snapshot.json")) {
             Ok(snapshot) => snapshot,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Object::new(),
             Err(_) => return,
         };
-        if !matches!(settings.text("appearance"), Some("light" | "dark")) {
-            self.prefers_dark = desktop::prefers_dark().unwrap_or(self.prefers_dark);
-        }
-        let palette = model::Palette::of(&settings, self.prefers_dark);
-        palette.apply(&self.widget.global::<Theme>());
-        self.widget.set_cards(model::cards(&snapshot, &settings, &palette, Stamp::now()));
+        self.desktop = desktop::ask();
+        let look = Look::of(&self.settings, &self.desktop);
+        look.apply(&self.widget.global::<Theme>());
+        self.surface = look.surface;
+        self.widget.set_cards(model::cards(&snapshot, &self.settings, &look, Stamp::now()));
         self.widget.set_status(model::status(&snapshot));
+        // The surface below the contents is not Slint's, which would see no change.
+        self.window.request_redraw();
     }
 
-    /// Ask for the height the content needs, within the screen.
+    /// Ask for the size the settings and the contents need, within the screen.
     fn fit(&mut self) {
-        let available =
-            self.outputs.outputs().filter_map(|output| self.outputs.info(&output)?.logical_size).map(|(_, height)| height).min();
-        let limit = available.map_or(u32::MAX, |height| (height - 24).max(120) as u32);
-        let height = (self.widget.get_content_height().ceil().max(1.0) as u32).min(limit);
-        if height != self.requested {
-            self.requested = height;
-            self.layer.set_size(WIDTH, height);
+        let sizes = self.outputs.outputs().filter_map(|output| self.outputs.info(&output)?.logical_size);
+        let (width, height) = sizes.min_by_key(|(_, height)| *height).unwrap_or((i32::MAX, i32::MAX));
+        let margin = 2.0 * margin(&self.settings).max(8) as f32;
+        let area = (width as f32 - margin, height as f32 - margin);
+        let zoom = sizing::scale(&self.settings, self.widget.get_cards().row_count(), area);
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            // Text stays legible: 11 pixels, or 9 when the widget is made very small.
+            let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
+            let theme = self.widget.global::<Theme>();
+            theme.set_small((floor / zoom).clamp(11.0, 14.0));
+            self.resize();
+        }
+        let height = (self.widget.get_content_height() * zoom).min(area.1).max(1.0);
+        let requested = ((sizing::WIDTH * zoom).round() as u32, height.round() as u32);
+        if requested != self.requested {
+            self.requested = requested;
+            self.layer.set_size(requested.0, requested.1);
             self.layer.commit();
         }
     }
 
     fn resize(&mut self) {
+        self.widget.global::<Theme>().set_hair((1.0 / (self.scale as f32 * self.zoom)).max(1.0));
         let Some((width, height)) = self.size else { return };
-        self.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale as f32 });
+        self.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale as f32 * self.zoom });
         self.window.set_size(PhysicalSize::new(width * self.scale, height * self.scale));
         self.window.request_redraw();
     }
@@ -258,6 +270,7 @@ impl State {
         let Some((width, height)) = self.size else { return Ok(()) };
         let (width, height) = (width * self.scale, height * self.scale);
         let mut result = Ok(());
+        let (zoom, radius) = (self.scale as f32 * self.zoom, self.surface.radius * self.zoom);
         let (pool, surface) = (&mut self.pool, self.layer.wl_surface());
         self.window.draw_if_needed(|renderer| {
             result = pool
@@ -267,6 +280,8 @@ impl State {
                     let pixels: &mut [Pixel] = bytemuck::cast_slice_mut(canvas);
                     pixels.fill(Pixel::background());
                     renderer.render(pixels, width as usize);
+                    surface_below(pixels, width as usize, &self.surface, zoom);
+                    self.blur.set(&self.compositor, (width / self.scale, height / self.scale), radius);
                     surface.set_buffer_scale(self.scale as i32);
                     surface.damage_buffer(0, 0, width as i32, height as i32);
                     buffer.attach_to(surface)?;
@@ -295,7 +310,8 @@ impl LayerShellHandler for State {
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, configure: LayerSurfaceConfigure, _: u32) {
         let (width, height) = configure.new_size;
-        self.size = Some((if width == 0 { WIDTH } else { width }, if height == 0 { self.requested } else { height }));
+        self.size =
+            Some((if width == 0 { self.requested.0 } else { width }, if height == 0 { self.requested.1 } else { height }));
         self.resize();
     }
 }
@@ -303,7 +319,7 @@ impl LayerShellHandler for State {
 impl PointerHandler for State {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
-            let position = LogicalPosition::new(event.position.0 as f32, event.position.1 as f32);
+            let position = LogicalPosition::new(event.position.0 as f32 / self.zoom, event.position.1 as f32 / self.zoom);
             let button = PointerEventButton::Left;
             self.window.dispatch_event(match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => WindowEvent::PointerMoved { position },

@@ -1,0 +1,64 @@
+//! The size of the widget, as `sizing.js` works it out for the portrait shape.
+
+use quotacore::json::Object;
+use quotacore::value::plain_number;
+
+pub const WIDTH: f32 = 340.0;
+const PRESETS: [(&str, f64); 7] = [
+    ("Small", 85.0),
+    ("Medium", 100.0),
+    ("Normal", 100.0),
+    ("Large", 120.0),
+    ("X-Large", 150.0),
+    ("Huge", 150.0),
+    ("2X-Large", 200.0),
+];
+
+/// Design pixels for this many cards: header, footer and borders, then 200 and a gap for each card.
+pub fn height(cards: usize) -> f32 {
+    116.0 + cards.max(1) as f32 * 210.0
+}
+
+/// Many cards on a low screen scroll below this scale instead of shrinking further.
+const LEGIBLE: f32 = 0.65;
+
+/// The size of a design pixel on a screen with this free area, both in logical pixels.
+pub fn scale(settings: &Object, cards: usize, area: (f32, f32)) -> f32 {
+    let (width, height) = (WIDTH, height(cards));
+    let (across, down) = ((area.0 / width).max(0.1), (area.1 / height).max(0.1));
+    // Never more than half of the screen.
+    let half = (across * down / 2.0).sqrt();
+    let most = across.min(down).min(half).max(LEGIBLE.min(across));
+    let number = |key: &str, or: f64| plain_number(settings.field(key)).unwrap_or(or);
+    if settings.text("sizeMode") == Some("screen") {
+        let fraction = number("fitFraction", 1.0);
+        let fraction = if [1.0, 0.75, 0.5].contains(&fraction) || (fraction - 1.0 / 3.0).abs() < 1e-6 { fraction } else { 1.0 };
+        let wanted = f64::from(down) * fraction * (number("fitFineTune", 100.0) / 100.0).clamp(0.5, 1.5);
+        return (wanted as f32).min(across * 0.3).min(most);
+    }
+    let preset = settings.text("sizePreset").and_then(|name| PRESETS.iter().find(|(known, _)| *known == name));
+    let wanted = match preset {
+        Some((_, percent)) => percent * number("fineTune", 100.0).clamp(50.0, 150.0) / 100.0,
+        None => number("scale", 100.0).clamp(50.0, 300.0),
+    };
+    ((wanted / 100.0) as f32).min(most)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Expected values come from fittedGeometry in sizing.js.
+    #[test]
+    fn follows_the_size_settings() {
+        let area = (1904.0, 1064.0);
+        let fixed = |preset: &str| scale(&Object::new().with("sizePreset", preset), 3, area);
+        assert_eq!((fixed("Medium"), fixed("Small"), fixed("Unknown")), (1.0, 0.85, 1.0));
+        assert!((fixed("2X-Large") - 1064.0 / 746.0).abs() < 1e-5);
+        assert_eq!(scale(&Object::new().with("scale", 120), 3, area), 1.2);
+        let screen = Object::new().with("sizeMode", "screen").with("fitFraction", 0.5);
+        assert!((scale(&screen, 3, area) - 532.0 / 746.0).abs() < 1e-5);
+        // Ten cards would need a third of the size.
+        assert_eq!(scale(&Object::new(), 10, (640.0, 450.0)), 0.65);
+    }
+}

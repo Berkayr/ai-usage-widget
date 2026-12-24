@@ -1,15 +1,16 @@
 //! What the widget shows, built from the snapshot and the desktop settings.
 //! Texts and rules follow `app/src/themes`.
 
-use quotacore::json::{Object, Value, parse};
+use quotacore::json::{Object, Value};
 use quotacore::time::Stamp;
 use quotacore::value::{nonblank, plain_number, text};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{Card, Row, Theme};
+use crate::look::Look;
+use crate::providers::{self, base_id};
+use crate::{Card, Row, logo};
 
-const THEME: &str = include_str!("../../src/themes/system/theme.json");
-const NAMES: [(&str, &str, &str); 12] = [
+pub const NAMES: [(&str, &str, &str); 12] = [
     ("claude", "Claude", include_str!("../../src/icons/providers/claude.svg")),
     ("codex", "Codex", include_str!("../../src/icons/providers/codex.svg")),
     ("gemini", "Gemini", include_str!("../../src/icons/providers/gemini.svg")),
@@ -23,75 +24,6 @@ const NAMES: [(&str, &str, &str); 12] = [
     ("openai_admin", "OpenAI API", include_str!("../../src/icons/providers/openai_admin.svg")),
     ("anthropic_admin", "Anthropic API", include_str!("../../src/icons/providers/anthropic_admin.svg")),
 ];
-
-fn color(text: &str) -> Option<Color> {
-    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6 || digits.len() == 3)?;
-    let value = u32::from_str_radix(digits, 16).ok()?;
-    let [_, r, g, b] = if digits.len() == 6 {
-        value.to_be_bytes()
-    } else {
-        [0, (value >> 8) as u8 * 17, (value >> 4 & 15) as u8 * 17, (value & 15) as u8 * 17]
-    };
-    Some(Color::from_rgb_u8(r, g, b))
-}
-
-/// The chosen palette in its light or dark variant.
-pub struct Palette(Object);
-
-impl Palette {
-    /// `prefers_dark` decides when the settings follow the desktop.
-    pub fn of(settings: &Object, prefers_dark: bool) -> Self {
-        let theme = parse(THEME).unwrap_or(Value::Null);
-        let palettes = theme.field("palettes");
-        let chosen = settings.text("palette").map(|name| palettes.field(name)).filter(|palette| palette.as_object().is_some());
-        let palette = chosen.unwrap_or(palettes.field("default"));
-        let is_dark = match settings.text("appearance") {
-            Some("dark") => true,
-            Some("light") => false,
-            _ => prefers_dark,
-        };
-        let colors = if is_dark { palette } else { palette.field("light") };
-        Self(colors.as_object().cloned().unwrap_or_default())
-    }
-
-    fn color(&self, name: &str) -> Color {
-        self.0.text(name).and_then(color).unwrap_or_default()
-    }
-
-    fn edge(&self, index: usize) -> Color {
-        let colors = self.0.field("providerColors").as_array().unwrap_or_default();
-        colors.get(index % colors.len().max(1)).and_then(Value::as_str).and_then(color).unwrap_or_default()
-    }
-
-    pub fn apply(&self, theme: &Theme) {
-        theme.set_widget(self.color("bgWidget"));
-        theme.set_card(self.color("bgCard"));
-        theme.set_track(self.color("bgTrackOff"));
-        theme.set_text(self.color("textPrimary"));
-        theme.set_secondary(self.color("textSecondary"));
-        theme.set_muted(self.color("textMuted"));
-        theme.set_border(self.color("border"));
-        theme.set_normal(self.color("severityNormal"));
-        theme.set_warning(self.color("severityWarning"));
-        theme.set_danger(self.color("severityDanger"));
-    }
-}
-
-/// The logo as one shape in its first plain color; gradients are left out.
-fn logo(svg: &str, fallback: Color) -> (SharedString, Color) {
-    let Ok(document) = roxmltree::Document::parse(svg) else { return Default::default() };
-    // The first path of a gradient logo is its base shape; some logos put a white tile below it.
-    let path = |node: &roxmltree::Node| node.has_tag_name("path") && node.attribute("fill") != Some("#fff");
-    let paths = document.descendants().filter(path);
-    let is_layered = svg.contains("Gradient");
-    let shape: String = paths.take(if is_layered { 1 } else { usize::MAX }).filter_map(|node| node.attribute("d")).collect();
-    let fill = document
-        .descendants()
-        .filter_map(|node| node.attribute("fill").or(node.attribute("stop-color")))
-        .filter(|fill| *fill != "#fff")
-        .find_map(color);
-    (shape.into(), fill.unwrap_or(fallback))
-}
 
 fn time(value: &Value) -> Option<Stamp> {
     value.as_str().and_then(Stamp::parse)
@@ -110,6 +42,30 @@ fn countdown(reset: Option<Stamp>, now: Stamp) -> String {
         None => "RESET UNKNOWN".into(),
         Some(seconds) if seconds <= 0.0 => "Awaiting refresh".into(),
         Some(seconds) => duration((seconds / 60.0) as i64),
+    }
+}
+
+/// The time of a reset on this computer's clock, with the day unless it is today.
+fn clock(reset: Stamp, now: Stamp) -> String {
+    const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (Some(reset), Some(now)) = (reset.local(), now.local()) else { return countdown(Some(reset), now) };
+    let time = format!("{:02}:{:02}", reset.hour(), reset.minute_of_day() % 60);
+    let (_, month, day) = reset.day().civil();
+    match reset.day().0 - now.day().0 {
+        0 => time,
+        // A weekday alone is ambiguous once it can also mean today.
+        1..=6 => format!("{} {time}", DAYS[reset.day().weekday().rem_euclid(7) as usize]),
+        _ => format!("{} {day} {time}", MONTHS[(month - 1).rem_euclid(12) as usize]),
+    }
+}
+
+/// Percentage points ahead of or behind an even pace.
+fn pace_delta(provider: &Object, window: &Object, now: Stamp) -> String {
+    let delta = fresh_forecast(provider, window, now).and_then(|forecast| plain_number(forecast.field("pace_delta")));
+    match delta.map(f64::round).filter(|delta| *delta != 0.0 && delta.abs() <= 100.0) {
+        Some(delta) => format!("{}{}%", if delta > 0.0 { "+" } else { "-" }, delta.abs()),
+        None => String::new(),
     }
 }
 
@@ -183,6 +139,7 @@ fn quota_row(provider: &Object, window: &Object, settings: &Object, now: Stamp) 
     let estimate = if window.field("estimated").is_true() { "~" } else { "" };
     Row {
         label: label(window).into(),
+        delta: if settings.field("showPaceDelta").is_true() { pace_delta(provider, window, now) } else { String::new() }.into(),
         value: used.map_or("—".into(), |used| format!("{estimate}{}%", used.round())).into(),
         used: used.unwrap_or(0.0) as f32,
         pace: pace.unwrap_or(-1.0) as f32,
@@ -195,7 +152,12 @@ fn quota_row(provider: &Object, window: &Object, settings: &Object, now: Stamp) 
             .unwrap_or_default()
             .into(),
         limit_soon: limit.is_some_and(|minutes| minutes < 60),
-        reset: countdown(time(window.field("resets_at")), now).into(),
+        reset: match time(window.field("resets_at")) {
+            Some(reset) if settings.field("localResetTime").is_true() && reset.since(now) > 0.0 => clock(reset, now),
+            reset => countdown(reset, now),
+        }
+        .into(),
+        is_balance: false,
     }
 }
 
@@ -208,56 +170,71 @@ fn balance_row(meter: &Object) -> Option<Row> {
         value: if key == "remaining" { value } else { format!("{value} {key}") }.into(),
         used: -1.0,
         pace: -1.0,
+        is_balance: true,
         ..Row::default()
     })
 }
 
+/// How to set up each provider, as in `provider-state.js`.
+fn setup_hint(id: &str) -> &'static str {
+    match id {
+        "claude" => "Install Claude Code and sign in.",
+        "codex" => "Install and sign in through the Codex CLI.",
+        "gemini" => "Sign in through Antigravity (agy), then refresh Gemini quota.",
+        "copilot" => "Install GitHub CLI, run gh auth login --hostname github.com, and ensure the account has Copilot access.",
+        "openrouter" => "Configure OPENROUTER_API_KEY or openrouter in local secrets.json.",
+        "deepseek" => "Configure DEEPSEEK_API_KEY or deepseek in local secrets.json.",
+        "jetbrains" => "Open JetBrains AI in your IDE to update its local quota cache.",
+        "zai" => "Configure ZAI_API_KEY or zai in local secrets.json.",
+        "moonshot" => "Configure MOONSHOT_API_KEY or moonshot in local secrets.json.",
+        "siliconflow" => "Configure SILICONFLOW_API_KEY or siliconflow in local secrets.json.",
+        "openai_admin" => "Configure an OpenAI organization administrator key (OPENAI_ADMIN_KEY).",
+        "anthropic_admin" => "Configure an Anthropic administrator key (ANTHROPIC_ADMIN_KEY).",
+        _ => "Check provider setup in Settings.",
+    }
+}
+
 /// Why a card has no numbers, and what to do about it.
 fn empty_state(provider: &Object, state: &str, has_data: bool) -> (SharedString, SharedString) {
+    let hint = setup_hint(base_id(provider));
     let title = match state {
         "NOT_INSTALLED" => "Setup required",
         "NO_SUBSCRIPTION" => "No subscription found",
         "AUTH_REQUIRED" if provider.text("auth") == Some("api-key") => "API key required",
         "AUTH_REQUIRED" => "Sign-in required",
         _ if has_data => return Default::default(),
-        _ => "Quota unavailable",
+        _ => {
+            let reason = ["message", "detail", "error"].iter().find_map(|key| nonblank(provider.field(key)));
+            return ("Quota unavailable".into(), reason.unwrap_or(hint).into());
+        }
     };
-    let reason = ["message", "detail", "error"].iter().find_map(|key| nonblank(provider.field(key)));
-    (title.into(), reason.unwrap_or("Check provider setup in Settings.").into())
+    (title.into(), hint.into())
 }
 
-pub fn cards(snapshot: &Object, settings: &Object, palette: &Palette, now: Stamp) -> ModelRc<Card> {
-    let listed =
-        |key: &str, id: &str| settings.field(key).as_array().unwrap_or_default().iter().any(|value| value.as_str() == Some(id));
-    let order = settings.field("providerOrder").as_array().unwrap_or_default();
-    let mut providers: Vec<&Object> = snapshot.field("providers").objects().collect();
-    providers.retain(|provider| {
-        provider.text("state") != Some("DISABLED") && !listed("hiddenProviders", provider.text("id").unwrap_or_default())
-    });
-    providers.sort_by_key(|provider| order.iter().position(|id| id == provider.field("id")).unwrap_or(usize::MAX));
-    let shows_extra = settings.field("showExtraWindows").is_true();
-    let cards = providers.into_iter().enumerate().map(|(index, provider)| {
-        let id = provider.text("id").unwrap_or_default();
+pub fn cards(snapshot: &Object, settings: &Object, look: &Look, now: Stamp) -> ModelRc<Card> {
+    let providers = providers::shown(snapshot, settings, now);
+    let cards = providers.iter().enumerate().map(|(index, provider)| {
         let state = provider.text("state").unwrap_or("ERROR");
-        let known = NAMES.iter().find(|(known, ..)| *known == id);
-        let (logo, logo_color) = known.map(|(.., svg)| logo(svg, palette.color("textPrimary"))).unwrap_or_default();
-        let windows =
-            provider.field("windows").objects().filter(|window| shows_extra || !window.field("hidden_by_default").is_true());
+        let place = NAMES.iter().position(|(known, ..)| *known == base_id(provider));
+        let (known, logo) = place.map(|place| (NAMES[place].1, NAMES[place].2)).unzip();
+        // A separate pool is named after the pool.
+        let known = known.filter(|_| provider.field("base_id").is_null());
+        let windows = provider.field("windows").objects();
         let mut rows: Vec<Row> = windows.map(|window| quota_row(provider, window, settings, now)).collect();
         rows.extend(provider.field("meters").objects().filter_map(balance_row));
         let (empty_title, empty_detail) = empty_state(provider, state, !rows.is_empty());
         let is_stale = provider.field("stale").is_true();
         Card {
-            name: known.map_or_else(|| nonblank(provider.field("label")).unwrap_or(id), |(_, name, _)| name).into(),
+            name: known.or(nonblank(provider.field("label"))).or(provider.text("id")).unwrap_or("Provider").into(),
             plan: nonblank(provider.field("plan")).unwrap_or_default().into(),
             badge: match state {
                 "OK" if is_stale => "STALE".into(),
                 "OK" => SharedString::new(),
                 _ => state.replace('_', " ").into(),
             },
-            logo,
-            logo_color,
-            edge: palette.edge(index),
+            logo: logo.map(|svg| logo::shapes(svg, look.text())).unwrap_or_default(),
+            edge: look.edge(place.unwrap_or(index)),
+            is_stale,
             rows: ModelRc::new(VecModel::from(rows)),
             empty_title,
             empty_detail,
@@ -274,6 +251,8 @@ pub fn status(snapshot: &Object) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::Desktop;
+    use quotacore::json::parse;
     use slint::Model;
 
     fn sample() -> Object {
@@ -284,7 +263,7 @@ mod tests {
     fn shows_the_sample_as_the_web_widget_does() {
         let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
         let settings = Object::new();
-        let cards = cards(&sample(), &settings, &Palette::of(&settings, false), now);
+        let cards = cards(&sample(), &settings, &Look::of(&settings, &Desktop::default()), now);
         let claude = cards.row_data(0).unwrap();
         assert_eq!((claude.name.as_str(), claude.plan.as_str(), claude.badge.as_str()), ("Claude", "Pro", ""));
         // The extra window is hidden by default.
@@ -296,27 +275,25 @@ mod tests {
         );
         assert_eq!((rows[1].level, rows[1].limit.as_str(), rows[1].reset.as_str()), (1, "", "1d 14h"));
         assert_eq!(cards.row_data(1).unwrap().badge, "STALE");
-        assert_eq!(cards.row_data(3).unwrap().empty_title, "Setup required");
+        let deepseek = cards.iter().find(|card| card.name == "DeepSeek").unwrap();
+        assert_eq!(deepseek.empty_title, "Sign-in required");
+    }
+
+    #[test]
+    fn a_reset_can_be_shown_as_a_time() {
+        let at = |text| Stamp::parse(text).unwrap();
+        // The local time zone is unknown here, so only the form is checked.
+        let shape = |text: String| text.chars().map(|part| if part.is_ascii_digit() { '0' } else { part }).collect::<String>();
+        assert!(shape(clock(at("2026-10-31T18:42:00+00:00"), at("2026-10-31T18:42:00+00:00"))).ends_with("00:00"));
+        assert!(shape(clock(at("2026-11-20T12:00:00+00:00"), at("2026-10-31T12:00:00+00:00"))).starts_with("Nov 00 "));
     }
 
     #[test]
     fn an_old_forecast_is_not_shown() {
         let now = Stamp::parse("2026-10-31T18:53:00+00:00").unwrap();
         let settings = Object::new();
-        let card = cards(&sample(), &settings, &Palette::of(&settings, false), now).row_data(0).unwrap();
+        let card = cards(&sample(), &settings, &Look::of(&settings, &Desktop::default()), now).row_data(0).unwrap();
         let row = card.rows.row_data(0).unwrap();
         assert_eq!((row.limit.as_str(), row.pace), ("", -1.0));
-    }
-
-    #[test]
-    fn every_logo_and_palette_color_is_readable() {
-        for (id, _, svg) in NAMES {
-            assert!(!logo(svg, Color::default()).0.is_empty(), "{id}");
-        }
-        for appearance in ["light", "dark"] {
-            let palette = Palette::of(&Object::new().with("appearance", appearance), appearance == "light");
-            assert_ne!(palette.color("bgWidget"), Color::default());
-            assert_ne!(palette.edge(4), Color::default());
-        }
     }
 }

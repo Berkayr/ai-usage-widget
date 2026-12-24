@@ -2,8 +2,14 @@
 //! One process draws the snapshot on the CPU, without a web view, GTK or the GPU.
 #![deny(unsafe_code)]
 
+mod blur;
 mod desktop;
+mod logo;
+mod look;
 mod model;
+mod paint;
+mod providers;
+mod sizing;
 mod surface;
 
 use std::process::ExitCode;

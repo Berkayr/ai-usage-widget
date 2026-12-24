@@ -80,7 +80,7 @@ settings fields and the [Security model](security-model.md) for credential stora
 
 ## Native widget
 
-`app/native-widget` is an experiment: the System theme drawn on the CPU by
+`app/native-widget` is an experiment: the portrait widget drawn on the CPU by
 [Slint](https://slint.dev) on a Wayland layer surface, without a web view, GTK
 or the GPU. It is not part of the packages, and it is a separate Cargo
 workspace, so it adds nothing to the desktop app.
@@ -91,11 +91,20 @@ cargo run --release               # show the snapshot that the app keeps up to d
 cargo run --release -- --collect  # collect as well, for use without the app
 ```
 
-It reads the same snapshot and `settings.json`: palette, light or dark
-appearance, corner, margin, layer, provider order, hidden providers, extra
-windows, forecast and pace marker. It needs a compositor with layer-shell, such
-as KDE Plasma or Sway. X11, the settings window, the tray, other themes and
-fractional scales without rounding are not covered.
+It reads the same snapshot and `settings.json`: the System and Liquid Glass
+themes (others fall back to System) with their palettes, color modes and
+opacities, size, corner, margin, layer, and which providers and quotas are shown.
+`look.rs` repeats the color rules of `appearance.js`, `providers.rs` the selection
+rules of `limits.js` and `provider-layout.js`, and `sizing.rs` those of
+`sizing.js`; change them together.
+
+Slint draws the contents on a transparent buffer, then `paint.rs` puts the
+translucent surface below them. The compositor blurs the desktop behind it when
+it supports `ext-background-effect-v1` or KDE's blur protocol.
+
+It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11, other
+shapes, the settings window, the tray and fractional scales without rounding are
+not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a
 royalty-free license or a commercial one. A distributed binary can use the
