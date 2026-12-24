@@ -172,6 +172,19 @@ exec /bin/cp "{self.source}/$asset" "$4"
         self.assertTrue((self.home / ".local/bin/ai-usage.AppImage").is_file())
         self.assertNotIn("sudo", self.calls.read_text())
 
+    def test_empty_local_directory_never_downloads(self):
+        installed = self.home / ".local/bin/ai-usage.AppImage"
+        installed.parent.mkdir(parents=True)
+        installed.write_bytes(b"installed")
+        curl = self.path / "curl"
+        curl.write_text(f"#!/bin/sh\nprintf '%s\\n' \"curl $*\" >> '{self.calls}'\nexit 1\n")
+        curl.chmod(0o755)
+        result = self.run_script("--from-dir", "")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Usage:", result.stderr)
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(installed.read_bytes(), b"installed")
+
     def test_bad_checksum_leaves_no_installation(self):
         self.package("linux-x86_64-ai-usage.AppImage")
         (self.source / "SHA256SUMS.txt").write_text("0" * 64 + "  linux-x86_64-ai-usage.AppImage\n")

@@ -18,7 +18,7 @@ main() {
   fi
   FROM_DIR=
   if [ "${1-}" = --from-dir ]; then
-    [ "$#" -eq 2 ] || { echo "Usage: $0 [--uninstall | --from-dir DIR]" >&2; return 2; }
+    [ "$#" -eq 2 ] && [ -n "$2" ] || { echo "Usage: $0 [--uninstall | --from-dir DIR]" >&2; return 2; }
     FROM_DIR=$2
   elif [ "$#" -ne 0 ]; then echo "Usage: $0 [--uninstall | --from-dir DIR]" >&2; return 2; fi
 
