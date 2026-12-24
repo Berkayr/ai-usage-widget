@@ -95,8 +95,7 @@ It reads the same snapshot and `settings.json`: palette, light or dark
 appearance, corner, margin, layer, provider order, hidden providers, extra
 windows, forecast and pace marker. It needs a compositor with layer-shell, such
 as KDE Plasma or Sway. X11, the settings window, the tray, other themes and
-fractional scales without rounding are not covered, and an `auto` appearance is
-always light.
+fractional scales without rounding are not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a
 royalty-free license or a commercial one. A distributed binary can use the

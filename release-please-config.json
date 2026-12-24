@@ -46,6 +46,11 @@
           "type": "toml",
           "path": "app/src-tauri/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value === 'ai-usage-widget')].version"
+        },
+        {
+          "type": "toml",
+          "path": "app/native-widget/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value === 'quotacore')].version"
         }
       ]
     }

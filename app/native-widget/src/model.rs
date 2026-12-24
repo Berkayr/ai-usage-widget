@@ -39,13 +39,17 @@ fn color(text: &str) -> Option<Color> {
 pub struct Palette(Object);
 
 impl Palette {
-    /// `auto` is light until the widget can ask the desktop.
-    pub fn of(settings: &Object) -> Self {
+    /// `prefers_dark` decides when the settings follow the desktop.
+    pub fn of(settings: &Object, prefers_dark: bool) -> Self {
         let theme = parse(THEME).unwrap_or(Value::Null);
         let palettes = theme.field("palettes");
         let chosen = settings.text("palette").map(|name| palettes.field(name)).filter(|palette| palette.as_object().is_some());
         let palette = chosen.unwrap_or(palettes.field("default"));
-        let is_dark = settings.text("appearance") == Some("dark");
+        let is_dark = match settings.text("appearance") {
+            Some("dark") => true,
+            Some("light") => false,
+            _ => prefers_dark,
+        };
         let colors = if is_dark { palette } else { palette.field("light") };
         Self(colors.as_object().cloned().unwrap_or_default())
     }
@@ -280,7 +284,7 @@ mod tests {
     fn shows_the_sample_as_the_web_widget_does() {
         let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
         let settings = Object::new();
-        let cards = cards(&sample(), &settings, &Palette::of(&settings), now);
+        let cards = cards(&sample(), &settings, &Palette::of(&settings, false), now);
         let claude = cards.row_data(0).unwrap();
         assert_eq!((claude.name.as_str(), claude.plan.as_str(), claude.badge.as_str()), ("Claude", "Pro", ""));
         // The extra window is hidden by default.
@@ -299,7 +303,7 @@ mod tests {
     fn an_old_forecast_is_not_shown() {
         let now = Stamp::parse("2026-10-31T18:53:00+00:00").unwrap();
         let settings = Object::new();
-        let card = cards(&sample(), &settings, &Palette::of(&settings), now).row_data(0).unwrap();
+        let card = cards(&sample(), &settings, &Palette::of(&settings, false), now).row_data(0).unwrap();
         let row = card.rows.row_data(0).unwrap();
         assert_eq!((row.limit.as_str(), row.pace), ("", -1.0));
     }
@@ -310,7 +314,7 @@ mod tests {
             assert!(!logo(svg, Color::default()).0.is_empty(), "{id}");
         }
         for appearance in ["light", "dark"] {
-            let palette = Palette::of(&Object::new().with("appearance", appearance));
+            let palette = Palette::of(&Object::new().with("appearance", appearance), appearance == "light");
             assert_ne!(palette.color("bgWidget"), Color::default());
             assert_ne!(palette.edge(4), Color::default());
         }

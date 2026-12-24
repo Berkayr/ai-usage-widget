@@ -36,7 +36,7 @@ use smithay_client_toolkit::{
     registry_handlers,
 };
 
-use crate::{Theme, Widget, model};
+use crate::{Theme, Widget, desktop, model};
 
 const WIDTH: u32 = 340;
 /// `BTN_LEFT` in Linux input event codes.
@@ -112,6 +112,7 @@ struct State {
     requested: u32,
     size: Option<(u32, u32)>,
     scale: u32,
+    prefers_dark: bool,
     is_closed: bool,
 }
 
@@ -170,6 +171,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         requested: 0,
         size: None,
         scale: 1,
+        prefers_dark: false,
         is_closed: false,
     };
     let watch = Watch::new(&home_dir())?;
@@ -215,7 +217,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 }
 
 impl State {
-    fn load(&self) {
+    fn load(&mut self) {
         let settings = desktop_settings();
         // An unreadable snapshot keeps what is on screen; a missing one shows the empty state.
         let snapshot = match read_object(&data_path("snapshot.json")) {
@@ -223,7 +225,10 @@ impl State {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Object::new(),
             Err(_) => return,
         };
-        let palette = model::Palette::of(&settings);
+        if !matches!(settings.text("appearance"), Some("light" | "dark")) {
+            self.prefers_dark = desktop::prefers_dark().unwrap_or(self.prefers_dark);
+        }
+        let palette = model::Palette::of(&settings, self.prefers_dark);
         palette.apply(&self.widget.global::<Theme>());
         self.widget.set_cards(model::cards(&snapshot, &settings, &palette, Stamp::now()));
         self.widget.set_status(model::status(&snapshot));

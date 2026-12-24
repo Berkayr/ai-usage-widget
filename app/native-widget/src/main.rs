@@ -2,6 +2,7 @@
 //! One process draws the snapshot on the CPU, without a web view, GTK or the GPU.
 #![deny(unsafe_code)]
 
+mod desktop;
 mod model;
 mod surface;
 
