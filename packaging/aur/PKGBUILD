@@ -28,6 +28,9 @@ package() {
   python -m installer --destdir="$pkgdir" dist/*.whl
   install -Dm755 packaging/bin/quotacore "$pkgdir/usr/bin/quotacore"
   install -Dm755 app/src-tauri/target/release/ai-usage "$pkgdir/usr/bin/ai-usage"
+  # The widget runs the collector from its Tauri resource directory, not from site-packages.
+  install -Dm644 -t "$pkgdir/usr/lib/ai-usage/quotacore" quotacore/*.py
+  install -Dm644 -t "$pkgdir/usr/lib/ai-usage/quotacore/providers" quotacore/providers/*.py
   install -Dm644 packaging/ai-usage.desktop "$pkgdir/usr/share/applications/ai-usage.desktop"
   install -Dm644 app/src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/ai-usage.png"
   install -dm755 "$pkgdir/usr/share/ai-usage-widget"

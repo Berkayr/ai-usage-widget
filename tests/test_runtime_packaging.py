@@ -43,6 +43,24 @@ class RuntimePackagingTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-I', str(launcher)], capture_output=True, text=True)
         self.assertEqual(result.stdout.strip(), 'packaged', result.stderr)
 
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'PKGBUILD is a Bash script')
+    def test_source_package_installs_the_sources_the_widget_runs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, 'src/ai-usage-widget-1')
+            for name in ('quotacore', 'packaging', 'integrations', 'app/src-tauri/icons'):
+                shutil.copytree(ROOT / name, source / name, ignore=shutil.ignore_patterns('__pycache__'))
+            binary = source / 'app/src-tauri/target/release/ai-usage'
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            # The wheel goes to site-packages, which the widget never searches.
+            script = 'source "$1"; python() { :; }; pkgver=1; set -e; cd "$2/src"; pkgdir="$2/pkg"; package'
+            result = subprocess.run(['bash', '-c', script, 'bash', str(ROOT / 'packaging/aur/PKGBUILD'), folder],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            installed = Path(folder, 'pkg/usr/lib/ai-usage/quotacore')
+            for path in (ROOT / 'quotacore').rglob('*.py'):
+                self.assertTrue((installed / path.relative_to(ROOT / 'quotacore')).is_file(), path)
+
     def test_doctor_identifies_native_selection_without_reading_providers(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {
             'QUOTACORE_HOME': home, 'QUOTACORE_RUNTIME_SOURCE': 'embedded',
