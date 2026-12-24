@@ -129,6 +129,20 @@ export global Icons {
     out property <string> gear: "M10.3 5 L10.6 2.5 L13.4 2.5 L13.7 5 L15.7 5.8 L17.7 4.3 L19.7 6.3 L18.2 8.3 L19 10.3 L21.5 10.6 L21.5 13.4 L19 13.7 L18.2 15.7 L19.7 17.7 L17.7 19.7 L15.7 18.2 L13.7 19 L13.4 21.5 L10.6 21.5 L10.3 19 L8.3 18.2 L6.3 19.7 L4.3 17.7 L5.8 15.7 L5 13.7 L2.5 13.4 L2.5 10.6 L5 10.3 L5.8 8.3 L4.3 6.3 L6.3 4.3 L8.3 5.8 Z M 14.8 12 A 2.8 2.8 0 1 1 14.79 11.9 Z";
 }
 
+// Opens the status page of a provider that reports a problem.
+export component ServiceBadge inherits Rectangle {
+    in property <string> provider;
+    callback clicked();
+    width: text.preferred-width;
+    height: text.preferred-height;
+    accessible-role: button;
+    accessible-label: root.provider + ": Service degraded. Open status page";
+    accessible-action-default => { root.clicked(); }
+    text := Text { text: "Service degraded"; color: Theme.text; font-size: Theme.small; font-weight: Theme.text-weight; }
+    Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.text; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component Label inherits Text {
     color: Theme.secondary;
     font-size: Theme.small;

@@ -391,6 +391,7 @@ pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[
             form.toggle("Show pace difference", "showPaceDelta", false),
             form.toggle("Show local reset time", "localResetTime", false),
             form.toggle("Hide account details", "privacy.hide_account", false),
+            form.toggle("Show service status badges", "status_badge.enabled", false),
         ],
         3 => form.providers(snapshot),
         4 => form.quote(),

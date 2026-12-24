@@ -10,7 +10,7 @@ use slint::{ModelRc, SharedString, VecModel};
 use crate::look::Look;
 use crate::model::{self, NAMES};
 use crate::readout::{self, Reading};
-use crate::{PopupRow, PopupView, Shape, logo};
+use crate::{PopupRow, PopupView, Shape, logo, service};
 
 /// Days in the token chart.
 const DAYS: usize = 14;
@@ -36,6 +36,7 @@ pub fn view(snapshot: &Object, settings: &Object, selected: &str, look: &Look, n
         logo: logo_of(main.provider, look),
         value: percent(used),
         level: model::level(used),
+        service: service::badge(main.provider, settings, now),
         ring: used.map(ring).unwrap_or_default().into(),
         title: match main.window {
             Some(window) if window.text("kind") != Some("session") => model::label(window).into(),
@@ -118,6 +119,7 @@ impl View<'_> {
             used: -1.0,
             level: model::level(reading.current()),
             detail: detail.into(),
+            service: service::badge(reading.provider, self.settings, self.now),
         }
     }
 

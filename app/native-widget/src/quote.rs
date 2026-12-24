@@ -1,7 +1,6 @@
 //! The quote of the day, as `quote.js` shows it.
 
 use std::io;
-use std::process::Command;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -9,6 +8,7 @@ use quotacore::json::{Object, Value};
 use quotacore::quote::daily_quote;
 use quotacore::time::{Day, Stamp};
 
+use crate::desktop::open_page;
 use crate::{QuoteCard, Widget};
 
 const RETRY: Duration = Duration::from_secs(240);
@@ -124,12 +124,9 @@ impl Quotes {
     }
 
     pub fn open_link(&self) {
-        let Some(url) = self.link().map(str::to_owned) else { return };
-        std::thread::spawn(move || {
-            if let Err(error) = Command::new("xdg-open").arg(url).status() {
-                eprintln!("ai-usage-native: the browser did not open: {error}");
-            }
-        });
+        if let Some(url) = self.link() {
+            open_page(url.to_owned());
+        }
     }
 }
 

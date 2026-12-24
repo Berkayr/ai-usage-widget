@@ -8,7 +8,7 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::look::Look;
 use crate::providers::base_id;
-use crate::{Card, Row, logo};
+use crate::{Card, Row, logo, service};
 
 pub const NAMES: [(&str, &str, &str); 12] = [
     ("claude", "Claude", include_str!("../../src/icons/providers/claude.svg")),
@@ -248,6 +248,7 @@ pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -
                 "OK" => SharedString::new(),
                 _ => state.replace('_', " ").into(),
             },
+            service: service::badge(provider, settings, now),
             logo: logo.map(|svg| logo::shapes(svg, look.text())).unwrap_or_default(),
             edge: look.edge(place.unwrap_or(index)),
             tint: look.tint(place.unwrap_or(index)),

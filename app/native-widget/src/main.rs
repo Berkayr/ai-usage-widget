@@ -18,6 +18,7 @@ mod popup_window;
 mod providers;
 mod quote;
 mod readout;
+mod service;
 mod settings;
 mod settings_window;
 mod sizing;

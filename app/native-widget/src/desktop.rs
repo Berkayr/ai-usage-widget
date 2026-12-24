@@ -1,5 +1,6 @@
 //! What the desktop settings say about colors.
 
+use std::process::Command;
 use std::time::Duration;
 
 use quotacore::session_bus::{Call, Session, put_text};
@@ -10,6 +11,15 @@ use slint::Color;
 pub struct Desktop {
     pub is_dark: Option<bool>,
     pub accent: Option<Color>,
+}
+
+/// Opens the browser without waiting for it.
+pub fn open_page(url: String) {
+    std::thread::spawn(move || {
+        if let Err(error) = Command::new("xdg-open").arg(url).status() {
+            eprintln!("ai-usage-native: the browser did not open: {error}");
+        }
+    });
 }
 
 pub fn ask() -> Desktop {

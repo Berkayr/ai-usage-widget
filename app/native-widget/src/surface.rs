@@ -50,7 +50,7 @@ use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{Card, Outline, Theme, Widget, model, placement, providers, settings, sizing, style};
+use crate::{Card, Outline, Theme, Widget, model, placement, providers, service, settings, sizing, style};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -176,6 +176,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let wants_settings = wants_settings.clone();
         move || wants_settings.set(true)
     });
+
+    widget.on_open_status(|provider| service::open(&provider));
 
     let quotes = Rc::new(RefCell::new(Quotes::default()));
     widget.on_step_quote({

@@ -17,7 +17,7 @@ use crate::canvas::{Canvas, Role};
 use crate::desktop::Desktop;
 use crate::look::{Look, Surface};
 use crate::surface::{Newest, show};
-use crate::{Popup, Theme, popup};
+use crate::{Popup, Theme, popup, service};
 
 const WIDTH: u32 = 340;
 const MARGIN: i32 = 8;
@@ -90,6 +90,7 @@ impl PopupWindow {
             let wishes = wishes.clone();
             move |provider| wishes.borrow_mut().push(Wish::Select(provider))
         });
+        popup.on_open_status(|provider| service::open(&provider));
         let height = spot.height - MARGIN as f32;
         let canvas = Canvas::new(Role::Layer(layer), None, window);
         Ok(Self { canvas, selected: SharedString::new(), popup, look: Surface::default(), wishes, height })

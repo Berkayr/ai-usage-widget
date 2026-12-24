@@ -1,4 +1,4 @@
-import { Icons, Label, Theme } from "theme.slint";
+import { Icons, Label, ServiceBadge, Theme } from "theme.slint";
 import { Logo, Shape } from "widget.slint";
 
 export struct PopupRow {
@@ -10,6 +10,8 @@ export struct PopupRow {
     used: float,
     level: int,
     detail: string,
+    // The provider whose status page reports a problem, if any.
+    service: string,
 }
 
 export struct PopupView {
@@ -19,6 +21,7 @@ export struct PopupView {
     logo: [Shape],
     value: string,
     level: int,
+    service: string,
     // Path commands: the used part of the ring, and tokens of the last days.
     ring: string,
     history: string,
@@ -146,6 +149,7 @@ component Limit inherits VerticalLayout {
 component Other inherits VerticalLayout {
     in property <PopupRow> provider;
     callback clicked();
+    callback open-status();
     Rectangle {
         height: 42.2px;
         border-radius: 8px;
@@ -168,6 +172,12 @@ component Other inherits VerticalLayout {
         }
         touch := TouchArea { clicked => { root.clicked(); } }
     }
+    if root.provider.service != "": HorizontalLayout {
+        alignment: start;
+        padding-left: 28px;
+        padding-bottom: 6px;
+        ServiceBadge { provider: root.provider.label; clicked => { root.open-status(); } }
+    }
     Rule {}
 }
 
@@ -179,6 +189,7 @@ export component Popup inherits Window {
     callback open-widget();
     callback dismiss();
     callback select(string);
+    callback open-status(string);
     // Header and footer with their lines, and the border of the panel.
     out property <length> content-height: 59.4px + rows.preferred-height + (root.refreshing ? 30px : 0px) + 37.2px;
     background: transparent;
@@ -226,11 +237,15 @@ export component Popup inherits Window {
                 spacing: 10px;
                 if root.view.has-data: Session { view: root.view; }
                 if !root.view.has-data: Line { text: "No provider readings"; }
+                if root.view.service != "": HorizontalLayout {
+                    alignment: start;
+                    ServiceBadge { provider: root.view.heading; clicked => { root.open-status(root.view.service); } }
+                }
                 if root.view.limits.length > 0: VerticalLayout {
                     for quota in root.view.limits: Limit { quota: quota; }
                 }
                 if root.view.others.length > 0: VerticalLayout {
-                    for provider in root.view.others: Other { provider: provider; clicked => { root.select(provider.id); } }
+                    for provider in root.view.others: Other { provider: provider; clicked => { root.select(provider.id); } open-status => { root.open-status(provider.service); } }
                 }
                 if root.view.history != "": VerticalLayout {
                     spacing: 2px;

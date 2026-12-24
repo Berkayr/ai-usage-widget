@@ -1,4 +1,4 @@
-import { Dashes, Icons, Label, Theme } from "theme.slint";
+import { Dashes, Icons, Label, ServiceBadge, Theme } from "theme.slint";
 import { Balance, Quota, Rings, Row, TableRow, Tile } from "quota.slint";
 import { Block, HistoryPanel, Panel, Scroll } from "history.slint";
 import { QuoteCard, QuoteSection, QuoteDialog } from "quote.slint";
@@ -19,6 +19,8 @@ export struct Card {
     name: string,
     plan: string,
     badge: string,
+    // The provider whose status page reports a problem, if any.
+    service: string,
     logo: [Shape],
     edge: color,
     // Fills the meters at normal use, unless it is transparent.
@@ -85,6 +87,7 @@ component ProviderCard inherits Rectangle {
     in property <length> share;
     in property <int> dots;
     callback toggled();
+    callback open-status();
     property <bool> is-empty: root.card.empty-title != "";
     // Balances always stand below each other.
     property <bool> is-paired: Theme.is-paired && root.card.rows.length > 0 && !root.card.rows[root.card.rows.length - 1].is-balance;
@@ -201,6 +204,10 @@ component ProviderCard inherits Rectangle {
                 Pill { text: root.card.plan; edge: root.card.edge; can-shrink: true; border-width: Theme.is-open ? 0 : Theme.hair; }
             }
             Rectangle { horizontal-stretch: 1; }
+            if root.card.service != "": VerticalLayout {
+                alignment: center;
+                ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } }
+            }
             if root.card.badge != "": HorizontalLayout {
                 padding-top: Theme.is-soft || Theme.is-hud ? 1.5px : 0;
                 padding-bottom: self.padding-top;
@@ -366,6 +373,7 @@ export component Widget inherits Window {
     out property <bool> is-quote-too-long: quote-probe.preferred-height > 261px - 4.2 * Theme.small;
     callback refresh();
     callback open-settings();
+    callback open-status(string);
     callback step-quote(int);
     callback open-quote-link();
     // The room that open history needs besides the cards.
@@ -493,6 +501,7 @@ export component Widget inherits Window {
                     share: root.cards-height * card.weight / root.total-weight;
                     dots: root.dots;
                     toggled => { root.toggle-card(card.id); }
+                    open-status => { root.open-status(card.service); }
                 }
             }
         }
