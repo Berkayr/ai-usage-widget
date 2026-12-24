@@ -105,10 +105,11 @@ it supports `ext-background-effect-v1` or KDE's blur protocol.
 With `tray.enabled`, `tray.rs` offers a StatusNotifierItem and its menu over
 `session_bus.rs` of the core, without a D-Bus library. `readout.rs` and
 `tray_icon.rs` follow `tray/model.rs` of the desktop app; change them together.
-The widget only hides while a panel shows the icon.
+The widget only hides while a panel shows the icon. A click on the icon opens
+`popup.slint`, whose contents `popup.rs` takes from the rules of `tray-popup.js`.
 
 It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11, other
-shapes, the settings window, the tray popup and fractional scales without rounding are
+shapes, the settings window, service status and fractional scales without rounding are
 not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a

@@ -1,0 +1,253 @@
+import { Label, Logo, Shape, Theme } from "widget.slint";
+
+export struct PopupRow {
+    id: string,
+    label: string,
+    logo: [Shape],
+    value: string,
+    // Negative when there is nothing to draw.
+    used: float,
+    level: int,
+    detail: string,
+}
+
+export struct PopupView {
+    has-data: bool,
+    heading: string,
+    plan: string,
+    logo: [Shape],
+    value: string,
+    level: int,
+    // Path commands: the used part of the ring, and tokens of the last days.
+    ring: string,
+    history: string,
+    title: string,
+    left: string,
+    at: string,
+    limit: string,
+    limits: [PopupRow],
+    others: [PopupRow],
+    age: string,
+}
+
+component Line inherits Text {
+    color: Theme.chrome;
+    font-size: 13px;
+    min-height: 17.55px;
+    vertical-alignment: center;
+}
+
+component Small inherits Label {
+    color: Theme.chrome-muted;
+    font-weight: 400;
+}
+
+component Rule inherits Rectangle {
+    height: Theme.hair;
+    background: Theme.line;
+}
+
+component IconButton inherits Rectangle {
+    in property <string> commands;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 29px;
+    height: 29px;
+    border-radius: 8px;
+    border-width: touch.has-hover ? Theme.hair : 0;
+    border-color: Theme.border;
+    background: touch.has-hover ? Theme.card : transparent;
+    opacity: root.enabled ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Path {
+        width: 18px;
+        height: 18px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.commands;
+        stroke: Theme.chrome;
+        stroke-width: 1.24px;
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component Session inherits Rectangle {
+    in property <PopupView> view;
+    height: max(105px, facts.preferred-height + 18px);
+    border-radius: 8px;
+    background: Theme.card;
+    Rectangle {
+        x: 9px;
+        width: 84px;
+        height: 84px;
+        // A path is made smaller by the width of its stroke.
+        Path {
+            width: 90px;
+            height: 90px;
+            viewbox-width: 84;
+            viewbox-height: 84;
+            commands: "M 42 6 A 36 36 0 1 1 41.99 6 Z";
+            stroke: Theme.track;
+            stroke-width: 6px;
+        }
+        Path {
+            width: 90px;
+            height: 90px;
+            viewbox-width: 84;
+            viewbox-height: 84;
+            commands: root.view.ring;
+            stroke: Theme.level(root.view.level);
+            stroke-width: 6px;
+        }
+        Text { text: root.view.value; color: Theme.level(root.view.level); font-size: 22px; font-weight: 700; }
+    }
+    facts := VerticalLayout {
+        x: 105px;
+        width: parent.width - 114px;
+        height: self.preferred-height;
+        Line { text: root.view.title; color: Theme.text; font-weight: 700; overflow: elide; }
+        Line { text: root.view.left; color: Theme.text; overflow: elide; }
+        if root.view.at != "": Small { text: root.view.at; color: Theme.secondary; min-height: 17.55px; }
+        if root.view.limit != "": Line { text: root.view.limit; color: Theme.warning; font-weight: 650; min-height: 21.5px; vertical-alignment: bottom; }
+    }
+}
+
+component Limit inherits VerticalLayout {
+    in property <PopupRow> quota;
+    VerticalLayout {
+        padding: 6px;
+        padding-left: 3px;
+        padding-right: 3px;
+        HorizontalLayout {
+            spacing: 5px;
+            Line { text: root.quota.label; horizontal-stretch: 1; overflow: elide; }
+            Line { text: root.quota.value; font-weight: 700; }
+        }
+        if root.quota.used >= 0: VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.track;
+                clip: true;
+                Rectangle { x: 0; width: parent.width * root.quota.used / 100; background: Theme.level(root.quota.level); }
+            }
+        }
+        if root.quota.detail != "": Small { text: root.quota.detail; min-height: 17.55px; }
+    }
+    Rule {}
+}
+
+component Other inherits VerticalLayout {
+    in property <PopupRow> provider;
+    callback clicked();
+    Rectangle {
+        height: 42.2px;
+        border-radius: 8px;
+        border-width: touch.has-hover ? Theme.hair : 0;
+        border-color: Theme.border;
+        background: touch.has-hover ? Theme.card : transparent;
+        accessible-role: button;
+        accessible-label: root.provider.label + ", " + root.provider.value + ", " + root.provider.detail;
+        accessible-action-default => { root.clicked(); }
+        HorizontalLayout {
+            padding: 5px;
+            spacing: 8px;
+            Logo { shapes: root.provider.logo; size: 14.9px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Line { text: root.provider.label; overflow: elide; }
+                Small { text: root.provider.detail; overflow: elide; }
+            }
+            Line { text: root.provider.value; font-weight: 700; }
+        }
+        touch := TouchArea { clicked => { root.clicked(); } }
+    }
+    Rule {}
+}
+
+export component Popup inherits Window {
+    in property <PopupView> view;
+    in property <bool> refreshing;
+    callback refresh();
+    callback open-widget();
+    callback dismiss();
+    callback select(string);
+    // Header and footer with their lines, and the border of the panel.
+    out property <length> content-height: 59.4px + rows.preferred-height + (root.refreshing ? 30px : 0px) + 37.2px;
+    background: transparent;
+
+    VerticalLayout {
+        padding: 1px;
+        HorizontalLayout {
+            height: 56.4px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 7px;
+            Logo { shapes: root.view.logo; size: 21.8px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Line { text: root.view.heading; font-size: 14px; font-weight: 700; min-height: 18.9px; overflow: elide; }
+                if root.view.plan != "": Small { text: root.view.plan; min-height: 17.55px; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 4px;
+                    IconButton { label: "Refresh"; enabled: !root.refreshing; commands: "M20 11a8 8 0 1 0-2 6m2-11v5h-5"; clicked => { root.refresh(); } }
+                    IconButton { label: "Open widget"; commands: "M4 5h16v14H4z M4 9h16m-6 0v10"; clicked => { root.open-widget(); } }
+                    IconButton { label: "Close"; commands: "m6 6 12 12M18 6 6 18"; clicked => { root.dismiss(); } }
+                }
+            }
+        }
+        Rule {}
+        if root.refreshing: Rectangle {
+            height: 30px;
+            background: Theme.card;
+            Line { x: 12px; text: "Refreshing…"; color: Theme.text; }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            interactive: false;
+            content-height: rows.preferred-height;
+            rows := VerticalLayout {
+                alignment: start;
+                padding: 12px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
+                if root.view.has-data: Session { view: root.view; }
+                if !root.view.has-data: Line { text: "No provider readings"; }
+                if root.view.limits.length > 0: VerticalLayout {
+                    for quota in root.view.limits: Limit { quota: quota; }
+                }
+                if root.view.others.length > 0: VerticalLayout {
+                    for provider in root.view.others: Other { provider: provider; clicked => { root.select(provider.id); } }
+                }
+                if root.view.history != "": VerticalLayout {
+                    spacing: 2px;
+                    Line { text: "14-day token history"; color: Theme.chrome-muted; }
+                    Path {
+                        height: 32px;
+                        viewbox-width: 264;
+                        viewbox-height: 34;
+                        commands: root.view.history;
+                        stroke: Theme.accent;
+                        stroke-width: 2px;
+                    }
+                }
+            }
+        }
+        Rule {}
+        HorizontalLayout {
+            height: 36.2px;
+            padding-left: 12px;
+            Line { text: root.view.age; color: Theme.chrome-muted; font-size: 12px; }
+        }
+    }
+}

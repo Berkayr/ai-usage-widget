@@ -115,6 +115,7 @@ pub struct Look {
     card: Color,
     track: Color,
     border: Color,
+    accent: Color,
     line: Color,
     /// Ink for normal, warning and danger, and the fill of their meters.
     ink: [Color; 3],
@@ -149,8 +150,35 @@ impl Palette {
 }
 
 impl Look {
-    /// The desktop decides what the settings leave open.
+    /// The look of the widget.
     pub fn of(settings: &Object, desktop: &Desktop) -> Self {
+        let mut look = Self::base(settings, desktop);
+        let is_calm = !matches!(settings.text("colorMode"), Some("vivid" | "mono"));
+        let opacity = look.surface.fill.alpha() as f32 / 255.0;
+        if look.is_mono {
+            look.mono(opacity);
+        } else if look.is_glass {
+            look.glass(is_calm, opacity);
+        } else {
+            look.system(is_calm);
+        }
+        look
+    }
+
+    /// The same colors on a solid surface, for windows that open on request.
+    pub fn solid(settings: &Object, desktop: &Desktop) -> Self {
+        let mut look = Self::base(settings, desktop);
+        look.is_glass = false;
+        if look.is_mono {
+            look.mono(1.0);
+        }
+        let fill = look.surface.fill.with_alpha(1.0);
+        look.surface = Surface { fill, radius: 16.0, line: look.border, glass: None };
+        look
+    }
+
+    /// The colors of the theme. The desktop decides what the settings leave open.
+    fn base(settings: &Object, desktop: &Desktop) -> Self {
         let wanted = settings.text("theme").unwrap_or("system");
         let (theme, manifest) = THEMES.iter().find(|(id, _)| *id == wanted).copied().unwrap_or(THEMES[0]);
         let manifest = parse(manifest).unwrap_or(Value::Null);
@@ -182,7 +210,7 @@ impl Look {
         });
         let percent = |key: &str| plain_number(settings.field(key)).unwrap_or(100.0).clamp(0.0, 100.0) as f32 / 100.0;
         let opacity = percent("widgetOpacity") * percent("backgroundOpacity");
-        let mut look = Self {
+        Self {
             is_dark,
             is_mono,
             is_glass: theme == "liquid-glass",
@@ -194,21 +222,14 @@ impl Look {
             card,
             track,
             border,
+            accent,
             line: border,
             ink,
             meter: ink,
             edges,
             surface: Surface { fill: background.with_alpha(opacity), radius: 8.0, line: border, glass: None },
             name: if theme == "system" { "SYSTEM" } else { "LIQUID GLASS" },
-        };
-        if is_mono {
-            look.mono(opacity);
-        } else if look.is_glass {
-            look.glass(accent, is_calm, opacity);
-        } else {
-            look.system(accent, is_calm);
         }
-        look
     }
 
     fn mono(&mut self, opacity: f32) {
@@ -219,12 +240,13 @@ impl Look {
         (self.secondary, self.muted, self.chrome_muted) =
             (pick(0xcccccc, 0x333333), pick(0xaaaaaa, 0x555555), pick(0xaaaaaa, 0x555555));
         (self.border, self.line) = (pick(0x777777, 0x888888), pick(0x777777, 0x888888));
-        (self.ink, self.meter) = ([ink; 3], [ink; 3]);
+        (self.ink, self.meter, self.accent) = ([ink; 3], [ink; 3], ink);
         let radius = if self.is_glass { 22.0 } else { 8.0 };
         self.surface = Surface { fill: paper.with_alpha(opacity), radius, line: self.border, glass: None };
     }
 
-    fn system(&mut self, accent: Color, is_calm: bool) {
+    fn system(&mut self, is_calm: bool) {
+        let accent = self.accent;
         self.ink[0] = accent;
         self.meter = self.ink;
         if self.is_dark {
@@ -241,7 +263,7 @@ impl Look {
         }
     }
 
-    fn glass(&mut self, accent: Color, is_calm: bool, opacity: f32) {
+    fn glass(&mut self, is_calm: bool, opacity: f32) {
         let translucent =
             |value: u32, alpha: u8| Color::from_argb_u8(alpha, (value >> 16) as u8, (value >> 8) as u8, value as u8);
         let (fill, rim, sweep, weight);
@@ -257,7 +279,7 @@ impl Look {
             rim = [translucent(0xffffff, 0xfa), translucent(0xffffff, 0x14), translucent(0x182840, 0x30)];
             (sweep, weight) = (0x18, 0.65);
         }
-        self.meter = [accent, self.ink[1], self.ink[2]];
+        self.meter = [self.accent, self.ink[1], self.ink[2]];
         if is_calm {
             self.meter = self.meter.map(saturate);
             self.track = saturate(self.track);
@@ -287,6 +309,7 @@ impl Look {
         theme.set_track(self.track);
         theme.set_border(self.border);
         theme.set_line(self.line);
+        theme.set_accent(self.accent);
         theme.set_normal(self.ink[0]);
         theme.set_warning(self.ink[1]);
         theme.set_danger(self.ink[2]);

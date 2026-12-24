@@ -20,14 +20,21 @@ const MENU_PATH: &str = "/Menu";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
+    OpenPopup,
+    /// The icon was clicked, at this place on the screen if the panel tells.
+    TogglePopup(Option<(i32, i32)>),
     Refresh,
     ToggleWidget,
     Quit,
 }
 
 /// Menu items are numbered from 1.
-const ITEMS: [(&str, Action); 3] =
-    [("Refresh", Action::Refresh), ("Show/Hide widget", Action::ToggleWidget), ("Quit", Action::Quit)];
+const ITEMS: [(&str, Action); 4] = [
+    ("Open popup", Action::OpenPopup),
+    ("Refresh", Action::Refresh),
+    ("Show/Hide widget", Action::ToggleWidget),
+    ("Quit", Action::Quit),
+];
 
 /// Calls whose answer decides whether the icon is on screen.
 #[derive(Default)]
@@ -165,8 +172,13 @@ impl Tray {
                 self.put_property(&mut body, name);
                 self.session.reply(call, "v", &body)?;
             }
-            // The icon has no window to open or scroll.
-            (ITEM, "Activate" | "SecondaryActivate" | "ContextMenu" | "Scroll") => self.session.reply(call, "", &[])?,
+            (ITEM, "Activate" | "SecondaryActivate") => {
+                let at = arguments.i32().zip(arguments.i32()).filter(|at| *at != (0, 0));
+                self.session.reply(call, "", &[])?;
+                return Ok(Some(Action::TogglePopup(at)));
+            }
+            // The panel shows the menu.
+            (ITEM, "ContextMenu" | "Scroll") => self.session.reply(call, "", &[])?,
             (MENU, "Event") => {
                 let (id, event) = (arguments.i32(), arguments.text());
                 self.session.reply(call, "", &[])?;
@@ -323,6 +335,6 @@ mod tests {
         let text = String::from_utf8_lossy(&body);
         assert!(ITEMS.iter().all(|(label, _)| text.contains(label)));
         assert!(menu_reply("GetLayout", &mut Arguments::new(&[9; 12])).is_none());
-        assert_eq!((item(0), item(-1), item(4)), (None, None, None));
+        assert_eq!((item(0), item(-1), item(5)), (None, None, None));
     }
 }

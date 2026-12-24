@@ -1,5 +1,6 @@
 //! A Slint platform for one Wayland layer surface: shared memory, no GPU, one event loop.
 
+use std::cell::RefCell;
 use std::error::Error;
 use std::mem::MaybeUninit;
 use std::path::Path;
@@ -20,8 +21,8 @@ use slint::{ComponentHandle, Model, PlatformError};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::globals::{GlobalList, registry_queue_init};
-use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
+use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
@@ -40,22 +41,34 @@ use crate::blur::Blur;
 use crate::canvas::Canvas;
 use crate::desktop::{self, Desktop};
 use crate::look::{Look, Surface};
+use crate::popup_window::{self, PopupWindow, Wish};
 use crate::readout::Readout;
 use crate::tray::{Action, Tray};
 use crate::{Theme, Widget, model, sizing};
 
+/// The window Slint made last, for whoever creates a component.
+pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
+
 struct Backend {
-    window: Rc<MinimalSoftwareWindow>,
+    newest: Newest,
     started: Instant,
 }
 
 impl Platform for Backend {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(self.window.clone())
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        *self.newest.borrow_mut() = Some(window.clone());
+        Ok(window)
     }
     fn duration_since_start(&self) -> Duration {
         self.started.elapsed()
     }
+}
+
+/// Shows a component and returns the window that it draws in.
+pub fn show(component: &impl ComponentHandle, newest: &Newest) -> Result<Rc<MinimalSoftwareWindow>, PlatformError> {
+    component.show()?;
+    newest.take().ok_or(PlatformError::NoPlatform)
 }
 
 /// Reports when the snapshot has been replaced.
@@ -110,6 +123,8 @@ pub struct State {
     shell: LayerShell,
     compositor: CompositorState,
     pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    snapshot: Object,
     settings: Object,
     place: Place,
     look: Surface,
@@ -119,6 +134,9 @@ pub struct State {
     canvas: Option<Canvas>,
     desktop: Desktop,
     tray: Option<Tray>,
+    newest: Newest,
+    popup: Option<PopupWindow>,
+    popup_lost_focus: Option<Instant>,
     /// What the tray menu last asked for; the settings decide until then.
     hidden_by_menu: Option<bool>,
     is_closed: bool,
@@ -132,10 +150,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let shell = LayerShell::bind(&globals, &handle).map_err(|_| "this desktop does not support layer-shell")?;
     let shm = Shm::bind(&globals, &handle)?;
 
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Backend { window: window.clone(), started: Instant::now() }))?;
+    let newest = Newest::default();
+    slint::platform::set_platform(Box::new(Backend { newest: newest.clone(), started: Instant::now() }))?;
     let widget = Widget::new()?;
-    widget.show()?;
+    let window = show(&widget, &newest)?;
     let refreshing = Arc::new(AtomicBool::new(false));
     widget.on_refresh({
         let (widget, refreshing) = (widget.as_weak(), refreshing.clone());
@@ -165,6 +183,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         shell,
         compositor,
         pointer: None,
+        keyboard: None,
+        snapshot: Object::new(),
         settings: Object::new(),
         place: Place::default(),
         look: Surface::default(),
@@ -173,6 +193,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         canvas: None,
         desktop: Desktop::default(),
         tray: None,
+        newest,
+        popup: None,
+        popup_lost_focus: None,
         hidden_by_menu: None,
         is_closed: false,
     };
@@ -184,6 +207,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         state.fit();
         if let Some(canvas) = &state.canvas {
             canvas.draw(&mut state.pool, &state.compositor, &state.look)?;
+        }
+        if let Some(popup) = &mut state.popup {
+            popup.draw(&mut state.pool, &state.compositor)?;
         }
         queue.dispatch_pending(&mut state)?;
         queue.flush()?;
@@ -219,6 +245,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if is_called {
             state.answer_tray();
         }
+        state.answer_popup();
         let is_finished = is_busy && !refreshing.load(Ordering::Acquire);
         if is_finished {
             state.widget.set_refreshing(false);
@@ -234,30 +261,31 @@ impl State {
     fn load(&mut self) {
         self.settings = desktop_settings();
         // An unreadable snapshot keeps what is on screen; a missing one shows the empty state.
-        let snapshot = match read_object(&data_path("snapshot.json")) {
-            Ok(snapshot) => snapshot,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Object::new(),
+        match read_object(&data_path("snapshot.json")) {
+            Ok(snapshot) => self.snapshot = snapshot,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.snapshot = Object::new(),
             Err(_) => return,
-        };
+        }
         self.desktop = desktop::ask();
         let now = Stamp::now();
         let look = Look::of(&self.settings, &self.desktop);
         look.apply(&self.widget.global::<Theme>());
-        self.widget.set_cards(model::cards(&snapshot, &self.settings, &look, now));
+        self.widget.set_cards(model::cards(&self.snapshot, &self.settings, &look, now));
         self.look = look.surface;
-        self.widget.set_status(model::status(&snapshot));
+        self.widget.set_status(model::status(&self.snapshot));
         // The surface below the contents is not Slint's, which would see no change.
         self.window.request_redraw();
-        self.update_tray(&snapshot, now);
+        self.update_tray(now);
+        self.update_popup();
     }
 
-    fn update_tray(&mut self, snapshot: &Object, now: Stamp) {
+    fn update_tray(&mut self, now: Stamp) {
         if !self.settings.field("tray").field("enabled").is_true() {
             self.tray = None;
             self.hidden_by_menu = None;
             return;
         }
-        let readout = Readout::of(snapshot, &self.settings, now);
+        let readout = Readout::of(&self.snapshot, &self.settings, now);
         let result = match &mut self.tray {
             Some(tray) => tray.update(readout),
             None => Tray::new(readout).map(|tray| self.tray = Some(tray)),
@@ -269,8 +297,13 @@ impl State {
         let Some(tray) = &mut self.tray else { return };
         let actions = tray.handle();
         for action in actions.as_deref().unwrap_or_default() {
-            match action {
-                Action::Refresh => self.widget.invoke_refresh(),
+            match *action {
+                Action::OpenPopup => self.open_popup(None),
+                Action::TogglePopup(at) => self.toggle_popup(at),
+                Action::Refresh => {
+                    self.open_popup(None);
+                    self.widget.invoke_refresh();
+                }
                 Action::ToggleWidget => self.hidden_by_menu = Some(!self.is_hidden()),
                 Action::Quit => self.is_closed = true,
             }
@@ -284,6 +317,67 @@ impl State {
             eprintln!("ai-usage-native: the tray icon is not available: {error}");
             self.tray = None;
         }
+    }
+
+    /// A click on the icon takes the focus from an open popup, which closes it before the click arrives here.
+    fn toggle_popup(&mut self, at: Option<(i32, i32)>) {
+        let was_open = self.popup_lost_focus.is_some_and(|time| time.elapsed() < Duration::from_millis(220));
+        if self.popup.take().is_none() && !was_open {
+            self.open_popup(at);
+        }
+    }
+
+    fn open_popup(&mut self, at: Option<(i32, i32)>) {
+        if self.popup.is_some() {
+            return;
+        }
+        let outputs = self.outputs.outputs().filter_map(|output| Some((self.outputs.info(&output)?, output)));
+        let spot = popup_window::spot(outputs.collect(), at);
+        let surface = self.compositor.create_surface(&self.handle);
+        let output = spot.output.as_ref();
+        let layer = self.shell.create_layer_surface(&self.handle, surface, Layer::Top, Some("ai-usage-popup"), output);
+        let blur = Blur::new(&self.globals, &self.handle, layer.wl_surface());
+        match PopupWindow::new(layer, blur, &spot, &self.newest) {
+            Ok(popup) => self.popup = Some(popup),
+            Err(error) => eprintln!("ai-usage-native: the popup did not open: {error}"),
+        }
+        self.update_popup();
+    }
+
+    fn update_popup(&mut self) {
+        // Without the icon there is nothing the popup belongs to.
+        if !self.tray.as_ref().is_some_and(|tray| tray.is_shown) {
+            self.popup = None;
+        }
+        if let Some(popup) = &mut self.popup {
+            popup.update(&self.snapshot, &self.settings, &self.desktop);
+        }
+    }
+
+    fn answer_popup(&mut self) {
+        let Some(popup) = &self.popup else { return };
+        popup.set_refreshing(self.widget.get_refreshing());
+        for wish in popup.take_wishes() {
+            match wish {
+                Wish::Close => self.popup = None,
+                Wish::Refresh => self.widget.invoke_refresh(),
+                Wish::ShowWidget => {
+                    self.hidden_by_menu = Some(false);
+                    self.popup = None;
+                }
+                Wish::Select(provider) => {
+                    if let Some(popup) = &mut self.popup {
+                        popup.selected = provider;
+                    }
+                    self.update_popup();
+                }
+            }
+        }
+    }
+
+    fn canvas_of(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut Canvas> {
+        let popup = self.popup.as_mut().map(|popup| &mut popup.canvas);
+        self.canvas.iter_mut().chain(popup).find(|canvas| canvas.owns(surface))
     }
 
     /// The widget only hides while the tray icon can bring it back.
@@ -335,7 +429,7 @@ impl State {
 
 impl CompositorHandler for State {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
-        if let Some(canvas) = self.canvas.as_mut().filter(|canvas| canvas.owns(surface)) {
+        if let Some(canvas) = self.canvas_of(surface) {
             canvas.set_scale(factor);
         }
     }
@@ -349,6 +443,7 @@ impl LayerShellHandler for State {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         // A surface that was already replaced can still be reported.
         self.is_closed |= self.canvas.as_ref().is_some_and(|canvas| canvas.owns(layer.wl_surface()));
+        self.popup.take_if(|popup| popup.canvas.owns(layer.wl_surface()));
     }
     fn configure(
         &mut self,
@@ -358,7 +453,7 @@ impl LayerShellHandler for State {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        if let Some(canvas) = self.canvas.as_mut().filter(|canvas| canvas.owns(layer.wl_surface())) {
+        if let Some(canvas) = self.canvas_of(layer.wl_surface()) {
             canvas.configure(configure.new_size);
         }
     }
@@ -367,7 +462,7 @@ impl LayerShellHandler for State {
 impl PointerHandler for State {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
-            if let Some(canvas) = self.canvas.as_ref().filter(|canvas| canvas.owns(&event.surface)) {
+            if let Some(canvas) = self.canvas_of(&event.surface) {
                 canvas.point(event);
             }
         }
@@ -383,6 +478,9 @@ impl SeatHandler for State {
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seats.get_pointer(handle, &seat).ok();
         }
+        if capability == Capability::Keyboard && self.keyboard.is_none() {
+            self.keyboard = Some(seat.get_keyboard(handle, ()));
+        }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
         if capability == Capability::Pointer
@@ -390,8 +488,38 @@ impl SeatHandler for State {
         {
             pointer.release();
         }
+        if capability == Capability::Keyboard
+            && let Some(keyboard) = self.keyboard.take()
+            && keyboard.version() >= wl_keyboard::REQ_RELEASE_SINCE
+        {
+            keyboard.release();
+        }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+/// Read directly: the toolkit would need xkbcommon to name keys, and only Escape matters here.
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        const PRESSED: WEnum<wl_keyboard::KeyState> = WEnum::Value(wl_keyboard::KeyState::Pressed);
+        let is_popup = |surface| state.popup.as_ref().is_some_and(|popup| popup.canvas.owns(surface));
+        match event {
+            wl_keyboard::Event::Leave { surface, .. } if is_popup(&surface) => {
+                state.popup = None;
+                state.popup_lost_focus = Some(Instant::now());
+            }
+            // Only the popup takes the keyboard. 1 is `KEY_ESC` in Linux input event codes.
+            wl_keyboard::Event::Key { key: 1, state: PRESSED, .. } => state.popup = None,
+            _ => {}
+        }
+    }
 }
 
 impl OutputHandler for State {

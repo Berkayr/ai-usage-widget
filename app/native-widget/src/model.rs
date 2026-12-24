@@ -25,11 +25,11 @@ pub const NAMES: [(&str, &str, &str); 12] = [
     ("anthropic_admin", "Anthropic API", include_str!("../../src/icons/providers/anthropic_admin.svg")),
 ];
 
-fn time(value: &Value) -> Option<Stamp> {
+pub fn time(value: &Value) -> Option<Stamp> {
     value.as_str().and_then(Stamp::parse)
 }
 
-fn duration(minutes: i64) -> String {
+pub fn duration(minutes: i64) -> String {
     if minutes < 1440 {
         format!("{}h {}m", minutes / 60, minutes % 60)
     } else {
@@ -37,7 +37,7 @@ fn duration(minutes: i64) -> String {
     }
 }
 
-fn countdown(reset: Option<Stamp>, now: Stamp) -> String {
+pub fn countdown(reset: Option<Stamp>, now: Stamp) -> String {
     match reset.map(|reset| reset.since(now)) {
         None => "RESET UNKNOWN".into(),
         Some(seconds) if seconds <= 0.0 => "Awaiting refresh".into(),
@@ -46,7 +46,7 @@ fn countdown(reset: Option<Stamp>, now: Stamp) -> String {
 }
 
 /// The time of a reset on this computer's clock, with the day unless it is today.
-fn clock(reset: Stamp, now: Stamp) -> String {
+pub fn clock(reset: Stamp, now: Stamp) -> String {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let (Some(reset), Some(now)) = (reset.local(), now.local()) else { return countdown(Some(reset), now) };
@@ -77,7 +77,7 @@ fn short_group(group: &str) -> &str {
     if has(group.get(end..), " models") { group[..end].trim() } else { group.trim() }
 }
 
-fn label(window: &Object) -> String {
+pub fn label(window: &Object) -> String {
     let raw = ["label", "id"].iter().find_map(|key| window.text(key).filter(|text| !text.is_empty())).unwrap_or("Quota");
     let pool = window.field("pool");
     let is_pooled = pool.text("id").is_some_and(|id| id != "main");
@@ -128,6 +128,18 @@ fn fresh_forecast<'a>(provider: &'a Object, window: &'a Object, now: Stamp) -> O
     (is_measured && !provider.field("stale").is_true() && is_open && is_fresh).then_some(forecast)
 }
 
+pub fn limit_text(minutes: i64) -> String {
+    match minutes {
+        0..60 => format!("Limit in ~{minutes}m"),
+        _ => format!("Limit in ~{}", duration(minutes)),
+    }
+}
+
+/// 0 is normal, 1 a warning, 2 danger; -1 is unknown.
+pub fn level(used: Option<f64>) -> i32 {
+    used.map_or(-1, |used| if used >= 80.0 { 2 } else { i32::from(used >= 50.0) })
+}
+
 fn quota_row(provider: &Object, window: &Object, settings: &Object, now: Stamp) -> Row {
     let used = plain_number(window.field("used_percent")).map(|used| used.clamp(0.0, 100.0));
     let shown = |key: &str| settings.field(key) != &Value::Bool(false);
@@ -143,14 +155,8 @@ fn quota_row(provider: &Object, window: &Object, settings: &Object, now: Stamp) 
         value: used.map_or("—".into(), |used| format!("{estimate}{}%", used.round())).into(),
         used: used.unwrap_or(0.0) as f32,
         pace: pace.unwrap_or(-1.0) as f32,
-        level: used.map_or(-1, |used| if used >= 80.0 { 2 } else { i32::from(used >= 50.0) }),
-        limit: limit
-            .map(|minutes| match minutes {
-                0..60 => format!("Limit in ~{minutes}m"),
-                _ => format!("Limit in ~{}", duration(minutes)),
-            })
-            .unwrap_or_default()
-            .into(),
+        level: level(used),
+        limit: limit.map(limit_text).unwrap_or_default().into(),
         limit_soon: limit.is_some_and(|minutes| minutes < 60),
         reset: match time(window.field("resets_at")) {
             Some(reset) if settings.field("localResetTime").is_true() && reset.since(now) > 0.0 => clock(reset, now),

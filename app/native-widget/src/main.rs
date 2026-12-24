@@ -9,6 +9,8 @@ mod logo;
 mod look;
 mod model;
 mod paint;
+mod popup;
+mod popup_window;
 mod providers;
 mod readout;
 mod sizing;

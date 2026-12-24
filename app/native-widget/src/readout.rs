@@ -6,6 +6,7 @@ use quotacore::value::{nonblank, plain_number};
 
 use crate::{model, providers};
 
+/// Older values are not shown as current.
 const MAX_AGE: f64 = 600.0;
 
 #[derive(Debug, Default, PartialEq)]
@@ -20,26 +21,30 @@ impl Readout {
     pub fn of(snapshot: &Object, settings: &Object, now: Stamp) -> Self {
         let options = options(snapshot, settings);
         let readings: Vec<Reading> = options.iter().map(|provider| Reading::of(provider, snapshot, settings, now)).collect();
-        let wanted = settings.field("tray").text("provider");
-        let chosen = readings.iter().find(|reading| reading.provider.text("id") == wanted && !reading.needs_sign_in());
-        // The first of the highest current ones.
-        let highest = || {
-            let rank = |reading: &&Reading| (reading.is_current, reading.used.unwrap_or(-1.0));
-            readings.iter().rev().max_by(|a, b| {
-                let (a, b) = (rank(a), rank(b));
-                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
-            })
-        };
         let lines: Vec<String> = readings.iter().map(|reading| reading.line(settings, now)).collect();
         Self {
-            percent: chosen.or_else(highest).and_then(Reading::current),
+            percent: main(&readings, settings).and_then(Reading::current),
             is_ring: settings.field("tray").text("style") == Some("ring"),
             tooltip: if lines.is_empty() { "AI Usage · No provider readings".into() } else { lines.join("\n") },
         }
     }
 }
 
-fn options(snapshot: &Object, settings: &Object) -> Vec<Object> {
+/// The provider that the settings chose, or else the first with the highest current value.
+pub fn main<'a, 'b>(readings: &'b [Reading<'a>], settings: &Object) -> Option<&'b Reading<'a>> {
+    let wanted = settings.field("tray").text("provider");
+    let chosen = readings.iter().find(|reading| reading.provider.text("id") == wanted && !reading.needs_sign_in());
+    let rank = |reading: &Reading| (reading.is_current, reading.used.unwrap_or(-1.0));
+    chosen.or_else(|| {
+        readings.iter().rev().max_by(|a, b| {
+            let (a, b) = (rank(a), rank(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        })
+    })
+}
+
+/// The providers the tray speaks about, in the order of the settings.
+pub fn options(snapshot: &Object, settings: &Object) -> Vec<Object> {
     let place = |provider: &Object, key: &str| {
         let ids = settings.field(key).as_array().unwrap_or_default();
         ids.iter().position(|id| id.as_str() == provider.text("id"))
@@ -59,8 +64,8 @@ fn options(snapshot: &Object, settings: &Object) -> Vec<Object> {
     options
 }
 
-/// The quota that stands for a provider: its session limit when it has one.
-fn primary<'a>(provider: &'a Object, settings: &Object) -> Option<&'a Object> {
+/// The windows the settings let the tray show.
+pub fn shown_windows<'a>(provider: &'a Object, settings: &Object) -> Vec<&'a Object> {
     let id = provider.text("id").unwrap_or_default();
     let shows_extra = settings.field("showExtraWindows").is_true();
     let hidden = settings.field("hiddenProviders").as_array().unwrap_or_default();
@@ -78,38 +83,51 @@ fn primary<'a>(provider: &'a Object, settings: &Object) -> Option<&'a Object> {
         let is_usual = |other: &Object| providers::pool_of(other) == pool && !is_extra(other);
         has_value && (choice.is_true() || shows_extra || provider.field("windows").objects().any(is_usual))
     };
-    provider.field("windows").objects().filter(is_shown).min_by_key(|window| {
-        let is_session = window.text("kind") == Some("session");
-        (!is_session, providers::pool_of(window) != "main")
-    })
+    provider.field("windows").objects().filter(is_shown).collect()
 }
 
-struct Reading<'a> {
-    provider: &'a Object,
-    window: Option<&'a Object>,
+fn time(value: &Value) -> Option<Stamp> {
+    value.as_str().and_then(Stamp::parse)
+}
+
+/// When a quota was measured.
+pub fn captured(provider: &Object, row: Option<&Object>) -> Option<Stamp> {
+    let of_provider = || time(provider.field("captured_at")).or_else(|| time(provider.field("last_success_at")));
+    row.and_then(|row| row.get("captured_at")).map_or_else(of_provider, time)
+}
+
+fn is_usable(provider: &Object, snapshot: &Object, now: Stamp) -> bool {
+    provider.text("state") == Some("OK")
+        && !provider.field("stale").is_true()
+        && time(snapshot.field("generated_at")).is_none_or(|at| (0.0..=MAX_AGE).contains(&now.since(at)))
+}
+
+/// Whether the values of this quota still hold.
+pub fn is_current(provider: &Object, row: &Object, snapshot: &Object, now: Stamp) -> bool {
+    is_usable(provider, snapshot, now)
+        && captured(provider, None).is_none_or(|at| now.since(at) >= 0.0)
+        && !row.field("stale").is_true()
+        && !row.field("estimated").is_true()
+        && captured(provider, Some(row)).is_some_and(|at| (0.0..=MAX_AGE).contains(&now.since(at)))
+        && time(row.field("resets_at")).is_none_or(|end| end.since(now) > 0.0)
+}
+
+pub struct Reading<'a> {
+    pub provider: &'a Object,
+    pub window: Option<&'a Object>,
     used: Option<f64>,
     is_current: bool,
 }
 
 impl<'a> Reading<'a> {
-    fn of(provider: &'a Object, snapshot: &Object, settings: &Object, now: Stamp) -> Self {
-        let window = primary(provider, settings);
-        let time = |value: &Value| value.as_str().and_then(Stamp::parse);
-        let is_recent = |at: Stamp| (0.0..=MAX_AGE).contains(&now.since(at));
-        let is_usable = provider.text("state") == Some("OK")
-            && !provider.field("stale").is_true()
-            && time(snapshot.field("generated_at")).is_none_or(is_recent);
-        let used = window.filter(|_| is_usable).and_then(|window| plain_number(window.field("used_percent")));
-        let captured = time(provider.field("captured_at")).or_else(|| time(provider.field("last_success_at")));
-        let is_current = is_usable
-            && captured.is_none_or(|at| now.since(at) >= 0.0)
-            && window.is_some_and(|window| {
-                let measured = window.get("captured_at").map_or(captured, time);
-                !window.field("stale").is_true()
-                    && !window.field("estimated").is_true()
-                    && measured.is_some_and(is_recent)
-                    && time(window.field("resets_at")).is_none_or(|end| end.since(now) > 0.0)
-            });
+    pub fn of(provider: &'a Object, snapshot: &Object, settings: &Object, now: Stamp) -> Self {
+        let window = shown_windows(provider, settings).into_iter().min_by_key(|window| {
+            let is_session = window.text("kind") == Some("session");
+            (!is_session, providers::pool_of(window) != "main")
+        });
+        let used = window.filter(|_| is_usable(provider, snapshot, now));
+        let used = used.and_then(|window| plain_number(window.field("used_percent")));
+        let is_current = window.is_some_and(|window| is_current(provider, window, snapshot, now));
         Self { provider, window, used: used.map(|used| used.clamp(0.0, 100.0)), is_current }
     }
 
@@ -117,7 +135,8 @@ impl<'a> Reading<'a> {
         self.provider.text("state") == Some("AUTH_REQUIRED")
     }
 
-    fn current(&self) -> Option<f64> {
+    /// The percentage, unless it is unknown or too old.
+    pub fn current(&self) -> Option<f64> {
         self.used.filter(|_| self.is_current)
     }
 

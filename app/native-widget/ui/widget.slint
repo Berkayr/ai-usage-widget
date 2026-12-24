@@ -48,6 +48,7 @@ export global Theme {
     in property <color> track;
     in property <color> border;
     in property <color> line;
+    in property <color> accent;
     in property <color> normal;
     in property <color> warning;
     in property <color> danger;
@@ -80,7 +81,7 @@ export global Theme {
     }
 }
 
-component Label inherits Text {
+export component Label inherits Text {
     color: Theme.secondary;
     font-size: Theme.small;
     font-weight: Theme.text-weight;
@@ -100,6 +101,22 @@ component Pill inherits Rectangle {
         padding-left: 5px;
         padding-right: 5px;
         Label { text: root.text; color: root.tone; overflow: root.can-shrink ? elide : clip; }
+    }
+}
+
+export component Logo inherits VerticalLayout {
+    in property <[Shape]> shapes;
+    in property <length> size;
+    alignment: center;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        for shape in root.shapes: Path {
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: shape.commands;
+            fill: @linear-gradient(shape.angle * 1deg, shape.start shape.start-at * 100%, shape.middle shape.middle-at * 100%, shape.end shape.end-at * 100%);
+        }
     }
 }
 
@@ -192,19 +209,7 @@ component ProviderCard inherits Rectangle {
         heading := HorizontalLayout {
             vertical-stretch: 0;
             spacing: 5px;
-            if root.card.logo.length > 0: VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 17.3px;
-                    height: 17.3px;
-                    for shape in root.card.logo: Path {
-                        viewbox-width: 24;
-                        viewbox-height: 24;
-                        commands: shape.commands;
-                        fill: @linear-gradient(shape.angle * 1deg, shape.start shape.start-at * 100%, shape.middle shape.middle-at * 100%, shape.end shape.end-at * 100%);
-                    }
-                }
-            }
+            if root.card.logo.length > 0: Logo { shapes: root.card.logo; size: 17.3px; }
             Text { text: root.card.name; color: Theme.text; font-size: 15px; font-weight: 700; vertical-alignment: center; min-height: root.card.badge == "" && root.is-tight ? 21px : 22.5px; }
             if root.card.plan != "": HorizontalLayout {
                 padding-left: 7px;
