@@ -5,6 +5,9 @@ description = "A transparent desktop quota widget"
 authors = ["AI Usage contributors"]
 edition = "2021"
 
+[workspace]
+members = ["core"]
+
 [workspace.dependencies]
 tauri = "2"
 

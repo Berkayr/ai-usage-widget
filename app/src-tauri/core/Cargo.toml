@@ -1,0 +1,21 @@
+[package]
+name = "quotacore"
+version = "0.5.0"
+description = "Local AI quota collector and command line interface"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[features]
+# Lets the parity suite fix the clock and point provider requests at a local server. Never in releases.
+test-hooks = []
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+memchr = "2"
+roxmltree = "0.21"
+rusqlite = { version = "0.38", default-features = false, features = ["bundled"] }
+rustix = { version = "1", features = ["event", "fs", "process", "termios"] }
+sha2 = "0.11"
+unicode-width = "0.2"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
