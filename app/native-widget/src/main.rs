@@ -5,6 +5,7 @@
 mod blocks;
 mod blur;
 mod canvas;
+mod curtain;
 mod desktop;
 mod history;
 mod logo;

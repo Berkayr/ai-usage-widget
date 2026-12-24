@@ -44,6 +44,16 @@ export global Theme {
     in property <bool> is-table;
     // Header and footer are bands over the full width, and cards have a colored top.
     in property <bool> is-banded;
+    // Lights shine through the cards, and meters are gradients. Mono leaves only the airy measures.
+    in property <bool> is-aurora;
+    in property <bool> is-airy;
+    in property <bool> is-dark;
+    in property <color> ribbon-normal;
+    in property <color> ribbon-middle;
+    in property <color> ribbon-warning;
+    in property <color> ribbon-danger;
+    // More room between the letters.
+    out property <float> tracking: root.is-airy ? 1 : 0;
     // Between the quotas of a card, and below the heading of a banded one.
     out property <color> separator: root.is-pebble ? root.border : root.border.mix(root.card, root.is-table ? 45% : 72%);
     out property <color> band: root.is-table ? root.text.mix(root.card, 4%) : root.track.mix(root.solid, 57%);
@@ -55,7 +65,7 @@ export global Theme {
     in property <color> rail;
     // The setting "mono" of the color mode.
     in property <bool> is-mono;
-    out property <length> control-radius: root.is-prompt ? 0px : root.is-table ? 2px : root.is-banded ? 6px : 8px;
+    out property <length> control-radius: root.is-prompt ? 0px : root.is-table ? 2px : root.is-banded ? 6px : root.is-airy ? 10px : 8px;
     in property <bool> has-gloss;
     in property <bool> has-footer: true;
     in property <float> number-factor: 1;
@@ -81,6 +91,9 @@ export global Theme {
     public pure function meter(level: int) -> color {
         level == 2 ? meter-danger : level == 1 ? meter-warning : level == 0 ? meter-normal : muted
     }
+    public pure function ribbon(level: int) -> color {
+        level == 2 ? ribbon-danger : level == 1 ? ribbon-warning : ribbon-normal
+    }
 }
 
 // A dashed line, which Slint cannot draw as a border.
@@ -99,6 +112,7 @@ export component Label inherits Text {
     color: Theme.secondary;
     font-size: Theme.small;
     font-weight: Theme.text-weight;
+    letter-spacing: 0.3px * Theme.tracking;
     min-height: 1.4 * self.font-size;
     vertical-alignment: center;
 }

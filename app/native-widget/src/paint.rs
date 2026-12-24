@@ -4,6 +4,7 @@
 use slint::Color;
 use slint::platform::software_renderer::{PremultipliedRgbaColor, TargetPixel};
 
+use crate::curtain::Curtain;
 use crate::look::{Glass, Surface};
 
 /// Premultiplied `ARGB8888` as Wayland stores it: a little-endian word.
@@ -28,24 +29,24 @@ impl TargetPixel for Pixel {
 
 /// Premultiplied blue, green, red and alpha from 0 to 1.
 #[derive(Clone, Copy, Default)]
-struct Ink([f32; 4]);
+pub struct Ink(pub [f32; 4]);
 
 impl Ink {
-    fn of(color: Color) -> Self {
+    pub fn of(color: Color) -> Self {
         Self([color.blue(), color.green(), color.red(), 255].map(|channel| f32::from(channel) / 255.0))
             .faded(f32::from(color.alpha()) / 255.0)
     }
 
-    fn faded(self, weight: f32) -> Self {
+    pub fn faded(self, weight: f32) -> Self {
         Self(self.0.map(|channel| channel * weight))
     }
 
-    fn over(self, below: Self) -> Self {
+    pub fn over(self, below: Self) -> Self {
         let rest = 1.0 - self.0[3];
         Self(std::array::from_fn(|index| self.0[index] + below.0[index] * rest))
     }
 
-    fn toward(self, other: Self, weight: f32) -> Self {
+    pub fn toward(self, other: Self, weight: f32) -> Self {
         Self(std::array::from_fn(|index| self.0[index] + (other.0[index] - self.0[index]) * weight))
     }
 }
@@ -70,6 +71,7 @@ pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scal
     let line_width = scale.max(1.0);
     let (fill, line) = (Ink::of(surface.fill), Ink::of(surface.line));
     let light = surface.glass.map(|glass| Light::new(&glass, scale, (width as f32, height as f32)));
+    let curtain = surface.curtain.map(|light| Curtain::new(light.accent, light.is_dark, (width as f32, height as f32)));
     for (row, pixels) in pixels.chunks_exact_mut(width).enumerate() {
         let y = row as f32 + 0.5;
         for (column, pixel) in pixels.iter_mut().enumerate() {
@@ -83,6 +85,10 @@ pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scal
             // The share of the pixel that is further than this many lines inside the edge.
             let within = |lines: f32, outside: f32| (0.5 - outside - lines * line_width).clamp(0.0, 1.0);
             let mut ink = fill;
+            if let Some(curtain) = &curtain {
+                // As translucent as the surface itself.
+                ink = curtain.at(x, y).faded(fill.0[3]).over(ink);
+            }
             if let Some(light) = &light {
                 ink = light.sweep(x, y).over(ink);
                 let inner = within(1.0, outside);

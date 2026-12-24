@@ -242,7 +242,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
         if let Some((outline, _)) = state.drag.as_ref().and_then(|drag| drag.outline.as_ref()) {
             let fill = state.look.line.with_alpha(0.25);
-            outline.draw(&mut state.pool, &state.compositor, &Surface { fill, glass: None, ..state.look })?;
+            outline.draw(&mut state.pool, &state.compositor, &Surface { fill, glass: None, curtain: None, ..state.look })?;
         }
         if let Some(popup) = &mut state.popup {
             popup.draw(&mut state.pool, &state.compositor)?;

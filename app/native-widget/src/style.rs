@@ -40,12 +40,14 @@ pub struct Style {
     pub is_table: bool,
     /// Header and footer are bands over the full width, and cards have a colored top.
     pub is_banded: bool,
+    /// Northern lights shine through the cards.
+    pub is_aurora: bool,
 }
 
 impl Style {
     /// Its meters stay opaque in calm colors, and mark the pace with a thin line.
     pub fn is_solid(&self) -> bool {
-        self.is_round || self.is_table || self.is_banded
+        self.is_round || self.is_table || self.is_banded || self.is_aurora
     }
 }
 
@@ -67,9 +69,10 @@ const SYSTEM: Style = Style {
     is_soft: false,
     is_table: false,
     is_banded: false,
+    is_aurora: false,
 };
 
-pub const THEMES: [Style; 11] = [
+pub const THEMES: [Style; 12] = [
     SYSTEM,
     Style {
         id: "liquid-glass",
@@ -164,6 +167,15 @@ pub const THEMES: [Style; 11] = [
         ..SYSTEM
     },
     Style { id: "layer", name: "Layer", text: include_str!("../../src/themes/layer/theme.json"), is_banded: true, ..SYSTEM },
+    Style {
+        id: "aurora",
+        name: "Aurora",
+        text: include_str!("../../src/themes/aurora/theme.json"),
+        radius: 16.0,
+        card_radius: 14.0,
+        is_aurora: true,
+        ..SYSTEM
+    },
 ];
 
 /// The chosen theme, or System for those that are not drawn yet.
