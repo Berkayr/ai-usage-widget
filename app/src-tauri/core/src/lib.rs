@@ -22,12 +22,15 @@ pub mod paths;
 pub mod privacy;
 pub mod process;
 pub mod providers;
+pub mod queue;
 pub mod quota_history;
+pub mod quote;
 pub mod samples;
 pub mod schema;
 pub mod service_status;
 pub mod statusline;
 pub mod time;
 pub mod value;
+pub mod wikitext;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
