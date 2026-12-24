@@ -1,0 +1,35 @@
+//! Experimental quota widget for Wayland desktops with layer-shell (KDE Plasma, wlroots).
+//! One process draws the snapshot on the CPU, without a web view, GTK or the GPU.
+#![deny(unsafe_code)]
+
+mod model;
+mod surface;
+
+use std::process::ExitCode;
+
+slint::include_modules!();
+
+fn main() -> ExitCode {
+    let collects = match std::env::args().nth(1).as_deref() {
+        None => false,
+        Some("--collect") => true,
+        Some(_) => {
+            eprintln!(
+                "usage: ai-usage-native [--collect]\n  --collect  refresh the quota data itself instead of only showing it"
+            );
+            return ExitCode::from(2);
+        }
+    };
+    if collects {
+        let interval = quotacore::config::load_or_default().interval.clamp(30, 86_400) as u64;
+        // Embedded, so that notifications use a thread and not a second copy of this program.
+        std::thread::spawn(move || quotacore::console::embed(Vec::new(), || quotacore::collector::daemon(interval)));
+    }
+    match surface::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("ai-usage-native: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}

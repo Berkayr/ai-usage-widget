@@ -1,0 +1,29 @@
+[package]
+name = "ai-usage-native"
+version = "0.1.0"
+description = "Experimental quota widget for Wayland without a web view"
+license = "MIT"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+# A separate workspace, so the experiment adds nothing to the desktop app or its lock file.
+[workspace]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+quotacore = { path = "../src-tauri/core" }
+roxmltree = "0.21"
+rustix = { version = "1", features = ["event", "fs"] }
+# Slint is not MIT: see "Native widget" in docs/architecture.md before distributing a binary.
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "renderer-software", "software-renderer-path", "software-renderer-systemfonts", "std"] }
+smithay-client-toolkit = { version = "0.20", default-features = false }
+
+[build-dependencies]
+slint-build = { version = "1.19", default-features = false, features = ["compat-1-18"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

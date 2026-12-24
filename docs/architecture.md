@@ -77,3 +77,30 @@ settings fields and the [Security model](security-model.md) for credential stora
 - **Standalone collection.** `quotacore daemon` writes independently of Tauri.
   Its configured interval defaults to 300 seconds, with a 30-second minimum and
   backoff for provider errors. `quotacore bar` only reads the shared snapshot.
+
+## Native widget
+
+`app/native-widget` is an experiment: the System theme drawn on the CPU by
+[Slint](https://slint.dev) on a Wayland layer surface, without a web view, GTK
+or the GPU. It is not part of the packages, and it is a separate Cargo
+workspace, so it adds nothing to the desktop app.
+
+```sh
+cd app/native-widget
+cargo run --release               # show the snapshot that the app keeps up to date
+cargo run --release -- --collect  # collect as well, for use without the app
+```
+
+It reads the same snapshot and `settings.json`: palette, light or dark
+appearance, corner, margin, layer, provider order, hidden providers, extra
+windows, forecast and pace marker. It needs a compositor with layer-shell, such
+as KDE Plasma or Sway. X11, the settings window, the tray, other themes and
+fractional scales without rounding are not covered, and an `auto` appearance is
+always light.
+
+**License.** The source here is MIT. Slint is available under GPL-3.0, a
+royalty-free license or a commercial one. A distributed binary can use the
+royalty-free license when the download page shows the Slint attribution badge or
+the program shows the `AboutSlint` widget. That license excludes embedded
+systems. A distribution that accepts only free software licenses would have to
+ship the binary under GPL-3.0.
