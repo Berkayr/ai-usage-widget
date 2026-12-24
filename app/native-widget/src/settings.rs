@@ -227,6 +227,18 @@ impl Form<'_> {
             }
         };
         let mut fields = vec![
+            self.choice(
+                "Shape",
+                "shape",
+                &[
+                    ("portrait", "Portrait"),
+                    ("landscape", "Landscape"),
+                    ("square", "Square"),
+                    ("circle", "Circle"),
+                    ("pill", "Pill"),
+                    ("strip", "Strip"),
+                ],
+            ),
             Field { label: "Size".into(), control: size },
             fine_tune,
             self.position(),

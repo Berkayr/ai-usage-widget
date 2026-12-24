@@ -82,6 +82,15 @@ component Segments inherits Rectangle {
     }
 }
 
+// The meter of the theme without any text.
+export component PlainMeter inherits VerticalLayout {
+    in property <Row> quota;
+    in property <int> dots;
+    in property <color> tint;
+    if !Theme.is-segmented: Meter { quota: root.quota; tint: root.tint; }
+    if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; }
+}
+
 export component Quota inherits Rectangle {
     in property <Row> quota;
     in property <int> dots;

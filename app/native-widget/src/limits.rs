@@ -10,7 +10,7 @@ use slint::{ModelRc, SharedString, VecModel};
 use crate::model::{self, level, time};
 use crate::providers::{base_id, pool_of};
 use crate::sizing::WIDTH;
-use crate::{Block, BlockKind, Widget, providers};
+use crate::{Block, BlockKind, Widget, WidgetShape, providers};
 
 /// The room that the list takes below the cards, in design pixels.
 const ROOM: f32 = 180.0;
@@ -30,7 +30,7 @@ pub fn update(widget: &Widget, snapshot: &Object, cards: &[Object], settings: &O
 pub fn find_room(widget: &Widget, zoom: f32, most: f32) {
     let is_inline = widget.get_is_limits_open() && widget.get_has_limits_room();
     let closed = widget.get_content_height() - if is_inline { ROOM } else { 0.0 };
-    let is_wide_enough = WIDTH * zoom >= 300.0;
+    let is_wide_enough = WIDTH * zoom >= 300.0 && widget.get_shape() == WidgetShape::Portrait;
     widget.set_has_limits_room(is_wide_enough && !widget.get_has_panel() && (closed + ROOM) * zoom <= most);
     widget.set_is_wide(WIDTH * zoom >= 384.0);
 }

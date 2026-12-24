@@ -3,7 +3,7 @@
 use quotacore::json::Object;
 use quotacore::value::plain_number;
 
-use crate::quote;
+use crate::{WidgetShape, quote, shape};
 
 pub const WIDTH: f32 = 340.0;
 pub const PRESETS: [(&str, f64); 5] =
@@ -42,17 +42,21 @@ const LEGIBLE: f32 = 0.65;
 
 /// The size of a design pixel on a screen with this free area, both in logical pixels.
 pub fn scale(settings: &Object, cards: usize, open: f32, area: (f32, f32)) -> f32 {
-    let (width, height) = (WIDTH, height(settings, cards, open));
+    let shape = shape::of(settings);
+    let is_portrait = shape == WidgetShape::Portrait;
+    let (width, height) = shape::size(shape, cards).unwrap_or_else(|| (WIDTH, height(settings, cards, open)));
     let (across, down) = ((area.0 / width).max(0.1), (area.1 / height).max(0.1));
     // Never more than half of the screen.
     let half = (across * down / 2.0).sqrt();
-    let most = across.min(down).min(half).max(LEGIBLE.min(across));
+    let most = across.min(down).min(half);
+    let most = if is_portrait { most.max(LEGIBLE.min(across)) } else { most };
     let number = |key: &str, or: f64| plain_number(settings.field(key)).unwrap_or(or);
-    if settings.text("sizeMode") == Some("screen") {
+    if settings.text("sizeMode") == Some("screen") && (is_portrait || shape == WidgetShape::Strip) {
         let fraction = number("fitFraction", 1.0);
         let fraction = if [1.0, 0.75, 0.5].contains(&fraction) || (fraction - 1.0 / 3.0).abs() < 1e-6 { fraction } else { 1.0 };
-        let wanted = f64::from(down) * fraction * (number("fitFineTune", 100.0) / 100.0).clamp(0.5, 1.5);
-        return (wanted as f32).min(across * 0.3).min(most);
+        let whole = if is_portrait { down } else { across };
+        let wanted = f64::from(whole) * fraction * (number("fitFineTune", 100.0) / 100.0).clamp(0.5, 1.5);
+        return (wanted as f32).min(if is_portrait { across * 0.3 } else { most }).min(most);
     }
     let ((_, percent), tune) = preset(settings);
     let wanted = percent * tune / 100.0;
@@ -74,6 +78,10 @@ mod tests {
         assert!((scale(&Object::new().with("quoteEnabled", true), 3, 0.0, area) - 1064.0 / 1066.0).abs() < 1e-5);
         let screen = Object::new().with("sizeMode", "screen").with("fitFraction", 0.5);
         assert!((scale(&screen, 3, 0.0, area) - 532.0 / 746.0).abs() < 1e-5);
+        let pill = |settings: Object| scale(&settings.with("shape", "pill"), 3, 0.0, area);
+        assert_eq!((pill(Object::new()), pill(screen)), (1.0, 1.0));
+        let strip = Object::new().with("shape", "strip").with("sizeMode", "screen").with("fitFraction", 0.5);
+        assert!((scale(&strip, 3, 0.0, area) - 952.0 / 960.0).abs() < 1e-5);
         // Ten cards would need a third of the size.
         assert_eq!(scale(&Object::new(), 10, 0.0, (640.0, 450.0)), 0.65);
     }

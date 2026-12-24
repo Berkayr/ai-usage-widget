@@ -50,7 +50,9 @@ use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{Card, Outline, Theme, Widget, limits, model, placement, providers, service, settings, sizing, style};
+use crate::{
+    Card, Outline, Theme, Widget, WidgetShape, limits, model, placement, providers, service, settings, shape, sizing, style,
+};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -328,6 +330,7 @@ impl State {
         look.apply(&self.widget.global::<Theme>());
         self.update_cards(&look, now);
         self.look = look.surface;
+        self.look.radius = shape::radius(shape::of(&self.settings)).unwrap_or(self.look.radius);
         self.widget.set_status(model::status(&self.snapshot));
         // The surface below the contents is not Slint's, which would see no change.
         self.window.request_redraw();
@@ -341,8 +344,12 @@ impl State {
     fn update_cards(&mut self, look: &Look, now: Stamp) {
         let providers = providers::shown(&self.snapshot, &self.settings, now);
         let mut cards = model::cards(&providers, &self.settings, look, now);
-        let view = self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now);
         limits::update(&self.widget, &self.snapshot, &providers, &self.settings, now);
+        let view = match shape::of(&self.settings) {
+            WidgetShape::Portrait => self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now),
+            _ => Default::default(),
+        };
+        let cards = shape::show(&self.widget, &providers, cards, &self.settings);
         self.widget.set_total_weight(cards.iter().map(|card| card.weight).sum::<f32>().max(1.0));
         if self.cards.row_count() == cards.len() {
             cards.into_iter().enumerate().for_each(|(index, card)| self.cards.set_row_data(index, card));
@@ -545,7 +552,8 @@ impl State {
         let (Some(canvas), Some(area)) = (&mut self.canvas, self.area) else { return };
         let margin = placement::margin(&self.settings);
         let most = (area.0 as f32 - 2.0 * margin as f32, area.1 as f32 - 2.0 * margin as f32);
-        let zoom = sizing::scale(&self.settings, self.cards.row_count(), self.widget.get_history_height(), most);
+        let count = self.cards.row_count().max(self.widget.get_shaped_cards().row_count());
+        let zoom = sizing::scale(&self.settings, count, self.widget.get_history_height(), most);
         let theme = self.widget.global::<Theme>();
         // Text stays legible: 11 pixels, or 9 when the widget is made very small.
         let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
@@ -559,7 +567,10 @@ impl State {
         let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);
         let panel = if self.widget.get_has_panel() { history::panel_width(zoom, most.0) } else { 0.0 };
         self.widget.set_panel_width(panel / zoom);
-        let size = ((sizing::WIDTH * zoom).round() as u32, height.round() as u32);
+        let size = (
+            (shape::size(self.widget.get_shape(), count).map_or(sizing::WIDTH, |size| size.0) * zoom).round() as u32,
+            height.round() as u32,
+        );
 
         // The cards stay where they are while the panel is open beside them.
         let room = [area.0 as i32 - size.0 as i32, area.1 as i32 - size.1 as i32];

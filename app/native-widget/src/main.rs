@@ -23,6 +23,7 @@ mod readout;
 mod service;
 mod settings;
 mod settings_window;
+mod shape;
 mod sizing;
 mod style;
 mod surface;

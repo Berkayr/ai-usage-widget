@@ -9,7 +9,7 @@ use quotacore::quote::daily_quote;
 use quotacore::time::{Day, Stamp};
 
 use crate::desktop::open_page;
-use crate::{QuoteCard, Widget};
+use crate::{QuoteCard, Widget, WidgetShape, shape};
 
 const RETRY: Duration = Duration::from_secs(240);
 
@@ -42,7 +42,8 @@ impl Default for Quotes {
 }
 
 pub fn is_shown(settings: &Object) -> bool {
-    settings.field("quoteEnabled").is_true()
+    // shortcut: only the portrait shape has a quote, until the others get a page for it.
+    shape::of(settings) == WidgetShape::Portrait && settings.field("quoteEnabled").is_true()
 }
 
 impl Quotes {

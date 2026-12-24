@@ -6,6 +6,7 @@ use quotacore::time::Stamp;
 use quotacore::value::{nonblank, plain_number};
 
 use crate::model::NAMES;
+use crate::{WidgetShape, shape};
 
 /// Older data is marked as stale, also when nothing refreshes it any more.
 const MAX_AGE: f64 = 600.0;
@@ -129,28 +130,35 @@ fn arrange(cards: &mut Vec<Object>, settings: &Object) {
     cards.retain(|card| either(card, "hiddenProviders").is_none());
     cards.sort_by_key(|card| either(card, "providerOrder").unwrap_or(usize::MAX));
     // An odd number of cards leaves room for one that stands out.
-    if cards.len().is_multiple_of(2) {
+    if cards.len().is_multiple_of(2) || shape::of(settings) != WidgetShape::Portrait {
         return;
     }
+    let index = match settings.text("featuredProvider") {
+        None => Some(cards.len() - 1),
+        Some(_) => featured(cards, settings),
+    };
+    if let Some(index) = index {
+        let card = cards.remove(index);
+        let is_first = settings.text("featuredPosition") == Some("top");
+        cards.insert(if is_first { 0 } else { cards.len() }, card);
+    }
+}
+
+/// The card that stands out: a chosen one, or the one with the highest usage.
+pub fn featured(cards: &[Object], settings: &Object) -> Option<usize> {
     let usage = |card: &Object| {
         let used = card.field("windows").objects().filter_map(|window| plain_number(window.field("used_percent")));
         used.fold(-1.0, f64::max)
     };
-    let featured = match settings.text("featuredProvider") {
+    match settings.text("featuredProvider") {
         Some("none") => None,
-        Some("first") => Some(0),
+        Some("first") => (!cards.is_empty()).then_some(0),
         // The first of the highest.
-        Some("auto") => (0..cards.len()).rev().max_by(|a, b| usage(&cards[*a]).total_cmp(&usage(&cards[*b]))),
+        None | Some("auto") => (0..cards.len()).rev().max_by(|a, b| usage(&cards[*a]).total_cmp(&usage(&cards[*b]))),
         Some(id) => {
             let own = cards.iter().position(|card| card.text("id") == Some(id));
             own.or_else(|| cards.iter().position(|card| base_id(card) == id))
         }
-        None => Some(cards.len() - 1),
-    };
-    if let Some(index) = featured {
-        let card = cards.remove(index);
-        let is_first = settings.text("featuredPosition") == Some("top");
-        cards.insert(if is_first { 0 } else { cards.len() }, card);
     }
 }
 
