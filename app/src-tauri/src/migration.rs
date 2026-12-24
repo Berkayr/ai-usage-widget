@@ -87,7 +87,7 @@ fn legacy_login_enabled(text: &str) -> Option<bool> {
 #[cfg(target_os = "linux")]
 fn publish_login(path: &Path, exe: &Path) -> io::Result<()> {
     use io::Write;
-    let content = crate::linux::autostart_contents(exe).map_err(io::Error::other)?;
+    let content = crate::linux::autostart_contents(exe, crate::linux::extracts_appimage()).map_err(io::Error::other)?;
     publish_new(path, |file| file.write_all(content.as_bytes()))
 }
 

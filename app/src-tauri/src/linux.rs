@@ -367,17 +367,23 @@ pub fn set_autostart(enabled: bool) -> Result<(),String> {
 }
 pub(crate) fn write_autostart(path: &std::path::Path, exe: &std::path::Path, enabled: bool) -> Result<(),String> {
     if !enabled { return match fs::remove_file(path) { Ok(())=>Ok(()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e.to_string()) }; }
-    let content = autostart_contents(exe)?;
+    let content = autostart_contents(exe, extracts_appimage())?;
     fs::create_dir_all(path.parent().unwrap()).map_err(|e|e.to_string())?;
     fs::write(path, content).map_err(|e|e.to_string())
 }
 
-pub(crate) fn autostart_contents(exe: &std::path::Path) -> Result<String, String> {
+/// Without FUSE 2 the menu entry starts the AppImage in extract mode; a login entry needs the same mode to open.
+pub(crate) fn extracts_appimage() -> bool {
+    std::env::var_os("APPIMAGE").is_some() && std::env::var_os("APPIMAGE_EXTRACT_AND_RUN").is_some()
+}
+
+pub(crate) fn autostart_contents(exe: &std::path::Path, extract: bool) -> Result<String, String> {
     // Quoted-argument escapes pass through key-file unescaping first, so they double (Desktop Entry spec).
     // shortcut: GIO looks up argv[0] literally and rejects a path with %, upgrade if such a path is reported.
     let escaped=exe.to_string_lossy().replace('\\',"\\\\\\\\").replace('"',"\\\\\"").replace('`',"\\\\`").replace('$',"\\\\$").replace('%',"%%");
     if escaped.contains(['\n','\r']) { return Err("Invalid executable path".into()); }
-    Ok(format!("[Desktop Entry]\nType=Application\nName=AI Usage\nExec=\"{escaped}\"\nIcon=ai-usage\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"))
+    let mode = if extract { "env APPIMAGE_EXTRACT_AND_RUN=1 " } else { "" };
+    Ok(format!("[Desktop Entry]\nType=Application\nName=AI Usage\nExec={mode}\"{escaped}\"\nIcon=ai-usage\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"))
 }
 
 #[cfg(test)]
@@ -443,6 +449,13 @@ mod tests {
         assert!(!path.exists()); assert!(!read_autostart(&path).unwrap()); assert_eq!(fs::read_to_string(&other).unwrap(),"fixture");
         write_autostart(&path,std::path::Path::new("/unused"),false).unwrap();
         fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn autostart_keeps_the_extract_mode_of_an_appimage_without_fuse() {
+        let exec = |extract| autostart_contents(std::path::Path::new("/opt/ai-usage.AppImage"), extract).unwrap()
+            .lines().find(|line| line.starts_with("Exec=")).unwrap().to_owned();
+        assert_eq!(exec(true), "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 \"/opt/ai-usage.AppImage\"");
+        assert_eq!(exec(false), "Exec=\"/opt/ai-usage.AppImage\"");
     }
     #[test]
     fn autostart_respects_disabled_desktop_entries() {
