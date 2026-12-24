@@ -80,7 +80,7 @@ settings fields and the [Security model](security-model.md) for credential stora
 
 ## Native widget
 
-`app/native-widget` is an experiment: the portrait widget drawn on the CPU by
+`app/native-widget` is an experiment: the widget drawn on the CPU by
 [Slint](https://slint.dev) on a Wayland layer surface, without a web view, GTK
 or the GPU. It is not part of the packages, and it is a separate Cargo
 workspace, so it adds nothing to the desktop app.
@@ -91,17 +91,30 @@ cargo run --release               # show the snapshot that the app keeps up to d
 cargo run --release -- --collect  # collect as well, for use without the app
 ```
 
-It reads the same snapshot and `settings.json`: the System, Liquid
-Glass, Frosted Glass, Minimal Pace, Terminal, Dot Matrix, Retro LCD, Pastel Pink, Pebble, Crisp, Layer, Aurora, Brutalist, Glyph, Compact Strip, Circular Rings and Reactor themes (others
-fall back to System) with their palettes, color modes and opacities, size, position, monitor, layer, and which providers and quotas are shown.
-`look.rs` repeats the color rules of `appearance.js`, `style.rs` the shapes of each `theme.css`, `providers.rs` the selection
-rules of `limits.js` and `provider-layout.js`, `sizing.rs` those of `sizing.js`,
-and `placement.rs` those of the desktop app; change them together.
+It reads the same snapshot and `settings.json` as the web widget and has:
+
+- all 17 themes, their color modes and opacities, and all six shapes
+- the usage history, the quote, service status badges and the list of all limits
+- a tray icon with a popup, and a settings window
+
+Round shapes and the pill have no quote and no list of all limits yet, and the
+quote needs the portrait shape. The dial has one line width for all themes.
+
+Some rules exist twice. Change these files together:
+
+| `native-widget/src` | Web widget |
+| --- | --- |
+| `look.rs`, `custom.rs` | `appearance.js` |
+| `style.rs` | each `theme.css` |
+| `providers.rs`, `limits.rs` | `limits.js`, `provider-layout.js` |
+| `service.rs` | `service-status.js` |
+| `shape.rs`, `sizing.rs` | `sizing.js`, `themes/shared/round.js` and `shapes.css` |
+| `placement.rs` | the desktop app |
 
 Slint cannot read WOFF2, so `fonts/` holds the JetBrains Mono files of
 `app/src/fonts` as TrueType, converted with fontTools and under the same license.
-DotGothic16 comes from there too. The Inter files are the weights 400, 600 and 900 of the variable font there, with
-the same Latin characters as JetBrains Mono.
+DotGothic16 comes from there too. The Inter files are the weights 400, 600 and
+900 of the variable font there, with the same Latin characters as JetBrains Mono.
 
 With `lockPosition` off, dragging the header moves the widget. Reserved edges are
 those of the panels that the compositor reports; `reservedTop` and
