@@ -26,6 +26,12 @@ pub struct Style {
     pub is_open: bool,
     /// A dashed line below the header.
     pub is_header_ruled: bool,
+    /// Quotas stand side by side below large numbers.
+    pub is_paired: bool,
+    /// Side by side, each quota has a box of its own.
+    pub is_boxed: bool,
+    /// A thick frame inside the border, and headings in capitals.
+    pub is_device: bool,
 }
 
 const SYSTEM: Style = Style {
@@ -39,9 +45,12 @@ const SYSTEM: Style = Style {
     is_prompt: false,
     is_open: false,
     is_header_ruled: false,
+    is_paired: false,
+    is_boxed: false,
+    is_device: false,
 };
 
-pub const THEMES: [Style; 5] = [
+pub const THEMES: [Style; 7] = [
     SYSTEM,
     Style {
         id: "liquid-glass",
@@ -82,6 +91,29 @@ pub const THEMES: [Style; 5] = [
         is_mono_font: true,
         meter: Meter::Dots,
         is_header_ruled: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "retro-lcd",
+        name: "Retro LCD",
+        text: include_str!("../../src/themes/retro-lcd/theme.json"),
+        radius: 13.0,
+        card_radius: 5.0,
+        is_mono_font: true,
+        meter: Meter::Segments,
+        is_paired: true,
+        is_device: true,
+        ..SYSTEM
+    },
+    Style {
+        id: "frosted-glass",
+        name: "Frosted Glass",
+        text: include_str!("../../src/themes/frosted-glass/theme.json"),
+        radius: 22.0,
+        card_radius: 14.0,
+        meter: Meter::Segments,
+        is_paired: true,
+        is_boxed: true,
         ..SYSTEM
     },
 ];

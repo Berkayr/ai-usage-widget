@@ -23,12 +23,19 @@ export global Theme {
     in property <bool> is-ruled;
     // An empty name is the font of the desktop.
     in property <string> font;
+    // For badges, times and the status.
+    out property <string> detail-font: root.is-boxed ? "JetBrains Mono" : root.font;
     in property <length> card-radius: 8px;
     // Cards without a box: only the line below them shows.
     in property <bool> is-open;
     // The accent draws all lines, and prompts precede the headings.
     in property <bool> is-prompt;
     in property <bool> is-header-ruled;
+    // Quotas side by side below large numbers, and whether each has its own box.
+    in property <bool> is-paired;
+    in property <bool> is-boxed;
+    // A thick frame around everything, and headings in capitals.
+    in property <bool> is-device;
     // Meters of separate blocks, or of dots on a rail.
     in property <bool> is-segmented;
     in property <bool> is-dotted;

@@ -380,6 +380,9 @@ impl Look {
         theme.set_is_prompt(self.style.is_prompt);
         theme.set_is_open(self.style.is_open);
         theme.set_is_header_ruled(self.style.is_header_ruled);
+        theme.set_is_paired(self.style.is_paired);
+        theme.set_is_boxed(self.style.is_boxed);
+        theme.set_is_device(self.style.is_device);
         theme.set_is_segmented(!matches!(self.style.meter, Meter::Bar));
         theme.set_is_dotted(matches!(self.style.meter, Meter::Dots));
         theme.set_is_mono(self.is_mono);
