@@ -14,16 +14,16 @@ use quotacore::time::Stamp;
 use quotacore::value::plain_number;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify;
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, TargetPixel};
-use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent, update_timers_and_animations};
-use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, PlatformError};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter, update_timers_and_animations};
+use slint::{ComponentHandle, Model, PlatformError};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
-use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::globals::{GlobalList, registry_queue_init};
+use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
-use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
@@ -37,13 +37,12 @@ use smithay_client_toolkit::{
 };
 
 use crate::blur::Blur;
+use crate::canvas::Canvas;
 use crate::desktop::{self, Desktop};
 use crate::look::{Look, Surface};
-use crate::paint::{Pixel, surface_below};
+use crate::readout::Readout;
+use crate::tray::{Action, Tray};
 use crate::{Theme, Widget, model, sizing};
-
-/// `BTN_LEFT` in Linux input event codes.
-const LEFT_BUTTON: u32 = 0x110;
 
 struct Backend {
     window: Rc<MinimalSoftwareWindow>,
@@ -81,27 +80,47 @@ impl Watch {
     }
 }
 
+/// The settings that a surface cannot change once it exists.
+#[derive(Clone, Default, PartialEq)]
+struct Place {
+    position: String,
+    is_top: bool,
+    margin: i32,
+}
+
+impl Place {
+    fn of(settings: &Object) -> Self {
+        let linux = settings.field("linux");
+        Self {
+            position: settings.text("position").unwrap_or("Top right").to_owned(),
+            is_top: linux.text("layer") == Some("top"),
+            margin: plain_number(linux.field("margin")).unwrap_or(12.0).clamp(0.0, 64.0) as i32,
+        }
+    }
+}
+
 pub struct State {
     registry: RegistryState,
+    globals: GlobalList,
+    handle: QueueHandle<State>,
     seats: SeatState,
     outputs: OutputState,
     shm: Shm,
     pool: SlotPool,
-    layer: LayerSurface,
+    shell: LayerShell,
     compositor: CompositorState,
-    blur: Blur,
     pointer: Option<wl_pointer::WlPointer>,
     settings: Object,
-    surface: Surface,
+    place: Place,
+    look: Surface,
     window: Rc<MinimalSoftwareWindow>,
     widget: Widget,
-    /// Logical size: what was asked for, and what the compositor granted.
-    requested: (u32, u32),
-    size: Option<(u32, u32)>,
-    /// Buffer pixels in a logical pixel, and logical pixels in a design pixel.
-    scale: u32,
-    zoom: f32,
+    /// None while the widget is hidden.
+    canvas: Option<Canvas>,
     desktop: Desktop,
+    tray: Option<Tray>,
+    /// What the tray menu last asked for; the settings decide until then.
+    hidden_by_menu: Option<bool>,
     is_closed: bool,
 }
 
@@ -135,45 +154,37 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    let settings = desktop_settings();
-    let linux = settings.field("linux");
-    let level = if linux.text("layer") == Some("top") { Layer::Top } else { Layer::Bottom };
-    let margin = margin(&settings);
-    let position = settings.text("position").unwrap_or("Top right");
-    let vertical = if position.starts_with("Bottom") { Anchor::BOTTOM } else { Anchor::TOP };
-    let horizontal = if position.ends_with("left") { Anchor::LEFT } else { Anchor::RIGHT };
-    let layer = shell.create_layer_surface(&handle, compositor.create_surface(&handle), level, Some("ai-usage"), None);
-    layer.set_anchor(vertical | horizontal);
-    layer.set_margin(margin, margin, margin, margin);
-    layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-
     let mut state = State {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &handle),
         outputs: OutputState::new(&globals, &handle),
         pool: SlotPool::new(340 * 746 * 4, &shm)?,
         shm,
-        blur: Blur::new(&globals, &handle, layer.wl_surface()),
+        globals,
+        handle,
+        shell,
         compositor,
-        layer,
         pointer: None,
-        settings,
-        surface: Surface::default(),
+        settings: Object::new(),
+        place: Place::default(),
+        look: Surface::default(),
         window,
         widget,
-        requested: (0, 0),
-        size: None,
-        scale: 1,
-        zoom: 1.0,
+        canvas: None,
         desktop: Desktop::default(),
+        tray: None,
+        hidden_by_menu: None,
         is_closed: false,
     };
     let watch = Watch::new(&home_dir())?;
     state.load();
     while !state.is_closed {
         update_timers_and_animations();
+        state.place();
         state.fit();
-        state.draw()?;
+        if let Some(canvas) = &state.canvas {
+            canvas.draw(&mut state.pool, &state.compositor, &state.look)?;
+        }
         queue.dispatch_pending(&mut state)?;
         queue.flush()?;
         // Events that arrived meanwhile must be handled before waiting.
@@ -183,15 +194,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let wait = if is_busy { 0.2 } else { 60.0 - quotacore::time::epoch_now().rem_euclid(60.0) + 0.05 };
         let wait = Duration::from_secs_f64(wait);
         let wait = slint::platform::duration_until_next_timer_update().map_or(wait, |next| next.min(wait));
-        let (is_readable, is_changed, is_idle) = {
+        let (is_readable, is_changed, is_called, is_idle) = {
             let fd = guard.connection_fd();
-            let mut fds = [PollFd::new(&fd, PollFlags::IN), PollFd::new(&watch.0, PollFlags::IN)];
+            let mut fds = vec![PollFd::new(&fd, PollFlags::IN), PollFd::new(&watch.0, PollFlags::IN)];
+            fds.extend(state.tray.as_ref().map(|tray| PollFd::new(tray, PollFlags::IN)));
             let timeout = Timespec { tv_sec: wait.as_secs() as i64, tv_nsec: i64::from(wait.subsec_nanos()) };
             let ready = match poll(&mut fds, Some(&timeout)) {
                 Err(rustix::io::Errno::INTR) => 0,
                 result => result?,
             };
-            (!fds[0].revents().is_empty(), !fds[1].revents().is_empty(), ready == 0)
+            (
+                !fds[0].revents().is_empty(),
+                !fds[1].revents().is_empty(),
+                fds.get(2).is_some_and(|fd| !fd.revents().is_empty()),
+                ready == 0,
+            )
         };
         if is_readable {
             guard.read()?;
@@ -199,6 +216,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             drop(guard);
         }
         queue.dispatch_pending(&mut state)?;
+        if is_called {
+            state.answer_tray();
+        }
         let is_finished = is_busy && !refreshing.load(Ordering::Acquire);
         if is_finished {
             state.widget.set_refreshing(false);
@@ -208,11 +228,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
-}
-
-/// The gap to the edges of the screen, in logical pixels.
-fn margin(settings: &Object) -> i32 {
-    plain_number(settings.field("linux").field("margin")).unwrap_or(12.0).clamp(0.0, 64.0) as i32
 }
 
 impl State {
@@ -225,78 +240,104 @@ impl State {
             Err(_) => return,
         };
         self.desktop = desktop::ask();
+        let now = Stamp::now();
         let look = Look::of(&self.settings, &self.desktop);
         look.apply(&self.widget.global::<Theme>());
-        self.surface = look.surface;
-        self.widget.set_cards(model::cards(&snapshot, &self.settings, &look, Stamp::now()));
+        self.widget.set_cards(model::cards(&snapshot, &self.settings, &look, now));
+        self.look = look.surface;
         self.widget.set_status(model::status(&snapshot));
         // The surface below the contents is not Slint's, which would see no change.
         self.window.request_redraw();
+        self.update_tray(&snapshot, now);
+    }
+
+    fn update_tray(&mut self, snapshot: &Object, now: Stamp) {
+        if !self.settings.field("tray").field("enabled").is_true() {
+            self.tray = None;
+            self.hidden_by_menu = None;
+            return;
+        }
+        let readout = Readout::of(snapshot, &self.settings, now);
+        let result = match &mut self.tray {
+            Some(tray) => tray.update(readout),
+            None => Tray::new(readout).map(|tray| self.tray = Some(tray)),
+        };
+        self.keep_tray(result);
+    }
+
+    fn answer_tray(&mut self) {
+        let Some(tray) = &mut self.tray else { return };
+        let actions = tray.handle();
+        for action in actions.as_deref().unwrap_or_default() {
+            match action {
+                Action::Refresh => self.widget.invoke_refresh(),
+                Action::ToggleWidget => self.hidden_by_menu = Some(!self.is_hidden()),
+                Action::Quit => self.is_closed = true,
+            }
+        }
+        self.keep_tray(actions);
+    }
+
+    /// Without a session bus there is no tray icon; the next minute tries again.
+    fn keep_tray<T>(&mut self, result: std::io::Result<T>) {
+        if let Err(error) = result {
+            eprintln!("ai-usage-native: the tray icon is not available: {error}");
+            self.tray = None;
+        }
+    }
+
+    /// The widget only hides while the tray icon can bring it back.
+    fn is_hidden(&self) -> bool {
+        let by_settings = || self.settings.field("tray").field("hide_widget").is_true();
+        self.tray.as_ref().is_some_and(|tray| tray.is_shown) && self.hidden_by_menu.unwrap_or_else(by_settings)
+    }
+
+    /// Put the widget where the settings want it, or take it away.
+    fn place(&mut self) {
+        let place = Place::of(&self.settings);
+        if self.is_hidden() {
+            self.canvas = None;
+            return;
+        }
+        if self.canvas.is_some() && place == self.place {
+            return;
+        }
+        let level = if place.is_top { Layer::Top } else { Layer::Bottom };
+        let vertical = if place.position.starts_with("Bottom") { Anchor::BOTTOM } else { Anchor::TOP };
+        let horizontal = if place.position.ends_with("left") { Anchor::LEFT } else { Anchor::RIGHT };
+        let surface = self.compositor.create_surface(&self.handle);
+        let layer = self.shell.create_layer_surface(&self.handle, surface, level, Some("ai-usage"), None);
+        layer.set_anchor(vertical | horizontal);
+        layer.set_margin(place.margin, place.margin, place.margin, place.margin);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        let blur = Blur::new(&self.globals, &self.handle, layer.wl_surface());
+        self.canvas = Some(Canvas::new(layer, blur, self.window.clone()));
+        self.place = place;
     }
 
     /// Ask for the size the settings and the contents need, within the screen.
     fn fit(&mut self) {
+        let Some(canvas) = &mut self.canvas else { return };
         let sizes = self.outputs.outputs().filter_map(|output| self.outputs.info(&output)?.logical_size);
         let (width, height) = sizes.min_by_key(|(_, height)| *height).unwrap_or((i32::MAX, i32::MAX));
-        let margin = 2.0 * margin(&self.settings).max(8) as f32;
+        let margin = 2.0 * self.place.margin.max(8) as f32;
         let area = (width as f32 - margin, height as f32 - margin);
         let zoom = sizing::scale(&self.settings, self.widget.get_cards().row_count(), area);
-        if zoom != self.zoom {
-            self.zoom = zoom;
-            // Text stays legible: 11 pixels, or 9 when the widget is made very small.
-            let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
-            let theme = self.widget.global::<Theme>();
-            theme.set_small((floor / zoom).clamp(11.0, 14.0));
-            self.resize();
-        }
+        let theme = self.widget.global::<Theme>();
+        // Text stays legible: 11 pixels, or 9 when the widget is made very small.
+        let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
+        theme.set_small((floor / zoom).clamp(11.0, 14.0));
         let height = (self.widget.get_content_height() * zoom).min(area.1).max(1.0);
-        let requested = ((sizing::WIDTH * zoom).round() as u32, height.round() as u32);
-        if requested != self.requested {
-            self.requested = requested;
-            self.layer.set_size(requested.0, requested.1);
-            self.layer.commit();
-        }
-    }
-
-    fn resize(&mut self) {
-        self.widget.global::<Theme>().set_hair((1.0 / (self.scale as f32 * self.zoom)).max(1.0));
-        let Some((width, height)) = self.size else { return };
-        self.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale as f32 * self.zoom });
-        self.window.set_size(PhysicalSize::new(width * self.scale, height * self.scale));
-        self.window.request_redraw();
-    }
-
-    fn draw(&mut self) -> Result<(), Box<dyn Error>> {
-        let Some((width, height)) = self.size else { return Ok(()) };
-        let (width, height) = (width * self.scale, height * self.scale);
-        let mut result = Ok(());
-        let (zoom, radius) = (self.scale as f32 * self.zoom, self.surface.radius * self.zoom);
-        let (pool, surface) = (&mut self.pool, self.layer.wl_surface());
-        self.window.draw_if_needed(|renderer| {
-            result = pool
-                .create_buffer(width as i32, height as i32, width as i32 * 4, wl_shm::Format::Argb8888)
-                .map_err(Box::<dyn Error>::from)
-                .and_then(|(buffer, canvas)| {
-                    let pixels: &mut [Pixel] = bytemuck::cast_slice_mut(canvas);
-                    pixels.fill(Pixel::background());
-                    renderer.render(pixels, width as usize);
-                    surface_below(pixels, width as usize, &self.surface, zoom);
-                    self.blur.set(&self.compositor, (width / self.scale, height / self.scale), radius);
-                    surface.set_buffer_scale(self.scale as i32);
-                    surface.damage_buffer(0, 0, width as i32, height as i32);
-                    buffer.attach_to(surface)?;
-                    surface.commit();
-                    Ok(())
-                });
-        });
-        result
+        canvas.request(((sizing::WIDTH * zoom).round() as u32, height.round() as u32), zoom);
+        theme.set_hair((1.0 / canvas.density()).max(1.0));
     }
 }
 
 impl CompositorHandler for State {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, factor: i32) {
-        self.scale = factor.clamp(1, 4) as u32;
-        self.resize();
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
+        if let Some(canvas) = self.canvas.as_mut().filter(|canvas| canvas.owns(surface)) {
+            canvas.set_scale(factor);
+        }
     }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
@@ -305,32 +346,30 @@ impl CompositorHandler for State {
 }
 
 impl LayerShellHandler for State {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.is_closed = true;
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        // A surface that was already replaced can still be reported.
+        self.is_closed |= self.canvas.as_ref().is_some_and(|canvas| canvas.owns(layer.wl_surface()));
     }
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, configure: LayerSurfaceConfigure, _: u32) {
-        let (width, height) = configure.new_size;
-        self.size =
-            Some((if width == 0 { self.requested.0 } else { width }, if height == 0 { self.requested.1 } else { height }));
-        self.resize();
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if let Some(canvas) = self.canvas.as_mut().filter(|canvas| canvas.owns(layer.wl_surface())) {
+            canvas.configure(configure.new_size);
+        }
     }
 }
 
 impl PointerHandler for State {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
-            let position = LogicalPosition::new(event.position.0 as f32 / self.zoom, event.position.1 as f32 / self.zoom);
-            let button = PointerEventButton::Left;
-            self.window.dispatch_event(match event.kind {
-                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => WindowEvent::PointerMoved { position },
-                PointerEventKind::Leave { .. } => WindowEvent::PointerExited,
-                PointerEventKind::Press { button: LEFT_BUTTON, .. } => WindowEvent::PointerPressed { position, button },
-                PointerEventKind::Release { button: LEFT_BUTTON, .. } => WindowEvent::PointerReleased { position, button },
-                PointerEventKind::Axis { vertical, .. } => {
-                    WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -vertical.absolute as f32 }
-                }
-                _ => continue,
-            });
+            if let Some(canvas) = self.canvas.as_ref().filter(|canvas| canvas.owns(&event.surface)) {
+                canvas.point(event);
+            }
         }
     }
 }

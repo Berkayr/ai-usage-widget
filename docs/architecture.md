@@ -102,8 +102,13 @@ Slint draws the contents on a transparent buffer, then `paint.rs` puts the
 translucent surface below them. The compositor blurs the desktop behind it when
 it supports `ext-background-effect-v1` or KDE's blur protocol.
 
+With `tray.enabled`, `tray.rs` offers a StatusNotifierItem and its menu over
+`session_bus.rs` of the core, without a D-Bus library. `readout.rs` and
+`tray_icon.rs` follow `tray/model.rs` of the desktop app; change them together.
+The widget only hides while a panel shows the icon.
+
 It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11, other
-shapes, the settings window, the tray and fractional scales without rounding are
+shapes, the settings window, the tray popup and fractional scales without rounding are
 not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a

@@ -3,14 +3,18 @@
 #![deny(unsafe_code)]
 
 mod blur;
+mod canvas;
 mod desktop;
 mod logo;
 mod look;
 mod model;
 mod paint;
 mod providers;
+mod readout;
 mod sizing;
 mod surface;
+mod tray;
+mod tray_icon;
 
 use std::process::ExitCode;
 

@@ -103,7 +103,7 @@ fn label(window: &Object) -> String {
 }
 
 /// Minutes until the limit at the current pace, when that comes before the reset.
-fn minutes_to_limit(provider: &Object, window: &Object, now: Stamp) -> Option<i64> {
+pub fn minutes_to_limit(provider: &Object, window: &Object, now: Stamp) -> Option<i64> {
     let forecast = fresh_forecast(provider, window, now)?;
     let exhausts = time(forecast.field("exhausts_at"))?;
     let is_before_reset = exhausts.since(time(window.field("resets_at"))?) < 0.0;

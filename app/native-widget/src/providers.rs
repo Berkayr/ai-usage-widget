@@ -49,7 +49,7 @@ fn has_data(provider: &Object) -> bool {
     is_installed && (has_number("windows", &["used_percent"]) || has_number("meters", &["remaining", "used", "limit"]))
 }
 
-fn pool_of(window: &Object) -> &str {
+pub fn pool_of(window: &Object) -> &str {
     nonblank(window.field("pool").field("id")).map_or("main", str::trim)
 }
 
@@ -139,7 +139,7 @@ fn arrange(cards: &mut Vec<Object>, settings: &Object) {
 }
 
 /// Without anything that could name the account, for screenshots and shared screens.
-fn anonymous(provider: Object, index: usize) -> Object {
+pub fn anonymous(provider: Object, index: usize) -> Object {
     let account = format!("Account {}", index + 1);
     let rows = |key: &str| -> Vec<Object> {
         let rows = provider.field(key).objects().enumerate().map(|(row_index, row)| {
