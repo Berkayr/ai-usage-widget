@@ -10,7 +10,21 @@ use crate::model::NAMES;
 /// Older data is marked as stale, also when nothing refreshes it any more.
 const MAX_AGE: f64 = 600.0;
 
+/// The cards, with the quotas that the settings let them show.
 pub fn shown(snapshot: &Object, settings: &Object, now: Stamp) -> Vec<Object> {
+    let mut cards = known(snapshot, settings, now).into_iter().flat_map(|provider| split(provider, settings)).collect();
+    arrange(&mut cards, settings);
+    cards
+}
+
+/// The providers behind the cards, with all their quotas.
+pub fn whole(snapshot: &Object, settings: &Object, now: Stamp) -> Vec<Object> {
+    let mut providers = known(snapshot, settings, now);
+    arrange(&mut providers, settings);
+    providers
+}
+
+fn known(snapshot: &Object, settings: &Object, now: Stamp) -> Vec<Object> {
     let generated = snapshot.text("generated_at").and_then(Stamp::parse);
     let is_old = generated.is_none_or(|at| now.since(at).abs() > MAX_AGE);
     let known = snapshot.field("providers").objects().filter(|provider| {
@@ -31,9 +45,7 @@ pub fn shown(snapshot: &Object, settings: &Object, now: Stamp) -> Vec<Object> {
     if providers.iter().any(has_data) {
         providers.retain(|provider| provider.text("state") != Some("NOT_INSTALLED"));
     }
-    let mut cards: Vec<Object> = providers.into_iter().flat_map(|provider| split(provider, settings)).collect();
-    arrange(&mut cards, settings);
-    cards
+    providers
 }
 
 /// The provider that names, colors and orders a card; a separate pool belongs to its provider.
@@ -57,7 +69,7 @@ pub fn pool_of(window: &Object) -> &str {
 fn split(provider: Object, settings: &Object) -> Vec<Object> {
     let id = provider.text("id").unwrap_or_default().to_owned();
     let is_separate = settings.field("separatePools").is_true();
-    // Without separate cards, extra windows are for a panel this widget does not have.
+    // Without separate cards, extra windows are only in the list of all limits.
     let shows_extra = is_separate && settings.field("showExtraWindows").is_true();
     let windows: Vec<Object> = provider.field("windows").objects().cloned().collect();
     let is_extra = |window: &Object| window.field("hidden_by_default").is_true();
@@ -73,12 +85,16 @@ fn split(provider: Object, settings: &Object) -> Vec<Object> {
             has_value(window) && choice(pool).unwrap_or_else(|| shows_extra || by_default())
         }
     };
-    let visible: Vec<&Object> = windows.iter().filter(|window| is_shown(window)).collect();
+    // A pool that is shown is not extra any more.
+    let as_shown = |window: &Object| match pool_of(window) {
+        "main" => window.clone(),
+        _ => window.clone().with("hidden_by_default", false),
+    };
+    let visible: Vec<Object> = windows.iter().filter(|window| is_shown(window)).map(as_shown).collect();
     if !is_separate {
-        let windows: Vec<Object> = visible.into_iter().cloned().collect();
-        return vec![provider.with("windows", windows)];
+        return vec![provider.with("windows", visible)];
     }
-    let mut pools: Vec<&str> = visible.iter().map(|window| pool_of(window)).filter(|pool| *pool != "main").collect();
+    let mut pools: Vec<&str> = visible.iter().map(pool_of).filter(|pool| *pool != "main").collect();
     pools.sort_unstable();
     pools.dedup();
     let card = |pool: &str| {
@@ -91,13 +107,13 @@ fn split(provider: Object, settings: &Object) -> Vec<Object> {
         let windows = visible.iter().filter(|window| pool_of(window) == pool).map(|window| {
             let name = window.text("label").unwrap_or_default();
             let name = name.strip_prefix(prefix.as_str()).unwrap_or(name).to_owned();
-            (*window).clone().with("label", name).with("pool", Value::Null)
+            window.clone().with("label", name).with("pool", Value::Null)
         });
         let card = provider.clone().with("id", format!("{id}~{pool}")).with("base_id", id.clone());
         card.with("label", label).with("windows", windows.collect::<Vec<_>>()).with("meters", Value::Null)
     };
     let others: Vec<Object> = pools.iter().map(|pool| card(pool)).collect();
-    let main: Vec<Object> = visible.iter().filter(|window| pool_of(window) == "main").map(|window| (*window).clone()).collect();
+    let main: Vec<Object> = visible.iter().filter(|window| pool_of(window) == "main").cloned().collect();
     let mut cards = Vec::new();
     if choice("main") != Some(false) || others.is_empty() {
         cards.push(provider.clone().with("windows", main));
@@ -153,8 +169,8 @@ pub fn anonymous(provider: Object, index: usize) -> Object {
         });
         rows.collect()
     };
-    let (windows, meters) = (rows("windows"), rows("meters"));
-    let mut provider = provider.with("windows", windows).with("meters", meters);
+    let (windows, meters, limits) = (rows("windows"), rows("meters"), rows("limit_meters"));
+    let mut provider = provider.with("windows", windows).with("meters", meters).with("limit_meters", limits);
     for key in ["account", "plan", "error", "message", "detail"] {
         provider.set(key, Value::Null);
     }

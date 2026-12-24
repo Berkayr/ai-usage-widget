@@ -1,7 +1,7 @@
 import { Label, Theme } from "theme.slint";
 import { Button } from "quote.slint";
 
-export enum BlockKind { title, heading, note, text, split, rule, stats, boxes, plot, shares, heat, legend, day }
+export enum BlockKind { title, heading, note, text, split, rule, stats, boxes, plot, shares, heat, legend, day, limit }
 
 export struct Mark {
     label: string,
@@ -35,6 +35,9 @@ export struct Block {
     gap: length,
     is-selectable: bool,
     selected: int,
+    // The used percentage of a limit, negative without one, and how bad it is.
+    used: float,
+    level: int,
 }
 
 export struct Panel {
@@ -185,13 +188,29 @@ component BlockView inherits VerticalLayout {
     padding-top: root.block.top;
     if root.block.kind == BlockKind.title: Words { text: root.block.text; font-size: 13px; font-weight: 600; }
     if root.block.kind == BlockKind.heading: Words { text: root.block.text; font-size: root.size; font-weight: 700; }
-    if root.block.kind == BlockKind.note: Words { text: root.block.text; color: Theme.secondary; font-size: root.label-size; }
+    if root.block.kind == BlockKind.note: Words { text: root.block.text; color: root.block.level > 0 ? Theme.level(root.block.level) : Theme.secondary; font-size: root.label-size; }
     if root.block.kind == BlockKind.text: Words { text: root.block.text; font-size: root.size; }
     if root.block.kind == BlockKind.rule: Rectangle { height: Theme.hair; background: Theme.border; }
     if root.block.kind == BlockKind.split: HorizontalLayout {
         spacing: 6px;
         Words { text: root.block.text; font-size: root.size; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; }
         Words { text: root.block.end; font-size: root.size; font-weight: 700; color: Theme.secondary; wrap: no-wrap; }
+    }
+    if root.block.kind == BlockKind.limit: VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            Words { text: root.block.text; font-size: root.size; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; }
+            Words { text: root.block.end; font-size: root.size; font-weight: 700; color: Theme.level(root.block.level); wrap: no-wrap; }
+        }
+        if root.block.used >= 0: Rectangle {
+            height: 3px;
+            border-radius: Theme.is-ruled ? 0 : 1.5px;
+            background: Theme.track;
+            clip: true;
+            Rectangle { x: 0; width: parent.width * root.block.used / 100; background: Theme.meter(root.block.level); }
+        }
+        if root.block.note != "": Words { text: root.block.note; font-size: root.label-size; color: Theme.secondary; }
     }
     if root.block.kind == BlockKind.stats: GridLayout {
         spacing: 8px;

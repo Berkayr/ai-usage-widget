@@ -1,3 +1,4 @@
+import { LimitsButton, LimitsList } from "limits.slint";
 import { Dashes, Icons, Label, ServiceBadge, Theme } from "theme.slint";
 import { Balance, Quota, Rings, Row, TableRow, Tile } from "quota.slint";
 import { Block, HistoryPanel, Panel, Scroll } from "history.slint";
@@ -21,6 +22,10 @@ export struct Card {
     badge: string,
     // The provider whose status page reports a problem, if any.
     service: string,
+    // Reset credits: beside the plan of a wide card, and below its quotas.
+    credits: string,
+    credit-line: string,
+    credit-level: int,
     logo: [Shape],
     edge: color,
     // Fills the meters at normal use, unless it is transparent.
@@ -86,6 +91,7 @@ component ProviderCard inherits Rectangle {
     in property <Card> card;
     in property <length> share;
     in property <int> dots;
+    in property <bool> is-wide;
     callback toggled();
     callback open-status();
     property <bool> is-empty: root.card.empty-title != "";
@@ -203,6 +209,11 @@ component ProviderCard inherits Rectangle {
                 padding-bottom: self.padding-top;
                 Pill { text: root.card.plan; edge: root.card.edge; can-shrink: true; border-width: Theme.is-open ? 0 : Theme.hair; }
             }
+            if root.is-wide && root.card.credits != "" && root.card.service == "": HorizontalLayout {
+                padding-top: root.is-tight || Theme.is-soft || Theme.is-hud ? 1.5px : 0;
+                padding-bottom: self.padding-top;
+                Pill { text: root.card.credits; edge: root.card.edge; tone: root.card.credit-level > 0 ? Theme.level(root.card.credit-level) : Theme.secondary; can-shrink: true; }
+            }
             Rectangle { horizontal-stretch: 1; }
             if root.card.service != "": VerticalLayout {
                 alignment: center;
@@ -267,6 +278,10 @@ component ProviderCard inherits Rectangle {
             spacing: 4px;
             Label { text: root.card.empty-title; font-weight: 700; horizontal-alignment: center; }
             Label { text: root.card.empty-detail; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if root.card.credit-line != "": HorizontalLayout {
+            padding-left: Theme.is-table ? 10px : 0;
+            Label { text: root.card.credit-line; color: root.card.credit-level > 0 ? Theme.level(root.card.credit-level) : Theme.secondary; overflow: elide; }
         }
         if root.card.is-open: Label { text: "▴ Hide history"; color: Theme.is-ruled ? Theme.secondary : Theme.accent; }
         if root.card.history.length > 0: VerticalLayout {
@@ -385,6 +400,16 @@ export component Widget inherits Window {
     in property <bool> is-panel-left;
     in property <length> panel-width;
     in property <Panel> panel;
+    // The button for the limits that no card shows; empty hides it.
+    in property <string> limits-label;
+    in property <[Block]> limits;
+    // The list stands below the cards when the screen has room for it, else it covers them.
+    in property <bool> has-limits-room;
+    in-out property <bool> is-limits-open;
+    // Wide enough on the screen for a second pill beside the plan.
+    in property <bool> is-wide;
+    property <bool> is-list-inline: root.is-limits-open && root.has-limits-room;
+    property <length> limits-height: root.is-list-inline ? 180px : 0px;
     callback toggle-card(string);
     callback toggle-history();
     callback choose-range(int);
@@ -399,10 +424,10 @@ export component Widget inherits Window {
     property <length> wanted-height: 116px + max(1, root.cards.length) * 210px + (root.has-quote ? 320px : 0px) + root.history-height;
     property <length> cards-height: max(root.wanted-height, root.has-panel ? 560px : 0px) - root.rest-height - root.cards.length * 10px;
     property <bool> is-quote-open;
-    property <length> footer-height: Theme.is-banded ? 24.5px : Theme.is-brutal ? 26.5px : Theme.has-footer ? 26px : 0px;
+    property <length> footer-height: Theme.is-banded ? 24.5px : Theme.is-brutal ? 26.5px : Theme.has-footer || root.limits-label != "" ? 26px : 0px;
     property <length> header-gap: Theme.is-table ? 2px : Theme.is-banded ? 6.1px : Theme.is-airy ? 4px : 0px;
     // The surface follows this height; a taller list scrolls.
-    out property <length> content-height: max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height);
+    out property <length> content-height: max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height + root.limits-height);
     background: transparent;
     default-font-family: Theme.font;
     // Measured before the window has a size.
@@ -446,7 +471,7 @@ export component Widget inherits Window {
     }
     if Theme.is-banded: Rectangle {
         x: root.main-x + 1px;
-        y: parent.height - self.height - 1px;
+        y: parent.height - self.height - 1px - root.limits-height;
         width: parent.width - (root.has-panel ? root.panel-width : 0px) - 2px;
         height: 29.5px;
         border-bottom-left-radius: 7px;
@@ -459,7 +484,7 @@ export component Widget inherits Window {
         width: parent.width - (root.has-panel ? root.panel-width : 0px);
         padding: Theme.is-round ? 14px : Theme.is-brutal ? 16px : 15px;
         padding-top: Theme.is-banded ? 5px : self.padding-left;
-        padding-bottom: Theme.is-banded ? 6px : self.padding-left;
+        padding-bottom: (Theme.is-banded ? 6px : self.padding-left) + root.limits-height;
         HorizontalLayout {
             padding-left: root.has-history-toggle ? 8px : 0px;
             padding-right: self.padding-left;
@@ -500,6 +525,7 @@ export component Widget inherits Window {
                     card: card;
                     share: root.cards-height * card.weight / root.total-weight;
                     dots: root.dots;
+                    is-wide: root.is-wide;
                     toggled => { root.toggle-card(card.id); }
                     open-status => { root.open-status(card.service); }
                 }
@@ -513,6 +539,7 @@ export component Widget inherits Window {
             step(delta) => { root.step-quote(delta); }
             opened => { root.is-quote-open = true; }
         }
+        if !Theme.has-footer: Rectangle { height: root.footer-height; }
         if Theme.has-footer: VerticalLayout {
             height: root.footer-height;
             if !Theme.is-prompt && !Theme.is-banded: Rectangle { height: Theme.border-width; background: Theme.is-table || Theme.is-brutal ? Theme.border : Theme.line; }
@@ -523,6 +550,22 @@ export component Widget inherits Window {
                 Label { text: Theme.name; color: Theme.chrome-muted; letter-spacing: 0.8px * Theme.heading-tracking; font-family: Theme.is-brutal ? Theme.detail-font : Theme.font; font-weight: Theme.is-brutal ? 600 : Theme.text-weight; }
             }
         }
+    }
+
+    if root.limits-label != "" && root.is-limits-open: LimitsList {
+        x: root.main-x + 5px;
+        y: root.is-list-inline ? parent.height - self.height - 5px : 5px;
+        width: parent.width - (root.has-panel ? root.panel-width : 0px) - 10px;
+        height: root.is-list-inline ? 171px : parent.height - 10px;
+        blocks: root.limits;
+        close-list => { root.is-limits-open = false; }
+    }
+    if root.limits-label != "" && (!root.is-limits-open || root.is-list-inline): LimitsButton {
+        x: root.main-x + (parent.width - (root.has-panel ? root.panel-width : 0px) - self.width) / 2;
+        y: parent.height - self.height - 5px - root.limits-height;
+        text: root.is-limits-open ? "Hide limits" : root.limits-label;
+        is-open: root.is-limits-open;
+        clicked => { root.is-limits-open = !root.is-limits-open; }
     }
 
     if root.has-quote && root.is-quote-open: QuoteDialog {

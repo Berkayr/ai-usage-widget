@@ -461,6 +461,7 @@ impl Look {
         theme.set_name(self.style.id.replace('-', " ").to_uppercase().into());
         theme.set_font(self.style.font.into());
         theme.set_card_radius(self.style.card_radius);
+        theme.set_window_radius(self.surface.radius);
         theme.set_is_prompt(self.style.is_prompt);
         theme.set_is_open(self.style.is_open);
         theme.set_is_header_ruled(self.style.is_header_ruled);

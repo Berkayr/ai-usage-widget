@@ -1,0 +1,50 @@
+import { Label, Theme } from "theme.slint";
+import { Button } from "quote.slint";
+import { Block, Scroll } from "history.slint";
+
+// Counts the limits that no card shows, and opens their list.
+export component LimitsButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-open;
+    callback clicked();
+    width: label.preferred-width + 16px;
+    height: 20px;
+    border-radius: Theme.is-ruled ? 0 : self.height / 2;
+    border-width: Theme.hair;
+    border-color: Theme.border;
+    background: touch.has-hover ? Theme.solid.mix(Theme.track, 60%) : Theme.solid;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expanded: root.is-open;
+    accessible-action-default => { root.clicked(); }
+    label := Label { text: root.text; color: Theme.text; horizontal-alignment: center; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component LimitsList inherits Rectangle {
+    in property <[Block]> blocks;
+    callback close-list();
+    // Follows the corner of the window, 5px inside it.
+    border-radius: max(0px, Theme.window-radius - 5px);
+    border-width: Theme.hair;
+    border-color: Theme.border;
+    background: Theme.solid;
+    // Nothing below reacts.
+    TouchArea { }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        HorizontalLayout {
+            Label { text: "All limits"; color: Theme.text; font-size: 13px; font-weight: 700; horizontal-stretch: 1; }
+            Button { text: "Close"; label: "Close all limits"; clicked => { root.close-list(); } }
+        }
+        Scroll {
+            vertical-stretch: 1;
+            min-height: 40px;
+            blocks: root.blocks;
+            size: max(12px, Theme.small);
+            label-size: Theme.small;
+            margin: 9px;
+        }
+    }
+}

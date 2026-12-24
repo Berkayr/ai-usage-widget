@@ -50,7 +50,7 @@ use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{Card, Outline, Theme, Widget, model, placement, providers, service, settings, sizing, style};
+use crate::{Card, Outline, Theme, Widget, limits, model, placement, providers, service, settings, sizing, style};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -342,6 +342,7 @@ impl State {
         let providers = providers::shown(&self.snapshot, &self.settings, now);
         let mut cards = model::cards(&providers, &self.settings, look, now);
         let view = self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now);
+        limits::update(&self.widget, &self.snapshot, &providers, &self.settings, now);
         self.widget.set_total_weight(cards.iter().map(|card| card.weight).sum::<f32>().max(1.0));
         if self.cards.row_count() == cards.len() {
             cards.into_iter().enumerate().for_each(|(index, card)| self.cards.set_row_data(index, card));
@@ -554,6 +555,7 @@ impl State {
             quote::fit(&self.widget, quote.1);
             self.fitted_quote = quote;
         }
+        limits::find_room(&self.widget, zoom, most.1);
         let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);
         let panel = if self.widget.get_has_panel() { history::panel_width(zoom, most.0) } else { 0.0 };
         self.widget.set_panel_width(panel / zoom);

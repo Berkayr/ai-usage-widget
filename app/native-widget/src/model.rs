@@ -8,7 +8,7 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::look::Look;
 use crate::providers::base_id;
-use crate::{Card, Row, logo, service};
+use crate::{Card, Row, limits, logo, service};
 
 pub const NAMES: [(&str, &str, &str); 12] = [
     ("claude", "Claude", include_str!("../../src/icons/providers/claude.svg")),
@@ -240,6 +240,7 @@ pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -
         rows.extend(provider.field("meters").objects().filter_map(balance_row));
         let (empty_title, empty_detail) = empty_state(provider, state, !rows.is_empty());
         let is_stale = provider.field("stale").is_true();
+        let credits = limits::credits(provider, settings, now);
         Card {
             name: known.or(nonblank(provider.field("label"))).or(provider.text("id")).unwrap_or("Provider").into(),
             plan: nonblank(provider.field("plan")).unwrap_or_default().into(),
@@ -248,6 +249,9 @@ pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -
                 "OK" => SharedString::new(),
                 _ => state.replace('_', " ").into(),
             },
+            credits: credits.pill.into(),
+            credit_line: credits.line.into(),
+            credit_level: credits.level,
             service: service::badge(provider, settings, now),
             logo: logo.map(|svg| logo::shapes(svg, look.text())).unwrap_or_default(),
             edge: look.edge(place.unwrap_or(index)),
