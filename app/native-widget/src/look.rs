@@ -50,6 +50,10 @@ const fn rgb(value: u32) -> Color {
     Color::from_argb_encoded(0xff00_0000 | value)
 }
 
+pub fn hex(color: Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue())
+}
+
 /// `#rgb`, `#rrggbb`, or `#rrggbbaa` laid over `paper`.
 pub fn parse_color(text: &str, paper: Color) -> Option<Color> {
     let digits = text.strip_prefix('#').filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()))?;
@@ -201,6 +205,11 @@ impl Look {
             look.plain(is_calm);
         }
         look
+    }
+
+    /// The accent and the background.
+    pub fn main_colors(&self) -> (Color, Color) {
+        (self.accent, self.surface.fill)
     }
 
     /// The same colors on a solid surface, for windows that open on request.
@@ -541,7 +550,7 @@ mod tests {
     use super::*;
 
     fn hex(color: Color) -> String {
-        format!("{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue())
+        super::hex(color).split_off(1)
     }
 
     fn look(theme: &str, appearance: &str) -> Look {

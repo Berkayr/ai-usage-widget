@@ -6,6 +6,7 @@ mod blocks;
 mod blur;
 mod canvas;
 mod curtain;
+mod custom;
 mod desktop;
 mod history;
 mod limits;

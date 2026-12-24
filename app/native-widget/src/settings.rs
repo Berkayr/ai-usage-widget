@@ -11,12 +11,12 @@ use quotacore::paths::{atomic_json, read_object};
 use quotacore::value::plain_number;
 
 use crate::style::{self, Meter};
-use crate::{look, placement, sizing};
+use crate::{custom, look, placement, sizing};
 
 pub const SECTIONS: [&str; 8] = ["Look", "Size & position", "Limits", "Providers", "Quote", "Tray", "Notifications", "History"];
 
 /// A key, with a dot before a key inside a group, and its new value.
-type Edit = (&'static str, Value);
+pub type Edit = (&'static str, Value);
 
 pub enum Control {
     /// Only text to read.
@@ -121,7 +121,7 @@ pub fn moved(settings: &Object, monitor: &str, at: (f64, f64)) -> Vec<Edit> {
     edits
 }
 
-fn read<'a>(settings: &'a Object, key: &str) -> &'a Value {
+pub fn read<'a>(settings: &'a Object, key: &str) -> &'a Value {
     match key.split_once('.') {
         Some((group, key)) => settings.field(group).field(key),
         None => settings.field(key),
@@ -381,7 +381,7 @@ impl Form<'_> {
 pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[String]) -> Vec<Field> {
     let form = Form(settings);
     match section {
-        0 => form.look(),
+        0 => form.look().into_iter().chain(custom::colors(settings)).collect(),
         1 => form.size_and_position(monitors),
         2 => vec![
             form.toggle("Show all limits", "showExtraWindows", false),
@@ -392,7 +392,10 @@ pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[
             form.toggle("Show local reset time", "localResetTime", false),
             form.toggle("Hide account details", "privacy.hide_account", false),
             form.toggle("Show service status badges", "status_badge.enabled", false),
-        ],
+        ]
+        .into_iter()
+        .chain(custom::reset_credits(snapshot, settings))
+        .collect(),
         3 => form.providers(snapshot),
         4 => form.quote(),
         5 => form.tray(snapshot),
@@ -400,11 +403,15 @@ pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[
         _ => vec![
             form.toggle("Enable notifications", "notifications.enabled", false),
             form.toggle("Usage thresholds", "notifications.threshold", false),
+            custom::alert_levels(settings),
             form.toggle("Forecast warning", "notifications.forecast", false),
             form.number("Forecast lead time", "notifications.forecast_lead_minutes", 30.0, 0..=240, " min"),
             form.toggle("Quota renewed", "notifications.reset", false),
             form.toggle("Unused quota before reset", "notifications.use_or_lose", false),
-        ],
+        ]
+        .into_iter()
+        .chain(custom::quiet_hours(settings))
+        .collect(),
     }
 }
 
