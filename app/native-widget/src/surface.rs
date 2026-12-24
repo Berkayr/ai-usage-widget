@@ -695,6 +695,8 @@ impl PointerHandler for State {
             }
             if self.canvas.as_ref().is_some_and(|canvas| canvas.owns(&event.surface)) {
                 self.drag(event);
+                // The widget never takes the keyboard, so the popup keeps the focus.
+                self.popup.take_if(|_| matches!(event.kind, PointerEventKind::Press { .. }));
             }
         }
     }
