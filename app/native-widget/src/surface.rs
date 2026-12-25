@@ -168,8 +168,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             let refreshing = refreshing.clone();
             std::thread::spawn(move || {
-                quotacore::cli::embed(&["write".into()], Vec::new());
-                refreshing.store(false, Ordering::Release);
+                run_refresh(&refreshing, || drop(quotacore::cli::embed(&["write".into()], Vec::new())));
             });
         }
     });
@@ -316,6 +315,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+/// A panic ends only its own thread, so the refresh must end there too.
+fn run_refresh(refreshing: &AtomicBool, collect: impl FnOnce()) {
+    struct End<'a>(&'a AtomicBool);
+    impl Drop for End<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    let _end = End(refreshing);
+    collect();
 }
 
 /// A readable socket may hold only the first part of a message; the rest comes with a later read.
@@ -890,6 +901,15 @@ mod tests {
         assert!(!hiding.is_wanted());
         hiding.follow(&Object::new());
         assert_eq!(hiding.by_menu, None);
+    }
+
+    #[test]
+    fn a_panic_while_collecting_ends_the_refresh() {
+        let refreshing = Arc::new(AtomicBool::new(true));
+        let shared = refreshing.clone();
+        let thread = std::thread::spawn(move || run_refresh(&shared, || panic!("expected by the test")));
+        assert!(thread.join().is_err());
+        assert!(!refreshing.load(Ordering::Acquire));
     }
 
     #[test]
