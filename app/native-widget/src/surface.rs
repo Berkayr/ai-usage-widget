@@ -140,8 +140,7 @@ pub struct State {
     windows: Option<XdgShell>,
     settings_window: Option<SettingsWindow>,
     wants_settings: Rc<Cell<bool>>,
-    /// What the tray menu last asked for; the settings decide until then.
-    hidden_by_menu: Option<bool>,
+    hiding: Hiding,
     is_closed: bool,
 }
 
@@ -235,7 +234,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         wants_settings,
         globals,
         handle,
-        hidden_by_menu: None,
+        hiding: Hiding::default(),
         is_closed: false,
     };
     let snapshot_watch = Watch::new(&home_dir(), b"snapshot.json")?;
@@ -328,6 +327,29 @@ fn read_events(guard: ReadEventsGuard) -> Result<(), WaylandError> {
     }
 }
 
+/// Whether the widget hides behind its tray icon.
+#[derive(Default)]
+struct Hiding {
+    by_settings: bool,
+    /// What the tray menu last asked for; the settings decide until then.
+    by_menu: Option<bool>,
+}
+
+impl Hiding {
+    fn follow(&mut self, settings: &Object) {
+        let tray = settings.field("tray");
+        let by_settings = tray.field("hide_widget").is_true();
+        if by_settings != self.by_settings || !tray.field("enabled").is_true() {
+            self.by_menu = None;
+        }
+        self.by_settings = by_settings;
+    }
+
+    fn is_wanted(&self) -> bool {
+        self.by_menu.unwrap_or(self.by_settings)
+    }
+}
+
 /// An unreadable file keeps what is on screen; a missing one is an empty one.
 fn read(path: &Path, last: &mut Object) {
     match read_object(path) {
@@ -391,9 +413,9 @@ impl State {
     }
 
     fn update_tray(&mut self, now: Stamp) {
+        self.hiding.follow(&self.settings);
         if !self.settings.field("tray").field("enabled").is_true() {
             self.tray = None;
-            self.hidden_by_menu = None;
             return;
         }
         let readout = Readout::of(&self.snapshot, &self.settings, now);
@@ -416,7 +438,7 @@ impl State {
                     self.widget.invoke_refresh();
                 }
                 Action::OpenSettings => self.wants_settings.set(true),
-                Action::ToggleWidget => self.hidden_by_menu = Some(!self.is_hidden()),
+                Action::ToggleWidget => self.hiding.by_menu = Some(!self.is_hidden()),
                 Action::Quit => self.is_closed = true,
             }
         }
@@ -477,7 +499,7 @@ impl State {
                     self.popup = None;
                 }
                 Wish::ShowWidget => {
-                    self.hidden_by_menu = Some(false);
+                    self.hiding.by_menu = Some(false);
                     self.popup = None;
                 }
                 Wish::Select(provider) => {
@@ -532,8 +554,7 @@ impl State {
 
     /// The widget only hides while the tray icon can bring it back.
     fn is_hidden(&self) -> bool {
-        let by_settings = || self.settings.field("tray").field("hide_widget").is_true();
-        self.tray.as_ref().is_some_and(|tray| tray.is_shown) && self.hidden_by_menu.unwrap_or_else(by_settings)
+        self.tray.as_ref().is_some_and(|tray| tray.is_shown) && self.hiding.is_wanted()
     }
 
     /// Put the widget where the settings want it, or take it away.
@@ -852,6 +873,26 @@ mod tests {
         let shown = read_settings(&path, &mut saved, false);
         std::fs::remove_file(&path).unwrap();
         assert_eq!((shown.text("shape"), shown.field("quoteEnabled").is_true()), (Some("circle"), true));
+    }
+
+    #[test]
+    fn a_changed_setting_replaces_what_the_tray_menu_asked_for() {
+        let settings = |hides: bool| {
+            let tray = Object::new().with("enabled", true).with("hide_widget", hides);
+            Object::new().with("tray", tray)
+        };
+        let mut hiding = Hiding::default();
+        hiding.follow(&settings(false));
+        hiding.by_menu = Some(false);
+        hiding.follow(&settings(false));
+        assert_eq!(hiding.by_menu, Some(false));
+        hiding.follow(&settings(true));
+        assert!(hiding.is_wanted());
+        hiding.by_menu = Some(false);
+        hiding.follow(&settings(true));
+        assert!(!hiding.is_wanted());
+        hiding.follow(&Object::new());
+        assert_eq!(hiding.by_menu, None);
     }
 
     #[test]
