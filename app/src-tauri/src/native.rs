@@ -20,10 +20,25 @@ pub(super) fn run(operation: &str, extra: &[String], deadline: Duration, input: 
     // A panic drops the sender, which ends the wait below.
     thread::Builder::new()
         .name("quotacore".into())
-        .spawn(move || sender.send(quotacore::cli::embed(&arguments, input.unwrap_or_default())))
+        .spawn(move || {
+            let result = quotacore::cli::embed(&arguments, input.unwrap_or_default());
+            release_freed_memory();
+            sender.send(result)
+        })
         .map_err(|_| "Collector could not start")?;
     let (code, bytes) = receiver.recv_timeout(deadline).map_err(|_| "Collector timed out or could not be monitored")?;
     collector::accept(Some(code), bytes)
+}
+
+/// Reading session logs takes tens of megabytes. glibc keeps what is freed in the heap of the thread that
+/// used it, and collections land in different heaps, so without this every heap grows to that size.
+fn release_freed_memory() {
+    #[cfg(target_env = "gnu")]
+    {
+        extern "C" { fn malloc_trim(pad: usize) -> i32; }
+        // SAFETY: may be called from any thread; it only returns unused pages to the system.
+        unsafe { malloc_trim(0); }
+    }
 }
 
 #[cfg(test)]
