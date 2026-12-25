@@ -33,7 +33,7 @@ pub(super) fn run(operation: &str, extra: &[String], deadline: Duration, input: 
 /// Reading session logs takes tens of megabytes. glibc keeps what is freed in the heap of the thread that
 /// used it, and collections land in different heaps, so without this every heap grows to that size.
 fn release_freed_memory() {
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         extern "C" { fn malloc_trim(pad: usize) -> i32; }
         // SAFETY: may be called from any thread; it only returns unused pages to the system.
