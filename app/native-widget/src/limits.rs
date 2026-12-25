@@ -48,6 +48,12 @@ fn choice(settings: &Object, key: &str) -> Option<bool> {
     }
 }
 
+/// What the settings say about a limit or its pool, if anything.
+fn choice_for(settings: &Object, id: &str, row: &Object) -> Option<bool> {
+    let of_credits = (row.text("id") == Some(RESET_CREDITS)).then(|| choice(settings, &format!("{id}/reset-credits")));
+    of_credits.flatten().or_else(|| choice(settings, &format!("{id}/{}", pool_of(row))))
+}
+
 /// The limits of a provider that the settings let the list show.
 fn pools(provider: &Object, settings: &Object) -> Vec<Pool> {
     let id = provider.text("id").unwrap_or_default();
@@ -55,9 +61,8 @@ fn pools(provider: &Object, settings: &Object) -> Vec<Pool> {
     let mut pools: Vec<Pool> = Vec::new();
     for row in read_limit_meters(provider) {
         let pool = pool_of(&row).to_owned();
-        let of_credits = (row.text("id") == Some(RESET_CREDITS)).then(|| choice(settings, &format!("{id}/reset-credits")));
-        let is_chosen = of_credits.flatten().or_else(|| choice(settings, &format!("{id}/{pool}")));
-        if is_chosen == Some(false) || hidden.iter().any(|entry| entry.as_str() == Some(&format!("{id}~{pool}"))) {
+        let is_hidden = choice_for(settings, id, &row) == Some(false);
+        if is_hidden || hidden.iter().any(|entry| entry.as_str() == Some(&format!("{id}~{pool}"))) {
             continue;
         }
         match pools.iter_mut().find(|known| known.id == pool) {
@@ -69,6 +74,17 @@ fn pools(provider: &Object, settings: &Object) -> Vec<Pool> {
         }
     }
     pools
+}
+
+/// The shown limits that are no windows, for the popup of the tray icon.
+pub fn balances(provider: &Object, settings: &Object) -> Vec<Object> {
+    let id = provider.text("id").unwrap_or_default();
+    let shows_extra = settings.field("showExtraWindows").is_true();
+    let is_shown = |row: &Object| {
+        let is_wanted = shows_extra || row.field("primary").is_true() || choice_for(settings, id, row) == Some(true);
+        is_wanted && !row.contains("source_window_id")
+    };
+    pools(provider, settings).into_iter().flat_map(|pool| pool.rows).filter(is_shown).collect()
 }
 
 /// The text of the button; empty while the settings hide it. `cards` is what the widget shows of `providers`.
@@ -119,7 +135,7 @@ fn label(row: &Object) -> String {
     if scope.is_empty() { name.into() } else { format!("{scope} · {name}") }
 }
 
-fn amount(value: f64, unit: &str) -> String {
+pub fn amount(value: f64, unit: &str) -> String {
     let text = format!("{value:.2}");
     format!("{} {unit}", text.trim_end_matches('0').trim_end_matches('.'))
 }

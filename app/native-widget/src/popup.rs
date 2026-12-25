@@ -10,7 +10,7 @@ use slint::{ModelRc, SharedString, VecModel};
 use crate::look::Look;
 use crate::model::{self, NAMES};
 use crate::readout::{self, Reading};
-use crate::{PopupRow, PopupView, Shape, logo, service};
+use crate::{PopupRow, PopupView, Shape, limits, logo, service};
 
 /// Days in the token chart.
 const DAYS: usize = 14;
@@ -89,15 +89,15 @@ impl View<'_> {
             };
             row(window, model::label(window).into(), plain_number(window.field("used_percent")), detail)
         });
-        let balances = provider.field("meters").objects().map(|meter| {
-            let amount = |key: &str| plain_number(meter.field(key));
+        let balances = limits::balances(provider, self.settings).into_iter().map(|meter| {
+            let number = |key: &str| plain_number(meter.field(key));
             let unit = meter.text("unit").unwrap_or_default();
-            let share = match (amount("used"), amount("limit")) {
+            let share = match (number("used"), number("limit")) {
                 (Some(used), Some(limit)) if limit > 0.0 => Some(used * 100.0 / limit),
                 (used, _) => used.filter(|_| unit == "%"),
             };
-            let detail = amount("remaining").map(|left| format!("{left} {unit} remaining")).unwrap_or_default();
-            row(meter, nonblank(meter.field("label")).unwrap_or("Balance").into(), share, detail)
+            let detail = number("remaining").map(|left| format!("{} remaining", limits::amount(left, unit))).unwrap_or_default();
+            row(&meter, nonblank(meter.field("label")).unwrap_or("Balance").into(), share, detail)
         });
         windows.chain(balances).collect()
     }
@@ -253,5 +253,29 @@ mod tests {
         assert_eq!((codex.id.as_str(), codex.value.as_str()), ("codex", "—"));
         assert_eq!(view(&snapshot, &settings, "gemini", &look, now).age, "Rate limited");
         assert!(!view(&Object::new(), &settings, "", &look, now).has_data);
+    }
+
+    #[test]
+    fn the_popup_lists_the_balances_that_the_settings_show() {
+        let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
+        let snapshot = object(
+            r#"{"generated_at":"2026-10-31T18:41:00+00:00","providers":[{"id":"openrouter","label":"OpenRouter",
+            "state":"OK","captured_at":"2026-10-31T18:41:00+00:00","windows":[],"meters":[
+            {"id":"balance","label":"Balance","unit":"USD","remaining":12.3046},
+            {"id":"bonus","label":"Bonus","unit":"USD","remaining":5,"hidden_by_default":true},
+            {"id":"team","label":"Team","unit":"USD","remaining":7,"pool":{"id":"team","label":"Team"}}]}]}"#,
+        );
+        let limits = |settings: &str| {
+            let settings = object(settings);
+            let look = Look::solid(&settings, &Desktop::default());
+            let rows = view(&snapshot, &settings, "", &look, now).limits;
+            rows.iter().map(|row| format!("{}: {}", row.label, row.detail)).collect::<Vec<_>>()
+        };
+        let (balance, bonus, team) = ("Balance: 12.3 USD remaining", "Bonus: 5 USD remaining", "Team: 7 USD remaining");
+        assert_eq!(limits("{}"), [balance]);
+        assert_eq!(limits(r#"{"limitVisibility":{"openrouter/main":false}}"#), [""; 0]);
+        assert_eq!(limits(r#"{"limitVisibility":{"openrouter/team":true}}"#), [balance, team]);
+        assert_eq!(limits(r#"{"showExtraWindows":true}"#), [balance, bonus, team]);
+        assert_eq!(limits(r#"{"showExtraWindows":true,"hiddenProviders":["openrouter~team"]}"#), [balance, bonus]);
     }
 }
