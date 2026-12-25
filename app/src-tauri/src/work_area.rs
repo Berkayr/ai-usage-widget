@@ -147,6 +147,16 @@ panelVisibility=2",1),[0;4]);
     }
     #[test]
     fn failed_kwin_queries_release_their_main_context() {
+        // TestDBus forks a watcher that never execs. It would inherit the output pipes of
+        // collectors in concurrent tests and keep them open, so it gets a process of its own.
+        const ALONE: &str="AI_USAGE_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let status=std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["work_area::tests::failed_kwin_queries_release_their_main_context","--exact"])
+                .env(ALONE,"1").status().unwrap();
+            assert!(status.success());
+            return;
+        }
         // A private bus without KWin: every query registers, fails and unregisters.
         let bus=gio::TestDBus::new(gio::TestDBusFlags::NONE);
         bus.up();
