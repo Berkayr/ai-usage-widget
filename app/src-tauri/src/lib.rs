@@ -465,6 +465,12 @@ fn parse_settings(data: &[u8]) -> Settings {
             return;
         }
         let mut candidate = current.clone();
+        // The defaults do not contain these keys, so there is no slot to fill yet.
+        match path.as_slice() {
+            [key] if key == "stripLayoutVersion" => candidate[key] = Value::Null,
+            [parent, key] if parent == "providerColors" => candidate[parent][key] = Value::Null,
+            _ => {}
+        }
         let mut slot = &mut candidate;
         for key in path.iter() {
             let Some(next) = slot.as_object_mut().and_then(|object| object.get_mut(key)) else { return; };
@@ -1239,6 +1245,13 @@ mod settings_recovery_tests {
         assert_eq!(settings.taskbar.dot_count,20);
         #[cfg(target_os="linux")] { assert!(settings.linux.monitor.unwrap().matches(0,"HDMI-A-1")); assert_eq!(settings.linux.margin,12); }
         assert_eq!(parse_settings(b"broken").scale,100.0);
+    }
+    #[test]
+    fn invalid_field_keeps_provider_colors_and_strip_migration() {
+        let settings = parse_settings(br##"{"widgetOpacity":"bad","theme":"compact-strip","shape":"portrait","stripLayoutVersion":1,"providerColors":{"claude":"#b85d40","codex":7}}"##);
+        assert_eq!(settings.provider_colors.get("claude").map(String::as_str), Some("#b85d40"));
+        assert_eq!(settings.provider_colors.len(), 1);
+        assert_eq!(settings.strip_layout_version, 1);
     }
 }
 
