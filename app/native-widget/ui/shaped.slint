@@ -175,7 +175,7 @@ component PillCard inherits Rectangle {
             SmallHeading { card: root.card; size: max(13px, Theme.small); tone: Theme.is-device ? Theme.text : Theme.is-ruled || Theme.is-glyph ? Theme.chrome : root.card.edge; horizontal-stretch: 1; }
             if root.card.badge != "": StateDot { badge: root.card.badge; }
         }
-        if root.card.service != "": HorizontalLayout { alignment: start; ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } } }
+        if root.card.service != "": HorizontalLayout { alignment: start; ServiceBadge { size: Theme.is-device ? 10px : Theme.small; provider: root.card.name; clicked => { root.open-status(); } } }
         VerticalLayout {
             vertical-stretch: 1;
             alignment: space-evenly;
@@ -328,7 +328,7 @@ export component ShapedView inherits Rectangle {
     if root.is-pill: pills := Rectangle {
         x: 32px;
         y: 8px;
-        width: parent.width - self.x - (root.has-panel ? 32px : root.has-rail ? 100px : 64px);
+        width: parent.width - self.x - (root.has-panel ? 32px : root.has-rail ? 102px : 64px);
         height: 104px;
         for card[index] in root.cards: PillCard {
             property <length> pitch: (pills.width + 12px) / root.count;
@@ -420,7 +420,7 @@ export component ShapedView inherits Rectangle {
         }
     }
     if root.is-pill && !root.has-panel: HorizontalLayout {
-        x: parent.width - (root.has-rail ? 97px : 67px);
+        x: parent.width - (root.has-rail ? 93px : 67px);
         y: root.has-limits ? 32px : 46px;
         width: root.has-rail ? 80px : 50px;
         height: 28px;
@@ -430,7 +430,7 @@ export component ShapedView inherits Rectangle {
         GearButton { width: 28px; is-bare: true; clicked => { root.open-settings(); } }
     }
     if root.is-pill && root.has-limits && !root.has-panel: LimitsButton {
-        x: parent.width - 57px - self.width / 2;
+        x: parent.width - 53px - self.width / 2;
         y: 64px;
         height: 22px;
         text: "All limits";
