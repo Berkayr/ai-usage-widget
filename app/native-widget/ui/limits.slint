@@ -9,7 +9,7 @@ export component LimitsButton inherits Rectangle {
     callback clicked();
     width: label.preferred-width + 16px;
     height: 20px;
-    border-radius: Theme.is-ruled ? 0 : self.height / 2;
+    border-radius: Theme.is-prompt || Theme.is-brutal ? 0px : 8px;
     border-width: Theme.hair;
     border-color: Theme.border;
     background: Theme.is-device ? Theme.card : touch.has-hover ? Theme.solid.mix(Theme.track, 60%) : Theme.solid;
