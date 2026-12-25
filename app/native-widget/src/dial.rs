@@ -123,11 +123,14 @@ fn rings(providers: &[Object], cards: &[Card], settings: &Object) -> Vec<DialRin
         let end = point(radius, used);
         let (from, to) =
             (point(radius - style.width / 2.0 - 2.0, quota.pace), point(radius + style.width / 2.0 + 2.0, quota.pace));
+        let middle = point(radius, quota.pace);
         let mark = format!("M {:.2} {:.2} L {:.2} {:.2}", from.0, from.1, to.0, to.1);
         DialRing {
             track: arcs(radius, 100.0, dashes),
             fill: arcs(radius, used, dashes),
             mark: if quota.pace >= 0.0 { mark.into() } else { SharedString::new() },
+            mark_x: middle.0,
+            mark_y: middle.1,
             level: quota.level,
             end_x: end.0,
             end_y: end.1,

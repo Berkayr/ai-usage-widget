@@ -11,6 +11,9 @@ export struct DialRing {
     track: string,
     fill: string,
     mark: string,
+    // Its middle.
+    mark-x: float,
+    mark-y: float,
     level: int,
     end-x: float,
     end-y: float,
@@ -77,6 +80,16 @@ export component DialView inherits Rectangle {
     property <bool> has-service-names: names-measure.preferred-width + root.dial.services.length * 3px < 216px;
     // Without the labels when they would hide the rings.
     property <bool> has-labels: Theme.small < 13.8px;
+    // The buttons lie over the rings, and half a mark below one would look like a flaw.
+    pure function is-hidden(x: length, y: length) -> bool {
+        return (toggle.visible && root.is-over(toggle.y, toggle.height, toggle.width, x, y))
+            || (services.visible && root.is-over(services.y, services.height, services.width, x, y))
+            || (limits.visible && root.is-over(limits.y, limits.height, limits.width, x, y));
+    }
+    // Whether a box in the middle reaches a mark, which is up to 10px long to both sides.
+    pure function is-over(top: length, height: length, width: length, x: length, y: length) -> bool {
+        return abs(x - root.width / 2) < width / 2 + 4px && y > top - 10px && y < top + height + 10px;
+    }
     if root.dial.core != "": Rectangle {
         Line { commands: root.dial.core; stroke: Theme.accent.with-alpha(40%); stroke-width: 2px; }
         Rectangle { width: 136px; height: 136px; border-radius: 68px; border-width: Theme.hair; border-color: Theme.accent; }
@@ -105,7 +118,7 @@ export component DialView inherits Rectangle {
             border-color: Theme.solid;
             background: Theme.meter(ring.level);
         }
-        if ring.mark != "": Line { commands: ring.mark; stroke: root.tone; stroke-width: 1.5px; }
+        if ring.mark != "" && !root.is-hidden(ring.mark-x * 1px, ring.mark-y * 1px): Line { commands: ring.mark; stroke: root.tone; stroke-width: 1.5px; }
     }
     for ring in root.has-labels ? root.dial.rings : []: Rectangle {
         visible: ring.label != "";
