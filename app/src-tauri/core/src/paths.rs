@@ -1,7 +1,7 @@
 //! Data locations, private atomic files and locks shared with every other quotacore process.
 use crate::json::{self, Object, Value};
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -130,6 +130,22 @@ pub fn lock(path: &Path) -> io::Result<Lock> {
     Ok(Lock(file))
 }
 
+/// Claims the right to show the widget until the lock is dropped. None while another process has it:
+/// the desktop app and the native widget must not cover each other.
+pub fn claim_window() -> io::Result<Option<Lock>> {
+    fs::create_dir_all(home_dir())?;
+    try_lock(&data_path("window.lock"))
+}
+
+fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
+    let file = open_private(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(Lock(file))),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
 pub fn random_bytes<const N: usize>() -> io::Result<[u8; N]> {
     let mut bytes = [0; N];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
@@ -211,5 +227,21 @@ pub fn describe_error(error: &io::Error, path: Option<&Path>) -> String {
     match path {
         Some(path) => format!("[Errno {code}] {text}: '{}'", path.display()),
         None => format!("[Errno {code}] {text}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claim_excludes_others_until_it_is_dropped() {
+        let path = std::env::temp_dir().join(format!("quotacore-claim-{}", std::process::id()));
+        let first = try_lock(&path).unwrap();
+        assert!(first.is_some());
+        assert!(try_lock(&path).unwrap().is_none());
+        drop(first);
+        assert!(try_lock(&path).unwrap().is_some());
+        fs::remove_file(&path).unwrap();
     }
 }

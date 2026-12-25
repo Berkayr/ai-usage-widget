@@ -5,8 +5,17 @@
   },
   "bundle": {
     "linux": {
-      "deb": { "desktopTemplate": "../../packaging/ai-usage.desktop" },
-      "rpm": { "desktopTemplate": "../../packaging/ai-usage.desktop" }
+      "appimage": {
+        "files": { "/usr/bin/ai-usage-native": "../native-widget/target/release/ai-usage-native" }
+      },
+      "deb": {
+        "desktopTemplate": "../../packaging/ai-usage.desktop",
+        "files": { "/usr/bin/ai-usage-native": "../native-widget/target/release/ai-usage-native" }
+      },
+      "rpm": {
+        "desktopTemplate": "../../packaging/ai-usage.desktop",
+        "files": { "/usr/bin/ai-usage-native": "../native-widget/target/release/ai-usage-native" }
+      }
     }
   }
 }

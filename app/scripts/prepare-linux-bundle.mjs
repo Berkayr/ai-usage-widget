@@ -18,8 +18,16 @@ export function cleanAppImageStaging(targetDirectory, triple, debug = false) {
   }
 }
 
+// The native widget is a workspace of its own, so Tauri does not build it.
+// shortcut: builds for this machine only; pass the target triple on once packages are cross-compiled.
+function buildNativeWidget() {
+  const directory = fileURLToPath(new URL('../native-widget', import.meta.url));
+  execFileSync('cargo', ['build', '--release', '--locked', '--target-dir', path.join(directory, 'target')], { cwd: directory, stdio: 'inherit' });
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const manifest = fileURLToPath(new URL('../src-tauri/Cargo.toml', import.meta.url));
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1', '--manifest-path', manifest], { encoding: 'utf8' }));
   cleanAppImageStaging(metadata.target_directory, process.env.TAURI_ENV_TARGET_TRIPLE, process.env.TAURI_ENV_DEBUG === 'true');
+  buildNativeWidget();
 }

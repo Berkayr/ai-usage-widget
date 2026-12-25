@@ -8,7 +8,7 @@ npm ci && npm run build
 npx tauri build --bundles appimage,deb,rpm
 ```
 
-Bundle targets are AppImage, deb and rpm. The no-bundle debug acceptance build does not create installers. Tauri generates the package desktop entry and uses the existing temporary icons under `app/src-tauri/icons/`; `packaging/ai-usage.desktop` is the source-package desktop entry. Replace temporary icons after design review. No proprietary font or brand asset is needed.
+Bundle targets are AppImage, deb and rpm. `app/scripts/prepare-linux-bundle.mjs` also builds the [native widget](../docs/architecture.md#native-widget) for them; read its license note before you publish a package. The AUR source recipe does not install it. The no-bundle debug acceptance build does not create installers. Tauri generates the package desktop entry and uses the existing temporary icons under `app/src-tauri/icons/`; `packaging/ai-usage.desktop` is the source-package desktop entry. Replace temporary icons after design review. No proprietary font or brand asset is needed.
 
 The Tauri resources include the Python quotacore module. The widget resolves it from its installed resources and runs it using host `python3`. The native app always loads its packaged sources; `QUOTACORE_PYTHON` may select an interpreter executable, without arguments. Deb/rpm and the source AUR recipe also install a `quotacore` launcher. On deb/rpm it resolves the bundled Python sources; use `quotacore bar` in panel examples instead of `python3 -m quotacore bar`. Panel examples using `python3 -m` require quotacore available to that interpreter separately (the source AUR recipe installs it). For a development checkout:
 

@@ -51,6 +51,21 @@ pub fn select() {
     }
 }
 
+/// Lets a program that uses nothing of the AppImage's libraries start without the paths to them.
+pub fn leave_bundle(command: &mut Command) {
+    let Some(root) = env::var_os("APPDIR").and_then(|path| Path::new(&path).canonicalize().ok()) else { return };
+    let kept: Vec<_> = outside(&env::var_os("LD_LIBRARY_PATH").unwrap_or_default(), &root).collect();
+    match env::join_paths(&kept) {
+        Ok(paths) if !kept.is_empty() => command.env("LD_LIBRARY_PATH", paths),
+        _ => command.env_remove("LD_LIBRARY_PATH"),
+    };
+    for name in BUNDLED_PATHS { command.env_remove(name); }
+}
+
+fn outside<'a>(paths: &'a OsString, root: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
+    env::split_paths(paths).filter(move |path| !path.as_os_str().is_empty() && !path.starts_with(root))
+}
+
 fn loaded_version() -> Version {
     use webkit2gtk::ffi::{webkit_get_major_version, webkit_get_micro_version, webkit_get_minor_version};
     // SAFETY: these functions take no arguments and only return build constants.
@@ -66,8 +81,7 @@ fn bundle_root(exe: &Path) -> Option<PathBuf> {
 /// Puts the host directory first and drops the launcher's entries: WebKit's helper processes would
 /// otherwise load the bundled engine and never show the page.
 fn host_paths(directory: &Path, current: &OsString, root: &Path) -> OsString {
-    let kept = env::split_paths(current).filter(|path| !path.as_os_str().is_empty() && !path.starts_with(root));
-    env::join_paths(std::iter::once(directory.to_path_buf()).chain(kept)).unwrap_or_else(|_| directory.into())
+    env::join_paths(std::iter::once(directory.to_path_buf()).chain(outside(current, root))).unwrap_or_else(|_| directory.into())
 }
 
 fn host_directory() -> Option<PathBuf> {

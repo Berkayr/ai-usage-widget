@@ -28,6 +28,10 @@ try {
   const config = JSON.parse(readFileSync(new URL('../app/src-tauri/tauri.linux.conf.json', import.meta.url)));
   const base = JSON.parse(readFileSync(new URL('../app/src-tauri/tauri.conf.json', import.meta.url)));
   assert.equal(config.productName, base.mainBinaryName);
+  // Every package carries the native widget beside the app, which looks for it there.
+  for (const format of ['appimage', 'deb', 'rpm']) {
+    assert.equal(config.bundle.linux[format].files['/usr/bin/ai-usage-native'], '../native-widget/target/release/ai-usage-native');
+  }
   assert.match(readFileSync(new URL('../packaging/ai-usage.desktop', import.meta.url), 'utf8'), /^Icon=ai-usage$/m);
   console.log('Linux bundle staging and icon identity: passed');
 } finally { rmSync(target, { recursive: true, force: true }); }

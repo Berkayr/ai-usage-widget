@@ -82,13 +82,24 @@ settings fields and the [Security model](security-model.md) for credential stora
 
 `app/native-widget` is an experiment: the widget drawn on the CPU by
 [Slint](https://slint.dev) on a Wayland layer surface, without a web view, GTK
-or the GPU. It is not part of the packages, and it is a separate Cargo
-workspace, so it adds nothing to the desktop app.
+or the GPU. It is a separate Cargo workspace. The Linux packages carry it as
+`ai-usage-native` beside the app, and the web widget stays the default.
+
+```sh
+ai-usage --native   # this start only; --web does the opposite
+```
+
+Choose the providers in the web widget first; the native one cannot. To keep the
+native widget, also for the start at login, add `"nativeWidget": true` to
+`settings.json`. The app then becomes the native widget before it loads WebKit, and
+that collects the quota data itself. Without Wayland the web widget opens. Only one
+of the two can be open: both hold `window.lock` in the state directory.
+
+To work on it, run it from the source. It does not collect without the option:
 
 ```sh
 cd app/native-widget
-cargo run --release               # show the snapshot that the app keeps up to date
-cargo run --release -- --collect  # collect as well, for use without the app
+cargo run --release -- --collect
 ```
 
 It reads the same snapshot and `settings.json` as the web widget and has:

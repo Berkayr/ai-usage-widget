@@ -48,6 +48,18 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Held until the process ends.
+    let _window = match quotacore::paths::claim_window() {
+        Ok(Some(claim)) => Some(claim),
+        Ok(None) => {
+            eprintln!("AI Usage is already open");
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("ai-usage-native: could not check for another window: {error}");
+            None
+        }
+    };
     if collects {
         let interval = quotacore::config::load_or_default().interval.clamp(30, 86_400) as u64;
         // Embedded, so that notifications use a thread and not a second copy of this program.
