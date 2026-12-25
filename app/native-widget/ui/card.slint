@@ -1,4 +1,4 @@
-import { Dashes, Icons, Label, ServiceBadge, Theme } from "theme.slint";
+import { Dashes, Label, ServiceBadge, Theme } from "theme.slint";
 import { Balance, Quota, Rings, Row, TableRow, Tile } from "quota.slint";
 import { Block, Scroll } from "history.slint";
 
@@ -85,16 +85,39 @@ component Bracket inherits Rectangle {
     Rectangle { x: root.is-right ? root.width - 2px : 0; y: root.is-low ? root.height - 12px : 0; width: 2px; height: 12px; background: root.tone; }
 }
 
+// The history that a card shows below its quotas.
+export component CardHistory inherits VerticalLayout {
+    in property <Card> card;
+    // A list that is open scrolls instead of pushing the other cards away; so does every one in a small card.
+    in property <bool> is-scrolled: root.card.is-open;
+    padding-top: 4px;
+    Rectangle { height: Theme.hair; background: Theme.is-ruled ? Theme.line : Theme.border; }
+    scroll := Scroll {
+        min-height: root.is-scrolled ? 48px : self.whole;
+        preferred-height: self.min-height;
+        max-height: root.is-scrolled ? 200px : self.whole;
+        margin: root.is-scrolled ? 8px : 0px;
+        blocks: root.card.history;
+        size: Theme.small;
+        label-size: root.card.is-open ? max(13px, Theme.small) : Theme.small;
+    }
+}
+
 export component ProviderCard inherits Rectangle {
     in property <Card> card;
     in property <length> share;
     in property <int> dots;
     in property <bool> is-wide;
+    // In a shape of fixed height, where a card may get less room than it likes.
+    in property <bool> is-low;
+    in property <bool> has-hint;
+    in property <bool> is-narrow;
+    property <bool> is-snug: root.is-low && !Theme.is-table && (root.share < 215px || root.is-narrow);
     callback toggled();
     callback open-status();
     property <bool> is-empty: root.card.empty-title != "";
     // Balances always stand below each other.
-    property <bool> is-paired: Theme.is-paired && root.card.rows.length > 0 && !root.card.rows[root.card.rows.length - 1].is-balance;
+    property <bool> is-paired: Theme.is-paired && !root.is-narrow && root.card.rows.length > 0 && !root.card.rows[root.card.rows.length - 1].is-balance;
     property <bool> is-table: Theme.is-table || Theme.is-strip;
     // Two large numbers need the room of the padding.
     property <bool> is-tight: (Theme.is-ruled || Theme.is-glyph || Theme.is-brutal) && root.card.rows.length > 1 && root.card.history.length == 0;
@@ -168,10 +191,10 @@ export component ProviderCard inherits Rectangle {
         accessible-action-default => { root.toggled(); }
     }
     contents := VerticalLayout {
-        padding: Theme.is-ruled || Theme.is-glyph || Theme.is-hud ? 12px : Theme.is-brutal ? 14px : Theme.is-table ? 1px : Theme.is-strip ? 4px : 13px;
-        padding-top: Theme.is-hud ? 9px : Theme.is-ringed ? 11px : root.is-tight ? (Theme.is-brutal ? 5px : 3px) : Theme.is-strip ? 6px : Theme.is-table ? 1px : Theme.is-dotted || Theme.is-banded ? 6px : 13px;
-        padding-bottom: Theme.is-hud ? 9px : Theme.is-ringed ? 11px : root.is-tight ? (Theme.is-brutal ? 4px : 2px) : Theme.is-strip ? 6px : Theme.is-table ? 1px : Theme.is-banded ? 3px : 13px;
-        spacing: Theme.is-table ? 0 : Theme.is-strip || Theme.is-hud ? 4.5px : Theme.is-ringed ? 5.5px : root.is-tight || Theme.is-banded ? 1px : Theme.is-airy ? 6px : 10px;
+        padding: root.is-snug ? 8px : Theme.is-ruled || Theme.is-glyph || Theme.is-hud ? 12px : Theme.is-brutal ? 14px : Theme.is-table ? 1px : Theme.is-strip ? 4px : 13px;
+        padding-top: root.is-snug ? 4px : Theme.is-hud ? 9px : Theme.is-ringed ? 11px : root.is-tight ? (Theme.is-brutal ? 5px : 3px) : Theme.is-strip ? 6px : Theme.is-table ? 1px : Theme.is-dotted || Theme.is-banded ? 6px : 13px;
+        padding-bottom: root.is-snug ? 3px : Theme.is-hud ? 9px : Theme.is-ringed ? 11px : root.is-tight ? (Theme.is-brutal ? 4px : 2px) : Theme.is-strip ? 6px : Theme.is-table ? 1px : Theme.is-banded ? 3px : 13px;
+        spacing: root.is-snug ? 1px : Theme.is-table ? 0 : Theme.is-strip || Theme.is-hud ? 4.5px : Theme.is-ringed ? 5.5px : root.is-tight || Theme.is-banded ? 1px : Theme.is-airy ? 6px : 10px;
         heading := HorizontalLayout {
             vertical-stretch: 0;
             spacing: 5px;
@@ -213,7 +236,7 @@ export component ProviderCard inherits Rectangle {
                 Pill { text: root.card.credits; edge: root.card.edge; tone: root.card.credit-level > 0 ? Theme.level(root.card.credit-level) : Theme.secondary; can-shrink: true; }
             }
             Rectangle { horizontal-stretch: 1; }
-            if root.card.service != "": VerticalLayout {
+            if root.card.service != "" && !root.is-narrow: VerticalLayout {
                 alignment: center;
                 ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } }
             }
@@ -222,6 +245,11 @@ export component ProviderCard inherits Rectangle {
                 padding-bottom: self.padding-top;
                 Pill { text: root.card.badge; edge: root.card.edge; tone: Theme.warning; }
             }
+        }
+        if root.card.service != "" && root.is-narrow: HorizontalLayout {
+            padding-left: Theme.is-table || Theme.is-hud ? 10px : 0;
+            alignment: start;
+            ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } }
         }
         if Theme.is-hud: Dashes { tone: Theme.separator; }
         if Theme.is-banded || Theme.is-airy || Theme.is-brutal || Theme.is-ringed: Rectangle { height: Theme.hair; background: Theme.is-airy ? root.card.edge.with-alpha(28%) : Theme.is-brutal ? Theme.border.mix(Theme.card, 45%) : Theme.separator; }
@@ -233,7 +261,7 @@ export component ProviderCard inherits Rectangle {
                 padding-top: root.card.is-open ? 6px : 0;
                 if index > 0 && Theme.is-table: Rectangle { height: Theme.hair; vertical-stretch: 0; background: Theme.separator; }
                 if quota.is-balance: Balance { quota: quota; padding-left: 10px; padding-right: 10px; }
-                if !quota.is-balance: TableRow { quota: quota; dots: root.dots; edge: root.card.edge; vertical-stretch: 1; }
+                if !quota.is-balance: TableRow { quota: quota; dots: root.dots; edge: root.card.edge; is-narrow: root.is-narrow; vertical-stretch: 1; }
             }
         }
         if !root.is-empty && root.is-paired: VerticalLayout {
@@ -252,21 +280,21 @@ export component ProviderCard inherits Rectangle {
         }
         if !root.is-empty && !root.is-paired && !root.is-table: HorizontalLayout {
             vertical-stretch: root.card.is-open ? 0 : 1;
-            spacing: 13px;
+            spacing: root.is-narrow ? 8px : 13px;
             if Theme.is-ringed && root.card.rings.length > 0: VerticalLayout {
                 horizontal-stretch: 0;
                 padding-left: 1px;
                 alignment: center;
-                Rings { rings: root.card.rings; }
+                Rings { rings: root.card.rings; size: root.is-narrow ? 84px : 100px; }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: root.card.rows.length > 0 && root.card.rows[0].is-balance ? start : space-evenly;
                 for quota[index] in root.card.rows: VerticalLayout {
-                    padding-top: index == 0 || root.is-tight ? 0 : Theme.is-hud ? 5px : Theme.is-ringed ? 6px : 10px;
+                    padding-top: index == 0 || root.is-tight || root.is-snug ? 0 : Theme.is-hud ? 5px : Theme.is-ringed ? 6px : 10px;
                     if index > 0 && (Theme.is-pebble || Theme.is-banded || Theme.is-brutal): Rectangle { height: Theme.hair; background: Theme.separator; }
                     if quota.is-balance: Balance { quota: quota; }
-                    if !quota.is-balance: Quota { quota: quota; dots: root.dots; tint: root.card.tint; }
+                    if !quota.is-balance: Quota { quota: quota; dots: root.dots; tint: root.card.tint; is-narrow: root.is-narrow; }
                 }
             }
         }
@@ -281,80 +309,8 @@ export component ProviderCard inherits Rectangle {
             padding-left: Theme.is-table ? 10px : 0;
             Label { text: root.card.credit-line; color: root.card.credit-level > 0 ? Theme.level(root.card.credit-level) : Theme.secondary; overflow: elide; }
         }
+        if root.has-hint && root.card.can-open && !root.card.is-open && (!root.is-narrow || root.share > 215px): Label { text: "▾ 30d history"; color: Theme.is-ruled ? Theme.secondary : Theme.accent; }
         if root.card.is-open: Label { text: "▴ Hide history"; color: Theme.is-ruled ? Theme.secondary : Theme.accent; }
-        if root.card.history.length > 0: VerticalLayout {
-            vertical-stretch: root.card.is-open ? 1 : 0;
-            padding-top: 4px;
-            Rectangle { height: Theme.hair; background: Theme.is-ruled ? Theme.line : Theme.border; }
-            scroll := Scroll {
-                // A list that is open scrolls instead of pushing the other cards away.
-                min-height: root.card.is-open ? 48px : self.whole;
-                preferred-height: self.min-height;
-                max-height: root.card.is-open ? 200px : self.whole;
-                margin: root.card.is-open ? 8px : 0px;
-                blocks: root.card.history;
-                size: Theme.small;
-                label-size: root.card.is-open ? max(13px, Theme.small) : Theme.small;
-            }
-        }
-    }
-}
-
-export component Header inherits Rectangle {
-    in property <string> status;
-    in property <bool> refreshing;
-    in property <bool> has-toggle;
-    in property <bool> is-toggle-left;
-    in property <bool> is-panel-open;
-    callback open-settings();
-    callback toggle-history();
-    property <length> title: Theme.is-pebble ? 23px : 17px;
-    height: 60px;
-    HorizontalLayout {
-        x: 0;
-        y: Theme.is-pebble ? 0 : 2.4px;
-        width: 100%;
-        height: 1.394 * root.title;
-        alignment: start;
-        // The gap of the web widget, which has word-spacing.
-        spacing: Theme.font == "" ? root.title / 2 : Theme.font == "Inter" ? 7.2px : 13.3px;
-        if Theme.is-prompt: Text { text: ">"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-brutal ? 900 : Theme.is-airy ? 400 : 600; letter-spacing: (Theme.is-hud ? 1.36px : 1.6px) * Theme.heading-tracking; vertical-alignment: center; }
-        Text { text: "AI"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-brutal ? 900 : Theme.is-airy ? 400 : 600; letter-spacing: (Theme.is-hud ? 1.36px : 1.6px) * Theme.heading-tracking; vertical-alignment: center; }
-        Text { text: "USAGE"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-brutal ? 900 : Theme.is-airy ? 400 : 600; letter-spacing: (Theme.is-hud ? 1.36px : 1.6px) * Theme.heading-tracking; vertical-alignment: center; }
-    }
-    if !Theme.is-soft: Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: Theme.is-table ? 1px : 2.5px; background: Theme.is-table ? Theme.accent : Theme.is-glyph ? Theme.danger : Theme.chrome-muted; }
-    Label { x: Theme.is-soft ? 0 : 11px; y: Theme.is-pebble ? 32.6px : 30.2px; height: 15.4px; text: root.refreshing ? "REFRESHING" : root.status; color: Theme.chrome-muted; font-family: Theme.detail-font; }
-    if Theme.is-table || Theme.is-airy || Theme.is-brutal || Theme.is-strip || Theme.is-hud: Rectangle { x: 0; y: parent.height - self.height; height: Theme.border-width; background: Theme.is-table || Theme.is-brutal ? Theme.border : Theme.line; }
-    if Theme.is-header-ruled: Dashes { x: 0; y: parent.height - self.height; tone: Theme.line; }
-    if root.has-toggle: Rectangle {
-        x: parent.width - 32px - 8px - self.width;
-        y: 11px;
-        width: 28px;
-        height: 28px;
-        border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
-        border-width: Theme.hair;
-        border-color: Theme.border;
-        background: toggle-touch.has-hover ? Theme.track : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
-        accessible-role: button;
-        accessible-label: root.is-panel-open ? "Close usage history" : "Open usage history";
-        accessible-expanded: root.is-panel-open;
-        accessible-action-default => { root.toggle-history(); }
-        Text { text: root.is-toggle-left != root.is-panel-open ? "‹" : "›"; color: Theme.accent; font-size: 16px; font-weight: Theme.text-weight; horizontal-alignment: center; vertical-alignment: center; }
-        toggle-touch := TouchArea { clicked => { root.toggle-history(); } }
-    }
-    Rectangle {
-        x: parent.width - self.width;
-        y: 9px;
-        width: 32px;
-        height: 32px;
-        border-radius: Theme.control-radius;
-        border-width: Theme.hair;
-        border-color: Theme.is-dotted ? Theme.line : Theme.border;
-        background: touch.has-hover ? Theme.track : Theme.is-aurora ? Theme.card.with-alpha(65%) : Theme.card;
-        accessible-role: button;
-        accessible-label: "Settings";
-        accessible-action-default => { root.open-settings(); }
-        Path { width: 17px; height: 17px; viewbox-width: 24; viewbox-height: 24; commands: Icons.gear; stroke: Theme.text; stroke-width: 1.4px; }
-        touch := TouchArea { clicked => { root.open-settings(); } }
+        if root.card.history.length > 0: CardHistory { vertical-stretch: root.card.is-open ? 1 : 0; card: root.card; }
     }
 }

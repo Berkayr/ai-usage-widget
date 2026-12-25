@@ -133,14 +133,15 @@ export global Icons {
 // Opens the status page of a provider that reports a problem.
 export component ServiceBadge inherits Rectangle {
     in property <string> provider;
+    in property <color> tone: Theme.text;
     callback clicked();
     width: text.preferred-width;
     height: text.preferred-height;
     accessible-role: button;
     accessible-label: root.provider + ": Service degraded. Open status page";
     accessible-action-default => { root.clicked(); }
-    text := Text { text: "Service degraded"; color: Theme.text; font-size: Theme.small; font-weight: Theme.text-weight; }
-    Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.text; }
+    text := Text { text: "Service degraded"; color: root.tone; font-size: Theme.small; font-weight: Theme.text-weight; }
+    Rectangle { y: parent.height - self.height; height: Theme.hair; background: root.tone; }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 

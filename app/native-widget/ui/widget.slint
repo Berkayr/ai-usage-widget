@@ -1,9 +1,11 @@
-import { Card, Header, ProviderCard } from "card.slint";
+import { Card, ProviderCard } from "card.slint";
+import { GearButton, Header, HistoryButton } from "header.slint";
 import { LimitsButton, LimitsList } from "limits.slint";
 import { Dashes, Label, Theme } from "theme.slint";
 import { Block, HistoryPanel, Panel } from "history.slint";
 import { QuoteCard, QuoteSection, QuoteDialog } from "quote.slint";
-import { Dial, ShapedView, WidgetShape } from "shaped.slint";
+import { Dial } from "dial.slint";
+import { ShapedView, WidgetShape } from "shaped.slint";
 
 component MenuRow inherits Rectangle {
     in property <string> label;
@@ -35,8 +37,8 @@ export component Widget inherits Window {
     in property <bool> is-quote-on-top;
     in property <QuoteCard> quote;
     in property <length> quote-size: 18px;
-    // The quote section is 320px high, and this much is left for the text.
-    out property <bool> is-quote-too-long: quote-probe.preferred-height > 261px - 4.2 * Theme.small;
+    // The section of the portrait shape is 320px high, and this much is left for the text.
+    out property <bool> is-quote-too-long: quote-probe.preferred-height > (root.is-portrait ? 261px - 4.2 * Theme.small : root.shape == WidgetShape.circle ? 158px - 2.8 * Theme.small : 53px - 1.4 * Theme.small);
     callback refresh();
     callback open-settings();
     callback open-status(string);
@@ -67,7 +69,14 @@ export component Widget inherits Window {
     callback choose-history(int);
     callback select-day(int);
     callback step-day(int);
+    // Beside a round shape the panel is a surface of its own.
+    out property <bool> is-panel-apart: root.has-panel && root.is-silhouette;
+    // The surface grows upwards then.
+    in property <bool> is-low;
     property <length> main-x: root.has-panel && root.is-panel-left ? root.panel-width : 0px;
+    property <length> main-width: root.width - (root.has-panel ? root.panel-width : 0px);
+    property <length> main-height: root.is-panel-apart ? root.shaped-height : root.height;
+    property <length> main-y: root.is-panel-apart && root.is-low ? root.height - root.main-height : 0px;
     property <length> total-height: root.history-total == "" ? 0px : 4.8px + 1.5 * Theme.small;
     // What stays the same when the cards get more or less room.
     property <length> rest-height: (Theme.is-banded ? 71px : Theme.is-brutal ? 92px : 90px) + root.header-gap + root.footer-height + (root.has-quote ? 320px : 0px) + root.total-height;
@@ -78,11 +87,11 @@ export component Widget inherits Window {
     property <length> footer-height: Theme.is-banded ? 24.5px : Theme.is-brutal ? 26.5px : Theme.has-footer || root.limits-label != "" ? 26px : 0px;
     property <length> header-gap: Theme.is-table ? 2px : Theme.is-banded ? 6.1px : Theme.is-airy ? 4px : 0px;
     // The surface follows this height; a taller list scrolls.
-    out property <length> content-height: !root.is-portrait ? root.shaped-height : max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height + root.limits-height);
+    out property <length> content-height: !root.is-portrait ? max(root.has-panel ? 560px : 0px, root.shaped-height) : max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height + root.limits-height);
     background: transparent;
     default-font-family: Theme.font;
     // Measured before the window has a size.
-    quote-probe := Text { visible: false; width: 310px; text: root.quote.text; font-size: root.quote-size; line-height-factor: 1.4; wrap: word-wrap; }
+    quote-probe := Text { visible: false; width: root.is-portrait ? 310px : root.shape == WidgetShape.landscape ? 650px : root.shape == WidgetShape.circle ? 183px : 322px; text: root.quote.text; font-size: root.quote-size; line-height-factor: 1.4; wrap: word-wrap; }
 
     out property <length> natural-line: line-probe.preferred-height;
     line-probe := Text { visible: false; text: "x"; font-size: 100px; }
@@ -100,10 +109,12 @@ export component Widget inherits Window {
     }
     if Theme.is-device && !Theme.is-mono && !root.is-silhouette: Rectangle { border-radius: 13px; border-width: 3px + Theme.hair; border-color: #3f444c; }
     if root.has-panel: HistoryPanel {
-        x: root.is-panel-left ? 1px : parent.width - self.width - 1px;
-        y: 5px;
-        width: root.panel-width;
-        height: parent.height - 10px;
+        // 8 pixels lie between it and a round shape.
+        x: root.is-panel-left ? (root.is-panel-apart ? 0px : 1px) : parent.width - self.width - (root.is-panel-apart ? 0px : 1px);
+        y: root.is-panel-apart ? 0px : 5px;
+        width: root.panel-width - (root.is-panel-apart ? 8px : 0px);
+        height: parent.height - 2 * self.y;
+        top: root.is-panel-apart ? 36px : 0px;
         panel: root.panel;
         range-chosen(index) => { root.choose-range(index); }
         provider-chosen(index) => { root.choose-history(index); }
@@ -204,7 +215,26 @@ export component Widget inherits Window {
         }
     }
 
+    // The buttons that a round shape has no room for beside its panel.
+    if root.is-panel-apart: HorizontalLayout {
+        x: (root.is-panel-left ? 0px : root.main-width) + 15px;
+        y: 10px;
+        width: root.panel-width - 38px;
+        height: 32px;
+        spacing: 6px;
+        Rectangle { horizontal-stretch: 1; }
+        if root.limits-label != "" && root.shape == WidgetShape.pill: VerticalLayout {
+            alignment: center;
+            LimitsButton { height: 22px; text: root.limits-label; clicked => { root.is-limits-open = true; } }
+        }
+        VerticalLayout { alignment: center; HistoryButton { is-left: root.is-panel-left; is-open: true; clicked => { root.toggle-history(); } } }
+        GearButton { clicked => { root.open-settings(); } }
+    }
     if !root.is-portrait: ShapedView {
+        x: root.main-x;
+        y: root.main-y;
+        width: root.main-width;
+        height: root.main-height;
         shape: root.shape;
         cards: root.shaped-cards;
         dial: root.dial;
@@ -213,18 +243,32 @@ export component Widget inherits Window {
         refreshing: root.refreshing;
         is-wide: root.is-wide;
         has-limits: root.limits-label != "";
+        has-toggle: root.has-history-toggle;
+        is-toggle-left: root.is-panel-left;
+        has-panel: root.has-panel;
+        history-total: root.history-total;
+        has-quote: root.has-quote;
+        is-quote-on-top: root.is-quote-on-top;
+        quote: root.quote;
+        quote-size: root.quote-size;
         open-settings => { root.open-settings(); }
         open-status(provider) => { root.open-status(provider); }
+        open-limits => { root.is-limits-open = true; }
+        toggle-history => { root.toggle-history(); }
+        toggle-card(id) => { root.toggle-card(id); }
+        open-quote => { root.is-quote-open = true; }
+        step-quote(delta) => { root.step-quote(delta); }
     }
     if root.limits-label != "" && root.is-limits-open: LimitsList {
-        x: root.main-x + 5px;
-        y: root.is-list-inline ? parent.height - self.height - 5px : 5px;
-        width: parent.width - (root.has-panel ? root.panel-width : 0px) - 10px;
-        height: root.is-list-inline ? 171px : parent.height - 10px;
+        property <length> most: root.shape == WidgetShape.circle ? 232px : root.shape == WidgetShape.pill ? 380px : 416px;
+        x: root.main-x + (root.main-width - self.width) / 2;
+        y: root.main-y + (root.is-list-inline ? root.main-height - self.height - 5px : (root.main-height - self.height) / 2);
+        width: root.is-portrait ? root.main-width - 10px : min(self.most, root.main-width - 24px);
+        height: root.is-list-inline ? 171px : root.shape == WidgetShape.circle ? 232px : root.main-height - (root.is-portrait ? 10px : 16px);
         blocks: root.limits;
         close-list => { root.is-limits-open = false; }
     }
-    if root.limits-label != "" && (!root.is-limits-open || root.is-list-inline): LimitsButton {
+    if root.is-portrait && root.limits-label != "" && (!root.is-limits-open || root.is-list-inline): LimitsButton {
         x: root.main-x + (parent.width - (root.has-panel ? root.panel-width : 0px) - self.width) / 2;
         y: parent.height - self.height - 5px - root.limits-height;
         text: root.is-limits-open ? "Hide limits" : root.limits-label;
@@ -233,6 +277,11 @@ export component Widget inherits Window {
     }
 
     if root.has-quote && root.is-quote-open: QuoteDialog {
+        x: root.main-x;
+        y: root.main-y;
+        width: root.main-width;
+        height: root.main-height;
+        is-in-circle: root.shape == WidgetShape.circle;
         card: root.quote;
         step(delta) => { root.step-quote(delta); }
         open-link => { root.open-quote-link(); }
@@ -252,7 +301,7 @@ export component Widget inherits Window {
         border-radius: 8px;
         border-width: Theme.hair;
         border-color: Theme.border;
-        background: Theme.solid;
+        background: Theme.is-device ? Theme.card : Theme.solid;
         VerticalLayout {
             padding: 4px;
             MenuRow { label: "Refresh now"; chosen => { menu.is-open = false; root.refresh(); } }

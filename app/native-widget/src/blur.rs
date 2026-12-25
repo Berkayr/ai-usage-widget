@@ -9,7 +9,7 @@ use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::cl
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur::OrgKdeKwinBlur;
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur_manager::OrgKdeKwinBlurManager;
 
-use crate::paint::rounded_rows;
+use crate::paint::{Part, rounded_rows};
 use crate::surface::State;
 
 /// The standard protocol, or the one KDE Plasma had before it.
@@ -30,11 +30,13 @@ impl Blur {
         }
     }
 
-    /// Takes effect with the next commit of the surface. The size is in logical pixels.
-    pub fn set(&self, compositor: &CompositorState, size: (u32, u32), radius: f32) {
+    /// Takes effect with the next commit of the surface.
+    pub fn set(&self, compositor: &CompositorState, parts: &[Part], zoom: f32) {
         let Ok(region) = Region::new(compositor) else { return };
-        for (left, top, width) in rounded_rows(size.0 as i32, size.1 as i32, radius) {
-            region.add(left, top, width, 1);
+        for part in parts {
+            for (left, top, width) in rounded_rows(part.width as i32, part.height as i32, part.radius * zoom) {
+                region.add(part.left as i32 + left, part.top as i32 + top, width, 1);
+            }
         }
         match self {
             Self::Standard(effect) => effect.set_blur_region(Some(region.wl_region())),

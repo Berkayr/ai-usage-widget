@@ -1,0 +1,92 @@
+import { Dashes, Icons, Label, Theme } from "theme.slint";
+import { LimitsButton } from "limits.slint";
+
+export component GearButton inherits Rectangle {
+    // Round shapes have it directly on their surface.
+    in property <bool> is-bare;
+    callback clicked();
+    width: 32px;
+    height: self.width;
+    border-radius: Theme.control-radius;
+    border-width: root.is-bare ? 0 : Theme.hair;
+    border-color: Theme.is-dotted ? Theme.line : Theme.border;
+    background: touch.has-hover ? Theme.track : root.is-bare ? Theme.solid : Theme.is-aurora ? Theme.card.with-alpha(65%) : Theme.card;
+    accessible-role: button;
+    accessible-label: "Settings";
+    accessible-action-default => { root.clicked(); }
+    Path { width: 17px; height: 17px; viewbox-width: 24; viewbox-height: 24; commands: Icons.gear; stroke: root.is-bare ? Theme.chrome : Theme.text; stroke-width: 1.4px; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Opens the history beside the widget.
+export component HistoryButton inherits Rectangle {
+    in property <bool> is-left;
+    in property <bool> is-open;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.is-ruled ? 0 : Theme.control-radius;
+    border-width: Theme.hair;
+    border-color: Theme.border;
+    background: touch.has-hover ? Theme.track : Theme.is-ruled ? Theme.text.with-alpha(8%) : Theme.card;
+    accessible-role: button;
+    accessible-label: root.is-open ? "Close usage history" : "Open usage history";
+    accessible-expanded: root.is-open;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.is-left != root.is-open ? "‹" : "›"; color: Theme.accent; font-size: 16px; font-weight: Theme.text-weight; horizontal-alignment: center; vertical-alignment: center; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Header inherits Rectangle {
+    in property <string> status;
+    in property <bool> refreshing;
+    in property <bool> has-toggle;
+    in property <bool> is-toggle-left;
+    in property <bool> is-panel-open;
+    // One line, without the status.
+    in property <bool> is-short;
+    // Empty without a button for all limits.
+    in property <string> limits-label;
+    callback open-settings();
+    callback toggle-history();
+    callback open-limits();
+    // Where the buttons begin, from the top.
+    property <length> top: root.is-short ? 0px : 9px;
+    property <length> title: Theme.is-pebble ? 23px : 17px;
+    height: root.is-short ? 36px : 60px;
+    HorizontalLayout {
+        x: 0;
+        y: Theme.is-pebble ? 0 : root.is-short ? 4.1px : 2.4px;
+        width: 100%;
+        height: 1.394 * root.title;
+        alignment: start;
+        // The gap of the web widget, which has word-spacing.
+        spacing: Theme.font == "" ? root.title / 2 : Theme.font == "Inter" ? 7.2px : 13.3px;
+        if Theme.is-prompt: Text { text: ">"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-brutal ? 900 : Theme.is-airy ? 400 : 600; letter-spacing: (Theme.is-hud ? 1.36px : 1.6px) * Theme.heading-tracking; vertical-alignment: center; }
+        Text { text: "AI"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-brutal ? 900 : Theme.is-airy ? 400 : 600; letter-spacing: (Theme.is-hud ? 1.36px : 1.6px) * Theme.heading-tracking; vertical-alignment: center; }
+        Text { text: "USAGE"; color: Theme.chrome; font-size: root.title; font-weight: Theme.is-pebble ? 800 : Theme.is-brutal ? 900 : Theme.is-airy ? 400 : 600; letter-spacing: (Theme.is-hud ? 1.36px : 1.6px) * Theme.heading-tracking; vertical-alignment: center; }
+    }
+    if !root.is-short && !Theme.is-soft: Rectangle { x: 0; y: 36.4px; width: 5px; height: 5px; border-radius: Theme.is-table ? 1px : 2.5px; background: Theme.is-table ? Theme.accent : Theme.is-glyph ? Theme.danger : Theme.chrome-muted; }
+    if !root.is-short: Label { x: Theme.is-soft ? 0 : 11px; y: Theme.is-pebble ? 32.6px : 30.2px; height: 15.4px; text: root.refreshing ? "REFRESHING" : root.status; color: Theme.chrome-muted; font-family: Theme.detail-font; }
+    if Theme.is-table || Theme.is-airy || Theme.is-brutal || Theme.is-strip || Theme.is-hud: Rectangle { x: 0; y: parent.height - self.height; height: Theme.border-width; background: Theme.is-table || Theme.is-brutal ? Theme.border : Theme.line; }
+    if Theme.is-header-ruled: Dashes { x: 0; y: parent.height - self.height; tone: Theme.line; }
+    if root.limits-label != "": LimitsButton {
+        x: parent.width - 32px - 8px - (root.has-toggle ? 36px : 0px) - self.width;
+        y: root.top + 5px;
+        height: 22px;
+        text: root.limits-label;
+        clicked => { root.open-limits(); }
+    }
+    if root.has-toggle: HistoryButton {
+        x: parent.width - 32px - 8px - self.width;
+        y: root.top + 2px;
+        is-left: root.is-toggle-left;
+        is-open: root.is-panel-open;
+        clicked => { root.toggle-history(); }
+    }
+    GearButton {
+        x: parent.width - self.width;
+        y: root.top;
+        clicked => { root.open-settings(); }
+    }
+}

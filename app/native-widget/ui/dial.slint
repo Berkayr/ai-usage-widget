@@ -1,0 +1,183 @@
+import { Label, ServiceBadge, Theme } from "theme.slint";
+import { GearButton, HistoryButton } from "header.slint";
+import { LimitsButton } from "limits.slint";
+import { QuoteCard } from "quote.slint";
+import { Card } from "card.slint";
+
+export enum DialCap { round, butt, square }
+
+export struct DialRing {
+    // Path commands in a box of 340 by 340: the whole ring, its used part and the mark of an even pace.
+    track: string,
+    fill: string,
+    mark: string,
+    level: int,
+    end-x: float,
+    end-y: float,
+    tone: color,
+    // Empty when there is no room for it.
+    label: string,
+    label-x: float,
+    label-y: float,
+}
+
+// The middle of the circle, and a ring for each provider or for each quota of a single one.
+export struct Dial {
+    rings: [DialRing],
+    line-width: length,
+    cap: DialCap,
+    // A dashed circle around the text, for one theme.
+    core: string,
+    value: string,
+    name: string,
+    other: string,
+    reset: string,
+    limit: string,
+    is-limit-soon: bool,
+}
+
+component Line inherits Path {
+    // A path is made smaller by the width of its stroke.
+    width: 340px + self.stroke-width;
+    height: self.width;
+    x: -self.stroke-width / 2;
+    y: self.x;
+    viewbox-width: 340;
+    viewbox-height: 340;
+}
+
+export component DialView inherits Rectangle {
+    in property <Dial> dial;
+    in property <[Card]> cards;
+    in property <bool> has-limits;
+    in property <bool> has-quote;
+    in property <QuoteCard> quote;
+    in property <length> quote-size;
+    in property <bool> has-toggle;
+    in property <bool> is-toggle-left;
+    // The buttons are on the panel then.
+    in property <bool> has-panel;
+    callback open-settings();
+    callback open-status(string);
+    callback open-limits();
+    callback open-quote();
+    callback toggle-history();
+    property <bool> shows-quote;
+    property <bool> is-quote: root.has-quote && root.shows-quote;
+    // The gear stands in the middle, or shares it with the other button.
+    property <length> shift: root.has-toggle ? 18px : 0px;
+    // The device theme needs the light of its screen for dark text.
+    property <color> tone: Theme.chrome;
+    // Without the labels when they would hide the rings.
+    property <bool> has-labels: Theme.small < 13.8px;
+    if root.dial.core != "": Rectangle {
+        Line { commands: root.dial.core; stroke: Theme.accent.with-alpha(40%); stroke-width: 2px; }
+        Rectangle { width: 136px; height: 136px; border-radius: 68px; border-width: Theme.hair; border-color: Theme.accent; }
+    }
+    for ring in root.dial.rings: Rectangle {
+        Line {
+            commands: ring.track;
+            stroke: root.dial.core != "" ? Theme.accent.with-alpha(22%) : Theme.track;
+            stroke-width: root.dial.line-width;
+            stroke-line-cap: root.dial.cap == DialCap.round ? round : root.dial.cap == DialCap.square ? square : butt;
+        }
+        Line {
+            commands: ring.fill;
+            stroke: ring.tone;
+            stroke-width: root.dial.line-width;
+            stroke-line-cap: root.dial.cap == DialCap.round ? round : root.dial.cap == DialCap.square ? square : butt;
+        }
+        // The ring has the color of its provider, so its end tells how full it is.
+        if ring.level > 0: Rectangle {
+            x: ring.end-x * 1px - self.width / 2;
+            y: ring.end-y * 1px - self.height / 2;
+            width: ring.level == 2 ? 12px : 10px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: Theme.solid;
+            background: Theme.meter(ring.level);
+        }
+        if ring.mark != "": Line { commands: ring.mark; stroke: root.tone; stroke-width: 1.5px; }
+    }
+    for ring in root.has-labels ? root.dial.rings : []: Rectangle {
+        visible: ring.label != "";
+        x: ring.label-x * 1px - self.width / 2;
+        y: ring.label-y * 1px - self.height / 2;
+        width: 44px;
+        height: 20px;
+        border-radius: Theme.is-prompt || Theme.is-brutal ? 0 : 4px;
+        border-width: Theme.hair;
+        border-color: ring.tone;
+        background: Theme.solid;
+        Label { text: ring.label; color: ring.tone; font-weight: 600; horizontal-alignment: center; }
+    }
+    if !root.is-quote: VerticalLayout {
+        x: 25% * parent.width;
+        width: 50%;
+        alignment: center;
+        Text { text: root.dial.value; color: root.tone; font-family: Theme.number-font; font-size: Theme.is-brutal ? 48px : 36px; font-weight: Theme.is-brutal ? 900 : Theme.is-prompt || Theme.is-dotted || Theme.is-glyph || Theme.is-strip || Theme.is-device ? 400 : 800; min-height: 1.3 * self.font-size; vertical-alignment: center; horizontal-alignment: center; overflow: elide; }
+        Label { text: (Theme.is-prompt ? "> " : "") + (Theme.is-brutal || Theme.is-hud ? root.dial.name.to-uppercase() : root.dial.name); color: root.tone; font-size: max(12px, Theme.small); font-weight: Theme.is-brutal ? 900 : Theme.text-weight; horizontal-alignment: center; overflow: elide; }
+        if root.dial.other != "": Label { text: root.dial.other; color: root.tone; font-size: max(12px, Theme.small); horizontal-alignment: center; overflow: elide; }
+        if root.dial.reset != "": Label { text: root.dial.reset; color: Theme.chrome-muted; horizontal-alignment: center; overflow: elide; }
+        if root.dial.limit != "": Label { text: root.dial.limit; color: root.dial.is-limit-soon ? Theme.warning : Theme.chrome-muted; horizontal-alignment: center; overflow: elide; }
+    }
+    if root.is-quote: VerticalLayout {
+        x: 23% * parent.width;
+        y: 82px;
+        width: 54%;
+        height: 166px;
+        spacing: 4px;
+        Text {
+            vertical-stretch: 1;
+            min-height: 0;
+            text: root.quote.text;
+            color: root.tone;
+            font-size: root.quote-size;
+            line-height-factor: 1.4;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: button;
+            accessible-label: root.quote.text;
+            accessible-action-default => { root.open-quote(); }
+        }
+        Label { text: root.quote.author; color: root.tone; horizontal-alignment: center; overflow: elide; }
+        Label { text: "Wikiquote · CC BY-SA"; color: root.tone; horizontal-alignment: center; overflow: elide; }
+    }
+    if root.is-quote: TouchArea { x: 23% * parent.width; y: 82px; width: 54%; height: 166px; clicked => { root.open-quote(); } }
+    if root.has-quote: LimitsButton {
+        y: 251px;
+        height: 24px;
+        text: root.is-quote ? "Usage" : "Quote";
+        clicked => { root.shows-quote = !root.shows-quote; }
+    }
+    HorizontalLayout {
+        y: 277px;
+        height: 1.4 * Theme.small;
+        alignment: center;
+        spacing: 8px;
+        for card in root.cards: HorizontalLayout {
+            if card.service != "": ServiceBadge { provider: card.name; tone: root.tone; background: Theme.solid; clicked => { root.open-status(card.service); } }
+        }
+    }
+    if root.has-limits: LimitsButton {
+        y: 298px;
+        height: 24px;
+        text: "All limits";
+        clicked => { root.open-limits(); }
+    }
+    if root.has-toggle && !root.has-panel: HistoryButton {
+        x: parent.width / 2 - 16px - root.shift;
+        y: 31px;
+        is-left: root.is-toggle-left;
+        clicked => { root.toggle-history(); }
+    }
+    if !root.has-panel: GearButton {
+        x: parent.width / 2 - 16px + root.shift;
+        y: 29px;
+        is-bare: true;
+        clicked => { root.open-settings(); }
+    }
+}

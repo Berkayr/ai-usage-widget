@@ -10,6 +10,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::blocks::{self, RANGES, Scene};
 use crate::look::Look;
+use crate::shape;
 use crate::usage::{Now, history_of};
 use crate::{Block, BlockKind, Card, Panel, Widget, settings};
 
@@ -93,6 +94,10 @@ impl History {
             let is_open = settings.field("historyPanelOpen").is_true();
             let scene = Scene { days: self.days, is_panel: true, day: self.day, ..scene };
             return View { has_toggle: true, panel: is_open.then(|| self.panel(&known, &scene)), ..View::default() };
+        }
+        if shape::is_round(shape::of(settings)) {
+            // Nothing opens inside of these.
+            return View::default();
         }
         let mut is_open = false;
         for (index, (provider, card)) in providers.iter().zip(cards).enumerate().filter(|(_, (provider, _))| is_known(provider)) {

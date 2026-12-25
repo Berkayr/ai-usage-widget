@@ -97,8 +97,12 @@ It reads the same snapshot and `settings.json` as the web widget and has:
 - the usage history, the quote, service status badges and the list of all limits
 - a tray icon with a popup, and a settings window
 
-Round shapes and the pill have no quote and no list of all limits yet, and the
-quote needs the portrait shape. The dial has one line width for all themes.
+As in the web widget, the pill and the strip have no quote, and round shapes show
+their history only in the side panel, which stands beside them.
+
+The popup closes when it loses the keyboard focus, like that of the desktop app. A
+click on a surface that never takes the focus, such as most panels, leaves it open:
+Wayland tells a client nothing about clicks outside its own surfaces.
 
 Some rules exist twice. Change these files together:
 
@@ -108,7 +112,7 @@ Some rules exist twice. Change these files together:
 | `style.rs` | each `theme.css` |
 | `providers.rs`, `limits.rs` | `limits.js`, `provider-layout.js` |
 | `service.rs` | `service-status.js` |
-| `shape.rs`, `sizing.rs` | `sizing.js`, `themes/shared/round.js` and `shapes.css` |
+| `shape.rs`, `dial.rs`, `sizing.rs` | `sizing.js`, `themes/shared/round.js` and `shapes.css` |
 | `placement.rs` | the desktop app |
 
 Slint cannot read WOFF2, so `fonts/` holds the JetBrains Mono files of
@@ -144,8 +148,8 @@ cannot be read is not overwritten. A change applies at once, as does one made by
 desktop app. Custom colors, notification thresholds and quiet hours need the
 settings of the desktop app.
 
-It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11, other
-shapes, service status and fractional scales without rounding are not covered.
+It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11 and
+fractional scales without rounding are not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a
 royalty-free license or a commercial one. A distributed binary can use the

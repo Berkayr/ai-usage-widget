@@ -63,9 +63,26 @@ pub fn falloff(deviations: f32) -> f32 {
     1.0 / (1.0 + (-1.702 * deviations).exp())
 }
 
-/// `scale` is the number of pixels in a design pixel.
-pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scale: f32) {
-    let height = pixels.len() / width.max(1);
+/// A piece of a surface: its place in logical pixels, and its corners in design pixels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Part {
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
+    pub radius: f32,
+}
+
+impl Part {
+    pub fn times(&self, scale: u32) -> Self {
+        let [left, top, width, height] = [self.left, self.top, self.width, self.height].map(|side| side * scale);
+        Self { left, top, width, height, radius: self.radius }
+    }
+}
+
+/// `stride` is the width of all pixels, and `scale` the number of pixels in a design pixel.
+pub fn surface_below(pixels: &mut [Pixel], stride: usize, part: &Part, surface: &Surface, scale: f32) {
+    let [left, top, width, height] = [part.left, part.top, part.width, part.height].map(|side| side as usize);
     let half = (width as f32 / 2.0, height as f32 / 2.0);
     let radius = (surface.radius * scale).min(half.0).min(half.1);
     let line_width = (surface.thickness * scale).max(1.0);
@@ -73,7 +90,9 @@ pub fn surface_below(pixels: &mut [Pixel], width: usize, surface: &Surface, scal
     let light = surface.glass.map(|glass| Light::new(&glass, scale, (width as f32, height as f32)));
     let curtain = surface.curtain.map(|light| Curtain::new(light.accent, light.is_dark, (width as f32, height as f32)));
     let screen = surface.screen.map(|light| Screen::new(light, (width as f32, height as f32), scale));
-    for (row, pixels) in pixels.chunks_exact_mut(width).enumerate() {
+    let rows = pixels.chunks_exact_mut(stride).skip(top).take(height);
+    let rows = rows.filter_map(|row| row.get_mut(left..left + width));
+    for (row, pixels) in rows.enumerate() {
         let y = row as f32 + 0.5;
         for (column, pixel) in pixels.iter_mut().enumerate() {
             let x = column as f32 + 0.5;
@@ -180,7 +199,7 @@ mod tests {
         let surface = Surface { fill: Color::from_argb_u8(128, 255, 0, 0), radius: 4.0, thickness: 1.0, ..Surface::default() };
         let mut pixels = [Pixel::background(); 256];
         pixels[8 * 16 + 8] = Pixel::from_rgb(1, 2, 3);
-        surface_below(&mut pixels, 16, &surface, 1.0);
+        surface_below(&mut pixels, 16, &Part { width: 16, height: 16, ..Part::default() }, &surface, 1.0);
         assert_eq!(pixels[0].0, [0; 4]);
         assert_eq!(pixels[8 * 16 + 8].0, [3, 2, 1, 255]);
         assert_eq!(pixels[8 * 16 + 9].0, [0, 0, 128, 128]);

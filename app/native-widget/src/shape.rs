@@ -1,12 +1,20 @@
-//! The shapes besides the portrait one: which providers they show, their size and the dial of the circle.
+//! The shapes besides the portrait one: which providers they show, and their size.
 //! Follows `sizing.js`, `shapes.css` and `round.js`.
 
 use quotacore::json::Object;
 use quotacore::value::truthy;
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ModelRc, SharedString, VecModel};
 
-use crate::providers::{base_id, featured};
-use crate::{Card, Dial, DialRing, Widget, WidgetShape};
+use crate::dial::dial;
+use crate::paint::Part;
+use crate::providers::base_id;
+use crate::{Card, Widget, WidgetShape};
+
+/// The square shows its providers in pages of this many.
+pub const PAGE: usize = 4;
+
+/// Between a round shape and the panel beside it, in design pixels.
+pub const GAP: f32 = 8.0;
 
 pub fn of(settings: &Object) -> WidgetShape {
     match settings.text("shape") {
@@ -46,89 +54,72 @@ pub fn radius(shape: WidgetShape) -> Option<f32> {
 }
 
 /// Fills the widget for its shape. The portrait shape gets its cards back.
-pub fn show(widget: &Widget, providers: &[Object], mut cards: Vec<Card>, settings: &Object) -> Vec<Card> {
+pub fn show(widget: &Widget, providers: &[Object], mut cards: Vec<Card>, settings: &Object, history: f32) -> Vec<Card> {
     let shape = of(settings);
     widget.set_shape(shape);
-    let is_round = matches!(shape, WidgetShape::Circle | WidgetShape::Pill);
-    if is_round {
-        // Too small for the button and its list.
-        widget.set_limits_label(SharedString::new());
+    if shape == WidgetShape::Portrait {
+        widget.set_shaped_height(0.0);
+        widget.set_shaped_cards(ModelRc::default());
+        return cards;
     }
     if shape == WidgetShape::Landscape && cards.len() > 1 {
         // These cards are too narrow for both.
         cards.iter_mut().filter(|card| !card.badge.is_empty()).for_each(|card| card.plan = SharedString::new());
     }
-    let (shaped, portrait) = match shape {
-        WidgetShape::Portrait => (Vec::new(), cards),
-        _ if is_round => (chosen(providers, cards, settings), Vec::new()),
-        _ => (cards, Vec::new()),
-    };
-    widget.set_shaped_height(size(shape, shaped.len()).map_or(0.0, |(_, height)| height));
+    widget.set_shaped_height(size(shape, cards.len()).map_or(0.0, |(_, height)| height + history));
     if shape == WidgetShape::Circle {
-        widget.set_dial(dial(providers, &shaped, settings));
+        widget.set_dial(dial(providers, &cards, settings));
     }
-    widget.set_shaped_cards(ModelRc::new(VecModel::from(shaped)));
-    portrait
+    widget.set_shaped_cards(ModelRc::new(VecModel::from(cards)));
+    Vec::new()
+}
+
+/// Without cards of their own, for a few providers.
+pub fn is_round(shape: WidgetShape) -> bool {
+    matches!(shape, WidgetShape::Circle | WidgetShape::Pill)
+}
+
+/// The panel, whose width includes the gap, and the shape beside it. `sides` tells whether the panel is on the
+/// left, and whether the shape is at the bottom. Nothing without a gap: they are one surface then.
+pub fn beside_panel(own: (u32, u32), panel: (u32, u32, u32), radius: (f32, f32), sides: [bool; 2]) -> Vec<Part> {
+    let (width, gap, height) = panel;
+    if gap == 0 {
+        return Vec::new();
+    }
+    let left = if sides[0] { (0, width) } else { (own.0 + gap, 0) };
+    let top = if sides[1] { height.saturating_sub(own.1) } else { 0 };
+    vec![
+        Part { left: left.0, top: 0, width: width.saturating_sub(gap), height, radius: radius.0 },
+        Part { left: left.1, top, width: own.0, height: own.1.min(height), radius: radius.1 },
+    ]
 }
 
 /// Round shapes show up to three providers, which the settings can name.
-fn chosen(providers: &[Object], cards: Vec<Card>, settings: &Object) -> Vec<Card> {
+pub fn chosen(providers: Vec<Object>, settings: &Object) -> Vec<Object> {
+    if !is_round(of(settings)) {
+        return providers;
+    }
     let Some(names) = settings.field("widgetProviders").as_array() else {
-        return cards.into_iter().take(3).collect();
+        return providers.into_iter().take(3).collect();
     };
     let names: Vec<&str> = names.iter().filter_map(|name| name.as_str()).collect();
     let has_pool = names.iter().any(|name| name.contains('~'));
     let is_chosen = |provider: &Object| {
         provider.text("id").is_some_and(|id| names.contains(&id)) || (!has_pool && names.contains(&base_id(provider)))
     };
-    cards.into_iter().zip(providers).filter(|(_, provider)| is_chosen(provider)).map(|(card, _)| card).take(3).collect()
-}
-
-fn dial(providers: &[Object], cards: &[Card], settings: &Object) -> Dial {
-    let shown: Vec<Object> =
-        providers.iter().filter(|provider| cards.iter().any(|card| provider.text("id") == Some(&card.id))).cloned().collect();
-    let ring = |card: &Card, index: usize| {
-        let quota = card.rings.row_data(index).unwrap_or_else(|| crate::Row { used: -1.0, pace: -1.0, ..Default::default() });
-        DialRing { used: quota.used, pace: quota.pace, level: quota.level, tone: card.edge }
-    };
-    let rings: Vec<DialRing> = match cards {
-        [card] => (0..card.rings.row_count()).map(|index| ring(card, index)).collect(),
-        _ => cards.iter().map(|card| ring(card, 0)).collect(),
-    };
-    let rings = ModelRc::new(VecModel::from(rings));
-    let words = |name: &str, other: &str| Dial {
-        rings: rings.clone(),
-        value: "—".into(),
-        name: name.into(),
-        other: other.into(),
-        ..Dial::default()
-    };
-    if cards.is_empty() {
-        return words("NO ACTIVE PROVIDERS", "Choose providers in Settings");
-    }
-    let Some(card) = featured(&shown, settings).and_then(|index| cards.get(index)) else {
-        return words("ALL PROVIDERS", "Select a featured provider");
-    };
-    let quota = card.rings.row_data(0);
-    let quota = quota.or_else(|| card.rows.row_data(0));
-    let Some(quota) = quota else { return words(&card.name, &card.empty_title) };
-    let other = match card.rings.row_data(1) {
-        Some(other) => format!("{} {}", other.label, other.value).into(),
-        None if quota.is_balance => quota.label.clone(),
-        None => SharedString::new(),
-    };
-    let reset = if quota.limit.is_empty() { quota.reset } else { quota.limit };
-    Dial { rings, value: quota.value, name: card.name.clone(), other, reset, is_limit_soon: quota.limit_soon }
+    providers.into_iter().filter(is_chosen).take(3).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Dial;
     use crate::desktop::Desktop;
     use crate::look::Look;
     use crate::{model, providers};
     use quotacore::json::parse;
     use quotacore::time::Stamp;
+    use slint::Model;
 
     fn object(text: &str) -> Object {
         parse(text).unwrap().as_object().unwrap().clone()
@@ -139,8 +130,8 @@ mod tests {
         let snapshot = object(include_str!("../../src/sample-snapshot.json"));
         let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
         let providers = providers::shown(&snapshot, &settings, now);
+        let providers = chosen(providers, &settings);
         let cards = model::cards(&providers, &settings, &Look::of(&settings, &Desktop::default()), now);
-        let cards = chosen(&providers, cards, &settings);
         (dial(&providers, &cards, &settings), cards.len())
     }
 
@@ -149,6 +140,14 @@ mod tests {
         assert_eq!(of(&object(r#"{"theme":"compact-strip"}"#)), WidgetShape::Strip);
         assert_eq!(of(&object(r#"{"theme":"compact-strip","shape":"portrait","stripLayoutVersion":1}"#)), WidgetShape::Portrait);
         assert_eq!(of(&object(r#"{"shape":"heart"}"#)), WidgetShape::Portrait);
+    }
+
+    #[test]
+    fn a_panel_stands_beside_a_round_shape() {
+        let at = |sides| beside_panel((480, 120), (368, 8, 560), (8.0, 60.0), sides);
+        let place = |part: &Part| (part.left, part.top, part.width, part.height);
+        assert_eq!(at([true, true]).iter().map(place).collect::<Vec<_>>(), [(0, 0, 360, 560), (368, 440, 480, 120)]);
+        assert_eq!(at([false, false]).iter().map(place).collect::<Vec<_>>(), [(488, 0, 360, 560), (0, 0, 480, 120)]);
     }
 
     #[test]

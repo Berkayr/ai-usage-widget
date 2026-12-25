@@ -80,6 +80,21 @@ pub fn edge(ratio: f64, room: i32, margin: i32, snap: Option<&str>) -> Edge {
     Edge { is_far, distance: if is_far { room - at } else { at } }
 }
 
+/// Makes room for a panel, so that the cards stay where they are.
+pub fn beside([mut across, down]: [Edge; 2], (panel, is_left): (i32, bool)) -> [Edge; 2] {
+    if across.is_far != is_left {
+        across.distance = (across.distance - panel).max(0);
+    }
+    [across, down]
+}
+
+/// How far the widget is from the edges of the screen, across and down.
+pub fn edges(settings: &Object, (x, y): (f64, f64), room: [i32; 2]) -> [Edge; 2] {
+    let snap = settings.field("placement").text("snap");
+    let margin = margin(settings);
+    [edge(x, room[0], margin, snap), edge(y, room[1], margin, snap)]
+}
+
 impl Edge {
     /// The distance from the left or the top.
     pub fn offset(self, room: i32) -> i32 {

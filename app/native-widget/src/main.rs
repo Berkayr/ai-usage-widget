@@ -8,6 +8,7 @@ mod canvas;
 mod curtain;
 mod custom;
 mod desktop;
+mod dial;
 mod history;
 mod limits;
 mod logo;

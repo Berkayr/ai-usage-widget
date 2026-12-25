@@ -10,7 +10,7 @@ use slint::{ModelRc, SharedString, VecModel};
 use crate::model::{self, level, time};
 use crate::providers::{base_id, pool_of};
 use crate::sizing::WIDTH;
-use crate::{Block, BlockKind, Widget, WidgetShape, providers};
+use crate::{Block, BlockKind, Widget, WidgetShape, providers, shape};
 
 /// The room that the list takes below the cards, in design pixels.
 const ROOM: f32 = 180.0;
@@ -95,6 +95,8 @@ pub fn button(providers: &[Object], cards: &[Object], settings: &Object) -> Shar
         }
     }
     match more {
+        // Only the portrait shape has room for the number.
+        _ if shape::of(settings) != WidgetShape::Portrait => "All limits".into(),
         0 => "All limits".into(),
         1 => "1 more limit".into(),
         _ => format!("{more} more limits").into(),

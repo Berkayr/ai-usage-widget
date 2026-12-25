@@ -43,16 +43,14 @@ use crate::canvas::{Canvas, Role};
 use crate::desktop::{self, Desktop};
 use crate::history::{self, History};
 use crate::look::{Look, Surface};
-use crate::placement::{Edge, Monitor};
+use crate::placement::{Edge, Monitor, beside, edges};
 use crate::popup_window::{self, PopupWindow, Wish};
 use crate::quote::{self, Quotes};
 use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{
-    Card, Outline, Theme, Widget, WidgetShape, limits, model, placement, providers, service, settings, shape, sizing, style,
-};
+use crate::{Card, Outline, Theme, Widget, limits, model, placement, providers, service, settings, shape, sizing, style};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -342,14 +340,11 @@ impl State {
     }
 
     fn update_cards(&mut self, look: &Look, now: Stamp) {
-        let providers = providers::shown(&self.snapshot, &self.settings, now);
+        let providers = shape::chosen(providers::shown(&self.snapshot, &self.settings, now), &self.settings);
         let mut cards = model::cards(&providers, &self.settings, look, now);
         limits::update(&self.widget, &self.snapshot, &providers, &self.settings, now);
-        let view = match shape::of(&self.settings) {
-            WidgetShape::Portrait => self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now),
-            _ => Default::default(),
-        };
-        let cards = shape::show(&self.widget, &providers, cards, &self.settings);
+        let view = self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now);
+        let cards = shape::show(&self.widget, &providers, cards, &self.settings, view.height);
         self.widget.set_total_weight(cards.iter().map(|card| card.weight).sum::<f32>().max(1.0));
         if self.cards.row_count() == cards.len() {
             cards.into_iter().enumerate().for_each(|(index, card)| self.cards.set_row_data(index, card));
@@ -565,7 +560,8 @@ impl State {
         }
         limits::find_room(&self.widget, zoom, most.1);
         let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);
-        let panel = if self.widget.get_has_panel() { history::panel_width(zoom, most.0) } else { 0.0 };
+        let gap = if self.widget.get_is_panel_apart() { (shape::GAP * zoom).round() } else { 0.0 };
+        let panel = if self.widget.get_has_panel() { history::panel_width(zoom, most.0) + gap } else { 0.0 };
         self.widget.set_panel_width(panel / zoom);
         let size = (
             (shape::size(self.widget.get_shape(), count).map_or(sizing::WIDTH, |size| size.0) * zoom).round() as u32,
@@ -577,6 +573,11 @@ impl State {
         let edges = edges(&self.settings, placement::ratios(&self.settings), room);
         let is_panel_left = self.widget.get_is_panel_left();
         let panel = panel.round() as i32;
+        self.widget.set_is_low(edges[1].is_far);
+        let own = (size.0, (self.widget.get_shaped_height() * zoom).round() as u32);
+        let radius = (theme.get_window_radius(), self.look.radius);
+        let sides = [is_panel_left, edges[1].is_far];
+        canvas.parts = shape::beside_panel(own, (panel as u32, gap as u32, size.1), radius, sides);
         let is_moved = self.spot.is_none_or(|(last, _)| last != edges) || self.panel != (panel, is_panel_left);
         self.panel = (panel, is_panel_left);
         self.spot = Some((edges, room));
@@ -633,26 +634,13 @@ impl State {
         let mut canvas = Canvas::new(Role::Layer(layer), None, window);
         let (size, zoom) = self.canvas.as_ref()?.requested();
         canvas.request(size, zoom);
+        canvas.parts = self.canvas.as_ref()?.parts.clone();
         Some(canvas)
     }
 
     fn can_move(&self) -> bool {
         self.settings.field("lockPosition") == &Value::Bool(false)
     }
-}
-
-/// Makes room for a panel, so that the cards stay where they are.
-fn beside([mut across, down]: [Edge; 2], (panel, is_left): (i32, bool)) -> [Edge; 2] {
-    if across.is_far != is_left {
-        across.distance = (across.distance - panel).max(0);
-    }
-    [across, down]
-}
-
-fn edges(settings: &Object, (x, y): (f64, f64), room: [i32; 2]) -> [Edge; 2] {
-    let snap = settings.field("placement").text("snap");
-    let margin = placement::margin(settings);
-    [placement::edge(x, room[0], margin, snap), placement::edge(y, room[1], margin, snap)]
 }
 
 impl CompositorHandler for State {

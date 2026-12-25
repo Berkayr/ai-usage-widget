@@ -130,6 +130,17 @@ fn arrange(cards: &mut Vec<Object>, settings: &Object) {
     cards.retain(|card| either(card, "hiddenProviders").is_none());
     cards.sort_by_key(|card| either(card, "providerOrder").unwrap_or(usize::MAX));
     // An odd number of cards leaves room for one that stands out.
+    let is_first = settings.text("featuredPosition") == Some("top");
+    if shape::of(settings) == WidgetShape::Square {
+        // It moves within its page.
+        for page in cards.chunks_mut(shape::PAGE) {
+            match featured(page, settings) {
+                Some(index) if is_first => page[..=index].rotate_right(1),
+                Some(index) => page[index..].rotate_left(1),
+                None => {}
+            }
+        }
+    }
     if cards.len().is_multiple_of(2) || shape::of(settings) != WidgetShape::Portrait {
         return;
     }
@@ -139,7 +150,6 @@ fn arrange(cards: &mut Vec<Object>, settings: &Object) {
     };
     if let Some(index) = index {
         let card = cards.remove(index);
-        let is_first = settings.text("featuredPosition") == Some("top");
         cards.insert(if is_first { 0 } else { cards.len() }, card);
     }
 }

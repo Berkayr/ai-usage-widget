@@ -42,8 +42,7 @@ impl Default for Quotes {
 }
 
 pub fn is_shown(settings: &Object) -> bool {
-    // shortcut: only the portrait shape has a quote, until the others get a page for it.
-    shape::of(settings) == WidgetShape::Portrait && settings.field("quoteEnabled").is_true()
+    !matches!(shape::of(settings), WidgetShape::Pill | WidgetShape::Strip) && settings.field("quoteEnabled").is_true()
 }
 
 impl Quotes {
@@ -133,7 +132,12 @@ impl Quotes {
 
 /// The largest size at which the whole quote fits, or the smallest legible one.
 pub fn fit(widget: &Widget, smallest: f32) {
-    let mut size: f32 = 18.0;
+    let largest: f32 = match widget.get_shape() {
+        WidgetShape::Square => 11.0,
+        WidgetShape::Circle => 12.0,
+        _ => 18.0,
+    };
+    let mut size = largest.max(smallest);
     widget.set_quote_size(size);
     while widget.get_is_quote_too_long() && size > smallest {
         size = (size - 0.5).max(smallest);

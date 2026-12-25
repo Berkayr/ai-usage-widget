@@ -12,7 +12,7 @@ export component LimitsButton inherits Rectangle {
     border-radius: Theme.is-ruled ? 0 : self.height / 2;
     border-width: Theme.hair;
     border-color: Theme.border;
-    background: touch.has-hover ? Theme.solid.mix(Theme.track, 60%) : Theme.solid;
+    background: Theme.is-device ? Theme.card : touch.has-hover ? Theme.solid.mix(Theme.track, 60%) : Theme.solid;
     accessible-role: button;
     accessible-label: root.text;
     accessible-expanded: root.is-open;
@@ -28,7 +28,7 @@ export component LimitsList inherits Rectangle {
     border-radius: max(0px, Theme.window-radius - 5px);
     border-width: Theme.hair;
     border-color: Theme.border;
-    background: Theme.solid;
+    background: Theme.is-device ? Theme.card : Theme.solid;
     // Nothing below reacts.
     TouchArea { }
     VerticalLayout {

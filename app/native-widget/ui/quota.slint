@@ -52,10 +52,13 @@ component Meter inherits Rectangle {
 component Segments inherits Rectangle {
     in property <Row> quota;
     in property <int> count;
-    property <length> size: Theme.is-dotted ? min(8px, self.width / root.count) : Theme.is-spread ? (self.width + Theme.block-gap) / root.count - Theme.block-gap : 4px;
-    property <length> pitch: Theme.is-dotted || Theme.is-glyph || Theme.is-spread ? (self.width - self.size) / (root.count - 1) : 6px;
-    property <length> block: Theme.is-spread ? Theme.block-height : Theme.is-glyph ? 4px : 8px;
-    property <length> start: Theme.is-dotted || Theme.is-glyph || Theme.is-spread ? 0px : (self.width - (root.count - 1) * self.pitch - self.size) / 2;
+    // Blocks over the whole width in every theme.
+    in property <bool> is-full;
+    property <bool> is-spread: Theme.is-spread || root.is-full;
+    property <length> size: Theme.is-dotted ? min(8px, self.width / root.count) : root.is-full ? 0.65 * self.width / root.count : Theme.is-spread ? (self.width + Theme.block-gap) / root.count - Theme.block-gap : 4px;
+    property <length> pitch: Theme.is-dotted || Theme.is-glyph || root.is-spread ? (self.width - self.size) / (root.count - 1) : 6px;
+    property <length> block: root.is-full ? 5px : Theme.is-spread ? Theme.block-height : Theme.is-glyph ? 4px : 8px;
+    property <length> start: Theme.is-dotted || Theme.is-glyph || root.is-spread ? 0px : (self.width - (root.count - 1) * self.pitch - self.size) / 2;
     property <int> lit: Theme.is-dotted && root.quota.used > 0 ? max(1, round(root.quota.used * root.count / 100)) : round(root.quota.used * root.count / 100);
     property <int> marked: root.quota.pace < 0 ? -1 : round(root.quota.pace * (root.count - 1) / 100);
     height: Theme.is-dotted ? 12px : root.block;
@@ -88,13 +91,16 @@ export component PlainMeter inherits VerticalLayout {
     in property <int> dots;
     in property <color> tint;
     if !Theme.is-segmented: Meter { quota: root.quota; tint: root.tint; }
-    if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; }
+    if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; is-full: true; }
 }
 
 export component Quota inherits Rectangle {
     in property <Row> quota;
     in property <int> dots;
     in property <color> tint;
+    // What does not fit in one line stands in two.
+    in property <bool> is-narrow;
+    property <bool> is-split: root.is-narrow && Theme.is-ringed;
     background: Theme.is-hud ? Theme.solid.with-alpha(55%) : transparent;
     if Theme.is-hud: Rectangle { x: 0; width: 2px; background: Theme.accent.mix(Theme.border, 60%); }
     VerticalLayout {
@@ -136,9 +142,10 @@ export component Quota inherits Rectangle {
         Rectangle { height: Theme.is-ringed || Theme.is-hud ? 4px : Theme.is-brutal ? 2px : Theme.is-dense ? 1px : Theme.is-airy ? 7px : 6px; }
         if !Theme.is-segmented: Meter { quota: root.quota; tint: root.tint; }
         if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; }
+        if root.is-split && root.quota.limit != "": Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; font-size: Theme.detail; overflow: elide; }
         HorizontalLayout {
-            padding-top: Theme.is-ringed || Theme.is-hud ? 3px : Theme.is-brutal ? 1px : Theme.is-dense ? 0 : Theme.is-airy ? 4px : 5px;
-            Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; font-size: Theme.detail; horizontal-stretch: 1; overflow: elide; }
+            padding-top: root.is-split && root.quota.limit != "" ? 0 : Theme.is-ringed || Theme.is-hud ? 3px : Theme.is-brutal ? 1px : Theme.is-dense ? 0 : Theme.is-airy ? 4px : 5px;
+            Label { text: root.is-split ? "" : root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; font-size: Theme.detail; horizontal-stretch: 1; overflow: elide; }
             Label { text: root.quota.reset; color: Theme.muted; font-family: Theme.detail-font; font-size: Theme.detail; }
         }
     }
@@ -147,8 +154,9 @@ export component Quota inherits Rectangle {
 // One ring for each quota, around the value of the first.
 export component Rings inherits Rectangle {
     in property <[Row]> rings;
-    width: 100px;
-    height: 100px;
+    in property <length> size: 100px;
+    width: root.size;
+    height: root.size;
     // Slint takes the stroke off the room of a path, so each path gets that much more.
     for ring[index] in root.rings: Rectangle {
         property <float> radius: 41.875 - index * 8.125;
@@ -160,7 +168,7 @@ export component Rings inherits Rectangle {
             viewbox-height: 100;
             stroke: Theme.track;
             stroke-width: 5.3px;
-            width: 100px + self.stroke-width;
+            width: root.size + self.stroke-width;
             height: self.width;
             MoveTo { x: 50; y: 50 - radius; }
             ArcTo { x: 50; y: 50 + radius; radius-x: radius; radius-y: radius; sweep: true; }
@@ -171,7 +179,7 @@ export component Rings inherits Rectangle {
             viewbox-height: 100;
             stroke: Theme.meter(ring.level);
             stroke-width: 5.3px;
-            width: 100px + self.stroke-width;
+            width: root.size + self.stroke-width;
             height: self.width;
             stroke-line-cap: round;
             MoveTo { x: 50; y: 50 - radius; }
@@ -182,7 +190,7 @@ export component Rings inherits Rectangle {
             viewbox-height: 100;
             stroke: Theme.text;
             stroke-width: 1.25px;
-            width: 100px + self.stroke-width;
+            width: root.size + self.stroke-width;
             height: self.width;
             MoveTo { x: 50 + (radius - 3.75) * sin(pace); y: 50 - (radius - 3.75) * cos(pace); }
             LineTo { x: 50 + (radius + 3.75) * sin(pace); y: 50 - (radius + 3.75) * cos(pace); }
@@ -196,6 +204,8 @@ export component TableRow inherits Rectangle {
     in property <Row> quota;
     in property <int> dots;
     in property <color> edge;
+    // The meter or the reset goes to the next line then.
+    in property <bool> is-narrow;
     background: Theme.is-strip ? Theme.card.with-alpha(35%) : transparent;
     if Theme.is-strip: Rectangle { x: 0; width: 3px; background: root.edge.mix(Theme.border, 85%); }
     if Theme.is-strip: Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border.with-alpha(28%); }
@@ -209,17 +219,19 @@ export component TableRow inherits Rectangle {
             Label { text: root.quota.label; font-size: max(13px, Theme.small); font-weight: Theme.is-strip ? 400 : 500; min-width: 46px; }
             VerticalLayout {
                 horizontal-stretch: 1;
+                min-width: 0;
                 alignment: center;
-                if !Theme.is-segmented: Meter { quota: root.quota; }
+                if !Theme.is-segmented && !root.is-narrow: Meter { quota: root.quota; }
                 if Theme.is-segmented: Segments { quota: root.quota; count: root.dots; }
             }
             Text { text: root.quota.value; color: Theme.level(root.quota.level); font-size: Theme.number; font-weight: Theme.number-weight; min-height: 21px; vertical-alignment: center; }
-            if !Theme.is-strip || root.quota.limit == "": Label { text: root.quota.reset; }
+            if !root.is-narrow && (!Theme.is-strip || root.quota.limit == ""): Label { text: root.quota.reset; }
         }
-        if root.quota.limit != "": HorizontalLayout {
+        if root.is-narrow && !Theme.is-segmented: Meter { quota: root.quota; }
+        if root.quota.limit != "" || root.is-narrow: HorizontalLayout {
             spacing: 8px;
             Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.muted; horizontal-stretch: 1; horizontal-alignment: Theme.is-strip ? right : left; overflow: elide; }
-            if Theme.is-strip: Label { text: root.quota.reset; color: Theme.muted; }
+            if Theme.is-strip || root.is-narrow: Label { text: root.quota.reset; color: Theme.muted; }
         }
     }
 }

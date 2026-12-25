@@ -228,10 +228,15 @@ fn empty_state(provider: &Object, state: &str, has_data: bool) -> (SharedString,
     (title.into(), hint.into())
 }
 
+/// Decides its color, and its dashes without colors.
+pub fn place(provider: &Object) -> Option<usize> {
+    NAMES.iter().position(|(known, ..)| *known == base_id(provider))
+}
+
 pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -> Vec<Card> {
     let cards = providers.iter().enumerate().map(|(index, provider)| {
         let state = provider.text("state").unwrap_or("ERROR");
-        let place = NAMES.iter().position(|(known, ..)| *known == base_id(provider));
+        let place = place(provider);
         let (known, logo) = place.map(|place| (NAMES[place].1, NAMES[place].2)).unzip();
         // A separate pool is named after the pool.
         let known = known.filter(|_| provider.field("base_id").is_null());

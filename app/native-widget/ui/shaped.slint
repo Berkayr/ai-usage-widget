@@ -1,146 +1,193 @@
-import { Card, Header, Logo, ProviderCard } from "card.slint";
-import { Icons, Label, Theme } from "theme.slint";
+import { Card, CardHistory, Logo, ProviderCard } from "card.slint";
+import { Dial, DialView } from "dial.slint";
+import { GearButton, Header, HistoryButton } from "header.slint";
+import { LimitsButton } from "limits.slint";
 import { PlainMeter, Row } from "quota.slint";
+import { QuoteCard, QuoteStrip } from "quote.slint";
+import { Label, ServiceBadge, Theme } from "theme.slint";
 
 export enum WidgetShape { portrait, landscape, square, circle, pill, strip }
 
-export struct DialRing {
-    // Negative when there is nothing to draw.
-    used: float,
-    pace: float,
-    level: int,
-    tone: color,
-}
-
-// The middle of the circle, and a ring for each provider or for each quota of a single one.
-export struct Dial {
-    rings: [DialRing],
-    value: string,
-    name: string,
-    other: string,
-    reset: string,
-    is-limit-soon: bool,
-}
-
-component Gear inherits Rectangle {
-    callback clicked();
-    width: 24px;
-    height: 24px;
-    border-radius: 12px;
-    background: touch.has-hover ? Theme.track : transparent;
-    accessible-role: button;
-    accessible-label: "Settings";
-    accessible-action-default => { root.clicked(); }
-    Path { width: 16px; height: 16px; viewbox-width: 24; viewbox-height: 24; commands: Icons.gear; stroke: Theme.chrome; stroke-width: 1.4px; }
-    touch := TouchArea { clicked => { root.clicked(); } }
-}
-
-component DialView inherits Rectangle {
-    in property <Dial> dial;
-    for ring[index] in root.dial.rings: Rectangle {
-        property <float> radius: 151 - index * 17;
-        property <angle> end: min(ring.used, 99.99) * 3.6deg;
-        property <angle> pace: ring.pace * 3.6deg;
-        // A path is made smaller by the width of its stroke.
-        Path {
-            width: 340px + self.stroke-width;
-            height: self.width;
-            viewbox-width: 340;
-            viewbox-height: 340;
-            stroke: Theme.track;
-            stroke-width: 7px;
-            MoveTo { x: 170; y: 170 - radius; }
-            ArcTo { x: 170; y: 170 + radius; radius-x: radius; radius-y: radius; sweep: true; }
-            ArcTo { x: 170; y: 170 - radius; radius-x: radius; radius-y: radius; sweep: true; }
-        }
-        if ring.used > 0: Path {
-            width: 340px + self.stroke-width;
-            height: self.width;
-            viewbox-width: 340;
-            viewbox-height: 340;
-            stroke: ring.tone;
-            stroke-width: 7px;
-            stroke-line-cap: Theme.is-prompt || Theme.is-brutal || Theme.is-device ? butt : round;
-            MoveTo { x: 170; y: 170 - radius; }
-            ArcTo { x: 170 + radius * sin(end); y: 170 - radius * cos(end); radius-x: radius; radius-y: radius; large-arc: end > 180deg; sweep: true; }
-        }
-        if ring.pace >= 0: Path {
-            width: 340px + self.stroke-width;
-            height: self.width;
-            viewbox-width: 340;
-            viewbox-height: 340;
-            stroke: Theme.text;
-            stroke-width: 1.5px;
-            MoveTo { x: 170 + (radius - 6) * sin(pace); y: 170 - (radius - 6) * cos(pace); }
-            LineTo { x: 170 + (radius + 6) * sin(pace); y: 170 - (radius + 6) * cos(pace); }
-        }
-        // The ring has the color of its provider, so its end tells how full it is.
-        if ring.level > 0: Rectangle {
-            x: (170 + radius * sin(end)) * 1px - self.width / 2;
-            y: (170 - radius * cos(end)) * 1px - self.height / 2;
-            width: ring.level == 2 ? 12px : 10px;
-            height: self.width;
-            border-radius: self.width / 2;
-            border-width: 2px;
-            border-color: Theme.solid;
-            background: Theme.meter(ring.level);
-        }
-    }
-    VerticalLayout {
-        x: 21% * parent.width;
-        width: 58%;
-        alignment: center;
-        spacing: 4px;
-        Text { text: root.dial.value; color: Theme.chrome; font-size: 48px; font-weight: 800; horizontal-alignment: center; overflow: elide; }
-        Label { text: root.dial.name; color: Theme.chrome; font-size: max(14px, Theme.small); horizontal-alignment: center; overflow: elide; }
-        if root.dial.other != "": Label { text: root.dial.other; color: Theme.chrome-muted; horizontal-alignment: center; overflow: elide; }
-        if root.dial.reset != "": Label { text: root.dial.reset; color: root.dial.is-limit-soon ? Theme.warning : Theme.chrome-muted; horizontal-alignment: center; overflow: elide; }
-    }
-}
-
-// A card with only names, percentages and meters.
-component SmallCard inherits Rectangle {
+// The logo, the name and what is wrong with the provider.
+component SmallHeading inherits HorizontalLayout {
     in property <Card> card;
+    in property <length> size: 14px;
+    in property <color> tone: Theme.text;
+    vertical-stretch: 0;
+    spacing: 5px;
+    if Theme.is-prompt: Label { text: "./"; color: root.tone; font-size: root.size; font-weight: 700; }
+    if root.card.logo.length > 0: Logo { shapes: root.card.logo; size: 1.15 * root.size; }
+    Label { text: Theme.is-upper ? root.card.name.to-uppercase() : root.card.name; color: root.tone; font-size: root.size; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+}
+
+component StateDot inherits VerticalLayout {
+    in property <string> badge;
+    alignment: center;
+    Rectangle {
+        width: 7px;
+        height: 7px;
+        border-radius: Theme.is-table || Theme.is-brutal || Theme.is-prompt || Theme.is-hud || Theme.is-strip ? 0 : 3.5px;
+        background: Theme.warning;
+        accessible-role: text;
+        accessible-label: root.badge;
+    }
+}
+
+// A quota with its name, value and meter; the rest only where there is room.
+component SmallQuota inherits VerticalLayout {
+    in property <Row> quota;
     in property <int> dots;
-    in property <int> most;
-    in property <bool> has-reset;
-    in property <bool> is-plain;
-    border-radius: Theme.is-ruled ? 0 : min(Theme.card-radius, 8px);
-    // The text of the device theme needs the light of its screen, even in a pill.
-    border-width: root.is-plain || Theme.is-ruled ? 0 : Theme.border-width;
-    border-color: Theme.border;
-    background: (root.is-plain && !Theme.is-device) || Theme.is-ruled || Theme.is-open || Theme.is-glyph ? transparent : Theme.card;
+    in property <color> tint;
+    in property <length> size: 18px;
+    in property <string> label: root.quota.label;
+    in property <bool> has-limit;
+    in property <length> gap: 1px;
+    HorizontalLayout {
+        spacing: 4px;
+        Label { text: Theme.is-upper ? root.label.to-uppercase() : root.label; font-size: root.size < 14px ? Theme.small : max(13px, Theme.small); horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+        Text { text: root.quota.value; color: Theme.level(root.quota.level); font-family: Theme.number-font; font-size: root.size; font-weight: Theme.number-weight; vertical-alignment: center; }
+    }
+    if !root.quota.is-balance: Rectangle { height: root.gap; }
+    if !root.quota.is-balance: PlainMeter { quota: root.quota; dots: root.dots; tint: root.tint; }
+    if root.has-limit && root.quota.limit != "" && Theme.is-segmented: Rectangle { height: 2px; }
+    if root.has-limit && root.quota.limit != "": Label { text: root.quota.limit; color: root.quota.limit-soon ? Theme.warning : Theme.secondary; overflow: elide; }
+}
+
+component Frame inherits Rectangle {
+    in property <Card> card;
+    callback toggled();
+    border-radius: min(Theme.card-radius, 14px);
+    border-width: Theme.is-ruled || Theme.is-open || Theme.is-glyph || Theme.is-strip || Theme.is-soft ? 0 : Theme.border-width;
+    border-color: root.card.is-stale && Theme.has-stale-border ? Theme.warning : Theme.border;
+    background: Theme.is-ruled || Theme.is-open || Theme.is-glyph || Theme.is-strip ? transparent : Theme.card;
     clip: true;
+    if Theme.is-ruled || Theme.is-glyph: Rectangle { y: 0; height: Theme.hair; background: Theme.is-glyph ? Theme.border : Theme.line; }
+    if Theme.is-open: Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
+    if Theme.is-banded: Rectangle { y: 0; height: 3px; background: root.card.edge; }
+    if !Theme.is-ruled && !Theme.is-round && !Theme.is-table && !Theme.is-banded && !Theme.is-airy: Rectangle { x: 0; width: Theme.is-brutal ? 4px : 2px; background: root.card.edge; }
+    if root.card.can-open: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+        accessible-role: button;
+        accessible-label: root.card.name + " usage history";
+        accessible-expanded: root.card.is-open;
+        accessible-action-default => { root.toggled(); }
+    }
+    @children
+}
+
+component HistoryHint inherits Label {
+    in property <bool> is-open;
+    text: root.is-open ? "▴ Hide history" : "▾ 30d history";
+    color: Theme.is-ruled ? Theme.secondary : Theme.accent;
+}
+
+// Of a landscape with more providers than fit in one row.
+component SmallCard inherits Frame {
+    in property <int> dots;
+    callback open-status();
+    property <Row> quota: root.card.rows[0];
+    property <bool> is-empty: root.card.empty-title != "";
     VerticalLayout {
-        padding: root.is-plain ? 2px : 8px;
-        padding-left: root.is-plain ? 6px : 8px;
-        padding-right: self.padding-left;
-        spacing: 2px;
+        padding: 9px;
+        padding-top: 7px;
+        spacing: 4px;
         HorizontalLayout {
             vertical-stretch: 0;
-            spacing: 4px;
-            if root.card.logo.length > 0: Logo { shapes: root.card.logo; size: 13px; }
-            Label { text: Theme.is-upper ? root.card.name.to-uppercase() : root.card.name; color: Theme.text; font-size: max(12px, Theme.small); font-weight: 700; overflow: elide; horizontal-stretch: 1; }
-            if root.card.badge != "": VerticalLayout {
-                alignment: center;
-                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.warning; accessible-role: text; accessible-label: root.card.badge; }
-            }
+            spacing: 5px;
+            SmallHeading { card: root.card; horizontal-stretch: 1; }
+            if root.card.service != "": VerticalLayout { alignment: center; ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } } }
+            if root.card.badge != "": StateDot { badge: root.card.badge; }
         }
         VerticalLayout {
             vertical-stretch: 1;
-            alignment: space-around;
-            if root.card.empty-title != "": Label { text: root.card.empty-title; color: Theme.secondary; wrap: word-wrap; }
+            alignment: center;
+            spacing: 4px;
+            if root.is-empty: Label { text: root.card.empty-title; font-weight: 700; horizontal-alignment: center; }
+            if root.is-empty: Label { text: root.card.empty-detail; horizontal-alignment: center; wrap: word-wrap; }
+            if !root.is-empty && root.card.rows.length > 0: SmallQuota { quota: root.quota; dots: root.dots; tint: root.card.tint; size: root.quota.is-balance ? 15px : 20px; has-limit: true; gap: 4px; }
+        }
+        if root.card.can-open && root.height > 125px: HistoryHint { is-open: root.card.is-open; }
+        if root.card.history.length > 0: CardHistory { card: root.card; is-scrolled: true; }
+    }
+}
+
+// Of the square: the first two quotas side by side.
+component RowCard inherits Frame {
+    in property <int> dots;
+    callback open-status();
+    property <bool> is-empty: root.card.empty-title != "";
+    property <bool> has-history: root.card.history.length > 0;
+    property <bool> is-low: root.height < 66px || root.has-history;
+    VerticalLayout {
+        padding-left: 9px;
+        padding-right: 8px;
+        padding-top: Theme.is-banded ? 4px : 2px;
+        padding-bottom: 2px;
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 5px;
+            SmallHeading { card: root.card; size: root.is-low ? max(12px, Theme.small) : 14px; horizontal-stretch: 1; }
+            if root.card.service != "": VerticalLayout { alignment: center; ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } } }
+            if root.card.badge != "": StateDot { badge: root.card.badge; }
+            if root.card.rows.length > 0 && root.card.rows[0].reset != "": Label { text: root.card.rows[0].reset; font-family: Theme.detail-font; }
+        }
+        if root.is-empty: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            Label { text: root.card.empty-title; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+            // The whole text, but only where it fits.
+            if root.height > 80px: Label { text: root.card.empty-detail; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if !root.is-empty: HorizontalLayout {
+            vertical-stretch: root.has-history ? 0 : 1;
+            spacing: 12px;
+            for quota[index] in root.card.rows: VerticalLayout {
+                horizontal-stretch: index < 2 ? 1 : 0;
+                // The first two have the same width; more of them take none.
+                width: index < 2 ? (root.width - 17px - (root.card.rows.length > 1 ? 12px : 0px)) / min(2, root.card.rows.length) : 0px;
+                visible: index < 2;
+                alignment: center;
+                SmallQuota { quota: quota; dots: root.dots; tint: root.card.tint; size: root.is-low ? max(12px, Theme.small) : quota.is-balance ? 15px : 18px; has-limit: !root.is-low && root.height > (Theme.is-dotted ? 80px : 70px); }
+            }
+        }
+        if root.card.can-open && root.height >= 100px: HistoryHint { is-open: root.card.is-open; }
+        if root.has-history: CardHistory { card: root.card; is-scrolled: true; vertical-stretch: 1; }
+    }
+}
+
+// Of the pill, directly on its surface.
+component PillCard inherits Rectangle {
+    in property <Card> card;
+    in property <int> dots;
+    callback open-status();
+    clip: true;
+    // The dark case of this theme needs the light screen below its text.
+    background: Theme.is-device ? Theme.card : transparent;
+    border-radius: 4px;
+    VerticalLayout {
+        padding: Theme.is-device ? 3px : 0px;
+        padding-top: 1px;
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 4px;
+            VerticalLayout { alignment: center; Rectangle { width: 5px; height: 5px; background: root.card.edge; } }
+            SmallHeading { card: root.card; size: max(13px, Theme.small); tone: Theme.is-device ? Theme.text : Theme.is-ruled || Theme.is-glyph ? Theme.chrome : root.card.edge; horizontal-stretch: 1; }
+            if root.card.badge != "": StateDot { badge: root.card.badge; }
+        }
+        if root.card.service != "": HorizontalLayout { alignment: start; ServiceBadge { provider: root.card.name; clicked => { root.open-status(); } } }
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: space-evenly;
+            if root.card.empty-title != "": Label { text: root.card.empty-title; color: Theme.is-device ? Theme.text : Theme.chrome; wrap: word-wrap; }
             for quota[index] in root.card.rows: VerticalLayout {
                 // A hidden row takes no room.
-                if index < root.most: VerticalLayout {
-                    spacing: 1px;
-                    HorizontalLayout {
-                        spacing: 4px;
-                        Label { text: quota.label; color: Theme.secondary; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
-                        Text { text: quota.value; color: Theme.level(quota.level); font-family: Theme.number-font; font-size: root.is-plain ? 14px : quota.is-balance ? 15px : 18px; font-weight: 700; vertical-alignment: center; }
-                    }
-                    if !quota.is-balance: PlainMeter { quota: quota; dots: root.dots; tint: root.card.tint; }
-                    if root.has-reset && index == 0 && !quota.is-balance: Label { text: quota.limit != "" ? quota.limit : quota.reset; color: quota.limit-soon ? Theme.warning : Theme.secondary; overflow: elide; }
+                if index < 2: SmallQuota {
+                    quota: quota;
+                    label: quota.label == "5-hour" ? "5h" : quota.label == "Weekly" ? "W" : quota.label;
+                    dots: root.dots;
+                    tint: root.card.tint;
+                    size: root.card.service != "" ? 14px : 16px;
                 }
             }
         }
@@ -165,7 +212,7 @@ component PageButton inherits Rectangle {
     TouchArea { clicked => { root.clicked(); } }
 }
 
-// Every shape but the portrait one, always 340, 326 or 120 pixels high.
+// Every shape but the portrait one. Its height grows only for open history.
 export component ShapedView inherits Rectangle {
     in property <WidgetShape> shape;
     in property <[Card]> cards;
@@ -174,70 +221,150 @@ export component ShapedView inherits Rectangle {
     in property <string> status;
     in property <bool> refreshing;
     in property <bool> is-wide;
-    // Room at the bottom for the button that opens all limits.
     in property <bool> has-limits;
+    in property <bool> has-toggle;
+    in property <bool> is-toggle-left;
+    in property <bool> has-panel;
+    in property <string> history-total;
+    in property <bool> has-quote;
+    in property <bool> is-quote-on-top;
+    in property <QuoteCard> quote;
+    in property <length> quote-size;
     callback open-settings();
     callback open-status(string);
+    callback open-limits();
+    callback toggle-history();
+    callback toggle-card(string);
+    callback open-quote();
+    callback step-quote(int);
     property <int> count: root.cards.length;
     property <bool> is-square: root.shape == WidgetShape.square;
     property <bool> is-pill: root.shape == WidgetShape.pill;
+    // Room for more than the gear.
+    property <bool> has-rail: root.has-limits || root.has-toggle;
     property <bool> is-circle: root.shape == WidgetShape.circle;
-    property <bool> is-dense: root.is-pill || (root.is-square ? root.count > 1 : root.shape == WidgetShape.landscape && root.count > 3);
-    property <int> columns: max(1, root.is-square ? min(2, root.count) : root.shape == WidgetShape.landscape ? min(3, root.count) : root.count);
-    property <int> lines: root.is-dense && !root.is-pill && root.count > root.columns ? 2 : 1;
+    property <bool> is-landscape: root.shape == WidgetShape.landscape;
+    property <bool> is-dense: root.is-square || (root.is-landscape && root.count > 3);
+    // The status has no room beside a quote.
+    property <bool> is-short: root.is-dense || (root.is-landscape && root.has-quote);
+    property <int> columns: max(1, root.is-square ? 1 : root.is-landscape ? min(3, root.count) : root.count);
     property <int> pages: root.is-square ? max(1, ceil(root.count / 4)) : 1;
     property <int> chosen-page;
     // Providers can go away while a later page is open.
     property <int> page: min(root.chosen-page, root.pages - 1);
+    property <int> lines: root.is-square ? max(1, min(4, root.count - 4 * root.page)) : root.is-dense ? 2 : 1;
     property <length> gap: root.is-dense ? 6px : 10px;
-    property <length> edge: root.is-dense ? 8px : 15px;
+    property <length> edge: root.is-dense ? 9px : 15px;
+    property <bool> shows-quote;
+    property <length> quote-top: root.is-landscape && root.has-quote && root.is-quote-on-top ? 60px : 0px;
+    property <length> total-height: root.history-total == "" ? 0px : 4.8px + 1.5 * Theme.small;
+    property <length> footer: Theme.has-footer && !root.is-dense ? 26px : 0px;
+    // What stands below the cards.
+    property <length> below: root.is-square ? (root.has-quote && root.shows-quote ? 56px : root.has-quote || root.pages > 1 ? 28px : 0px) : root.footer + (root.is-landscape && root.has-quote && !root.is-quote-on-top ? 60px : 0px);
     property <length> cell-width: (grid.width - (root.columns - 1) * root.gap) / root.columns;
     property <length> cell-height: (grid.height - (root.lines - 1) * root.gap) / root.lines;
 
-    if root.is-circle: DialView { dial: root.dial; }
-    if !root.is-circle && !root.is-pill && !root.is-dense: Header {
-        x: root.edge;
+    if root.is-circle: DialView {
+        dial: root.dial;
+        cards: root.cards;
+        has-limits: root.has-limits;
+        has-quote: root.has-quote;
+        quote: root.quote;
+        quote-size: root.quote-size;
+        has-toggle: root.has-toggle;
+        is-toggle-left: root.is-toggle-left;
+        has-panel: root.has-panel;
+        open-settings => { root.open-settings(); }
+        open-status(provider) => { root.open-status(provider); }
+        open-limits => { root.open-limits(); }
+        open-quote => { root.open-quote(); }
+        toggle-history => { root.toggle-history(); }
+    }
+    if Theme.is-banded && !root.is-circle && !root.is-pill: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: root.edge + header.height - 2px;
+        border-top-left-radius: 7px;
+        border-top-right-radius: 7px;
+        background: Theme.band;
+        Rectangle { y: parent.height - self.height; height: Theme.hair; background: Theme.border; }
+    }
+    header := Header {
+        visible: !root.is-circle && !root.is-pill;
+        x: root.edge + 4px;
         y: root.edge;
-        width: parent.width - 2 * root.edge;
+        width: parent.width - 2 * self.x;
+        is-short: root.is-short;
         status: root.status;
         refreshing: root.refreshing;
+        limits-label: root.has-limits ? "All limits" : "";
+        has-toggle: root.has-toggle;
+        is-toggle-left: root.is-toggle-left;
+        is-panel-open: root.has-panel;
         open-settings => { root.open-settings(); }
+        open-limits => { root.open-limits(); }
+        toggle-history => { root.toggle-history(); }
     }
-    if !root.is-circle && !root.is-pill && root.is-dense: HorizontalLayout {
-        x: 12px;
-        y: 6px;
-        width: parent.width - 24px;
-        height: 32px;
-        spacing: 6px;
-        Text { text: "AI USAGE"; color: Theme.chrome; font-size: 15px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-        for index in root.pages > 1 ? root.pages : 0: VerticalLayout {
-            alignment: center;
-            PageButton { page: index + 1; is-current: index == root.page; clicked => { root.chosen-page = index; } }
-        }
-        VerticalLayout { alignment: center; Gear { clicked => { root.open-settings(); } } }
+    if root.quote-top > 0px || (root.is-landscape && root.has-quote): QuoteStrip {
+        x: root.edge;
+        y: root.is-quote-on-top ? header.y + header.height + 2px : parent.height - root.edge - root.footer - self.height;
+        width: parent.width - 2 * root.edge;
+        card: root.quote;
+        text-size: root.quote-size;
+        has-line: true;
+        opened => { root.open-quote(); }
+        step(delta) => { root.step-quote(delta); }
+    }
+    if root.history-total != "" && !root.is-circle && !root.is-pill: Label {
+        x: root.edge;
+        y: header.y + header.height + root.quote-top;
+        width: parent.width - 2 * root.edge;
+        text: root.history-total;
+        color: Theme.chrome-muted;
+        overflow: elide;
     }
     if !root.is-circle && root.count == 0: Label { text: "NO ACTIVE PROVIDERS"; color: Theme.chrome-muted; horizontal-alignment: center; vertical-alignment: center; }
+    if root.is-pill: pills := Rectangle {
+        x: 32px;
+        y: 8px;
+        width: parent.width - self.x - (root.has-panel ? 32px : root.has-rail ? 100px : 64px);
+        height: 104px;
+        for card[index] in root.cards: PillCard {
+            property <length> pitch: (pills.width + 12px) / root.count;
+            x: index * self.pitch;
+            width: self.pitch - 12px;
+            card: card;
+            dots: min(root.dots, 20);
+            open-status => { root.open-status(card.service); }
+        }
+    }
     grid := Flickable {
-        visible: !root.is-circle;
+        visible: !root.is-circle && !root.is-pill;
         interactive: false;
-        x: root.is-pill ? 40px : root.edge;
-        y: root.is-pill ? 8px : root.is-dense ? 42px : root.edge + 62px;
-        width: parent.width - self.x - (root.is-pill ? 48px : root.edge);
-        height: parent.height - self.y - (root.is-pill ? 8px : root.is-dense ? (root.has-limits ? 28px : 8px) : root.edge + 24px);
-        content-height: max(self.height, root.shape == WidgetShape.landscape ? ceil(root.count / root.columns) * (root.cell-height + root.gap) - root.gap : self.height);
-        for card[index] in root.cards: Rectangle {
-            property <int> line: floor(index / root.columns) - 2 * root.page;
-            visible: !root.is-square || (self.line >= 0 && self.line < 2);
+        x: root.edge;
+        y: header.y + header.height + root.quote-top + root.total-height + (root.is-short ? 0px : 2px);
+        width: parent.width - 2 * root.edge;
+        height: max(1px, parent.height - self.y - root.edge - root.below - (root.below > 0px && !root.is-square ? 4px : 0px));
+        content-height: max(self.height, root.is-landscape ? ceil(root.count / root.columns) * (root.cell-height + root.gap) - root.gap : self.height);
+        for card[index] in root.is-circle || root.is-pill ? [] : root.cards: Rectangle {
+            property <int> line: floor(index / root.columns) - 4 * root.page;
+            visible: !root.is-square || (self.line >= 0 && self.line < 4);
             x: mod(index, root.columns) * (root.cell-width + root.gap);
             y: self.line * (root.cell-height + root.gap);
             width: root.cell-width;
             height: root.cell-height;
-            if root.is-dense: SmallCard {
+            if root.is-square: RowCard {
                 card: card;
                 dots: min(root.dots, 20);
-                most: root.shape == WidgetShape.landscape ? 1 : 2;
-                has-reset: root.is-pill;
-                is-plain: root.is-pill;
+                toggled => { root.toggle-card(card.id); }
+                open-status => { root.open-status(card.service); }
+            }
+            if root.is-dense && !root.is-square: SmallCard {
+                card: card;
+                dots: min(root.dots, 20);
+                toggled => { root.toggle-card(card.id); }
+                open-status => { root.open-status(card.service); }
             }
             if !root.is-dense: ProviderCard {
                 y: 0;
@@ -245,21 +372,68 @@ export component ShapedView inherits Rectangle {
                 share: parent.height;
                 dots: root.dots;
                 is-wide: root.is-wide;
+                is-low: root.is-landscape || card.can-open;
+                is-narrow: root.is-landscape && root.cell-width < 240px;
+                has-hint: true;
+                toggled => { root.toggle-card(card.id); }
                 open-status => { root.open-status(card.service); }
             }
         }
     }
-    if !root.is-circle && !root.is-pill && !root.is-dense && Theme.has-footer: HorizontalLayout {
+    if root.is-square && root.below > 0px: Rectangle {
         x: root.edge;
-        y: parent.height - 32px;
+        y: parent.height - 9px - root.below;
         width: parent.width - 2 * root.edge;
-        height: 20px;
-        Label { text: "AI USAGE"; color: Theme.chrome-muted; horizontal-stretch: 1; }
-        Label { text: Theme.name; color: Theme.chrome-muted; }
+        height: root.below;
+        if root.has-quote && root.shows-quote: QuoteStrip {
+            card: root.quote;
+            text-size: root.quote-size;
+            has-toggle: true;
+            opened => { root.open-quote(); }
+            step(delta) => { root.step-quote(delta); }
+            toggled => { root.shows-quote = false; }
+        }
+        if !(root.has-quote && root.shows-quote) && root.pages > 1: HorizontalLayout {
+            y: 4px;
+            height: 24px;
+            alignment: center;
+            spacing: 6px;
+            for index in root.pages: PageButton { page: index + 1; is-current: index == root.page; clicked => { root.chosen-page = index; } }
+        }
+        if root.has-quote && !root.shows-quote: LimitsButton {
+            x: parent.width - self.width;
+            y: 4px;
+            text: "Quote";
+            clicked => { root.shows-quote = true; }
+        }
     }
-    if root.is-circle || root.is-pill: Gear {
-        x: root.is-pill ? parent.width - 40px : (parent.width - self.width) / 2;
-        y: root.is-pill ? (parent.height - self.height) / 2 : 70px;
-        clicked => { root.open-settings(); }
+    if root.footer > 0px && !root.is-circle && !root.is-pill: Rectangle {
+        x: root.edge;
+        y: parent.height - root.edge - self.height;
+        width: parent.width - 2 * root.edge;
+        height: 26px;
+        Rectangle { y: 0; height: Theme.border-width; background: Theme.is-table || Theme.is-brutal ? Theme.border : Theme.line; }
+        HorizontalLayout {
+            padding-top: 6px;
+            Label { text: "AI USAGE"; color: Theme.chrome-muted; horizontal-stretch: 1; }
+            Label { text: Theme.name; color: Theme.chrome-muted; }
+        }
+    }
+    if root.is-pill && !root.has-panel: HorizontalLayout {
+        x: parent.width - (root.has-rail ? 97px : 67px);
+        y: root.has-limits ? 32px : 46px;
+        width: root.has-rail ? 80px : 50px;
+        height: 28px;
+        alignment: center;
+        spacing: 4px;
+        if root.has-toggle: HistoryButton { is-left: root.is-toggle-left; clicked => { root.toggle-history(); } }
+        GearButton { width: 28px; is-bare: true; clicked => { root.open-settings(); } }
+    }
+    if root.is-pill && root.has-limits && !root.has-panel: LimitsButton {
+        x: parent.width - 57px - self.width / 2;
+        y: 64px;
+        height: 22px;
+        text: "All limits";
+        clicked => { root.open-limits(); }
     }
 }

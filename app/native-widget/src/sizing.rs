@@ -1,4 +1,4 @@
-//! The size of the widget, as `sizing.js` works it out for the portrait shape.
+//! The size of the widget, as `sizing.js` works it out.
 
 use quotacore::json::Object;
 use quotacore::value::plain_number;
@@ -44,7 +44,9 @@ const LEGIBLE: f32 = 0.65;
 pub fn scale(settings: &Object, cards: usize, open: f32, area: (f32, f32)) -> f32 {
     let shape = shape::of(settings);
     let is_portrait = shape == WidgetShape::Portrait;
-    let (width, height) = shape::size(shape, cards).unwrap_or_else(|| (WIDTH, height(settings, cards, open)));
+    let (width, height) = shape::size(shape, cards)
+        .map(|(width, height)| (width, height + open))
+        .unwrap_or_else(|| (WIDTH, height(settings, cards, open)));
     let (across, down) = ((area.0 / width).max(0.1), (area.1 / height).max(0.1));
     // Never more than half of the screen.
     let half = (across * down / 2.0).sqrt();

@@ -16,7 +16,7 @@ use smithay_client_toolkit::shm::slot::SlotPool;
 
 use crate::blur::Blur;
 use crate::look::Surface;
-use crate::paint::{Pixel, surface_below};
+use crate::paint::{Part, Pixel, surface_below};
 use crate::placement::Edge;
 
 /// `BTN_LEFT` in Linux input event codes.
@@ -51,11 +51,13 @@ pub struct Canvas {
     /// Buffer pixels in a logical pixel, and logical pixels in a design pixel.
     scale: u32,
     zoom: f32,
+    /// What the surface consists of; nothing means all of it in one piece.
+    pub parts: Vec<Part>,
 }
 
 impl Canvas {
     pub fn new(role: Role, blur: Option<Blur>, window: Rc<MinimalSoftwareWindow>) -> Self {
-        Self { role, blur, window, requested: (0, 0), size: None, scale: 1, zoom: 1.0 }
+        Self { role, blur, window, requested: (0, 0), size: None, scale: 1, zoom: 1.0, parts: Vec::new() }
     }
 
     pub fn owns(&self, surface: &WlSurface) -> bool {
@@ -137,9 +139,14 @@ impl Canvas {
                     let pixels: &mut [Pixel] = bytemuck::cast_slice_mut(canvas);
                     pixels.fill(Pixel::background());
                     renderer.render(pixels, width as usize);
-                    surface_below(pixels, width as usize, look, self.density());
+                    let whole = [Part { left: 0, top: 0, width: logical.0, height: logical.1, radius: look.radius }];
+                    let parts = if self.parts.is_empty() { &whole[..] } else { &self.parts };
+                    for part in parts {
+                        let look = Surface { radius: part.radius, ..*look };
+                        surface_below(pixels, width as usize, &part.times(self.scale), &look, self.density());
+                    }
                     if let Some(blur) = &self.blur {
-                        blur.set(compositor, logical, look.radius * self.zoom);
+                        blur.set(compositor, parts, self.zoom);
                     }
                     surface.set_buffer_scale(self.scale as i32);
                     surface.damage_buffer(0, 0, width as i32, height as i32);
