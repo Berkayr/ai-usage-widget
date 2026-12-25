@@ -34,17 +34,40 @@ mod tray_icon;
 mod usage;
 mod watch;
 
+use std::error::Error;
 use std::process::ExitCode;
 
+use smithay_client_toolkit::reexports::client::Connection;
+use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
+
 slint::include_modules!();
+
+const NO_LAYERS: &str = "this desktop does not support layer-shell";
+
+/// Whether this desktop can show the widget.
+fn check_desktop() -> Result<(), Box<dyn Error>> {
+    let (globals, _queue) = registry_queue_init::<surface::State>(&Connection::connect_to_env()?)?;
+    let has_layers = globals.contents().with_list(|list| list.iter().any(|global| global.interface == "zwlr_layer_shell_v1"));
+    if has_layers { Ok(()) } else { Err(NO_LAYERS.into()) }
+}
 
 fn main() -> ExitCode {
     let collects = match std::env::args().nth(1).as_deref() {
         None => false,
         Some("--collect") => true,
+        // Asked by the desktop app before it gives up its own window.
+        Some("--supported") => {
+            return match check_desktop() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("ai-usage-native: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(_) => {
             eprintln!(
-                "usage: ai-usage-native [--collect]\n  --collect  refresh the quota data itself instead of only showing it"
+                "usage: ai-usage-native [--collect | --supported]\n  --collect    refresh the quota data itself instead of only showing it\n  --supported  only check whether this desktop can show the widget"
             );
             return ExitCode::from(2);
         }

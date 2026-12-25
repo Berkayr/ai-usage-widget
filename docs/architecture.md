@@ -90,11 +90,12 @@ ai-usage --native   # this start only; --web does the opposite
 ```
 
 At the first start it asks which providers to track, as the web widget does; a
-later change of that choice needs the web widget. To keep the
-native widget, also for the start at login, add `"nativeWidget": true` to
-`settings.json`. The app then becomes the native widget before it loads WebKit, and
-that collects the quota data itself. Without Wayland the web widget opens. Only one
-of the two can be open: both hold `window.lock` in the state directory.
+later change of that choice needs the web widget. To keep the native widget, also
+for the start at login, add `"nativeWidget": true` to `settings.json`. The app then
+becomes the native widget before it loads WebKit, and that collects the quota data
+itself. Where the desktop has no layer-shell, as on X11 and GNOME, the web widget
+opens instead. Only one of the two can be open: both hold `window.lock` in the state
+directory.
 
 To work on it, run it from the source. It does not collect without the option:
 

@@ -147,7 +147,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let (globals, mut queue) = registry_queue_init(&connection)?;
     let handle = queue.handle();
     let compositor = CompositorState::bind(&globals, &handle)?;
-    let shell = LayerShell::bind(&globals, &handle).map_err(|_| "this desktop does not support layer-shell")?;
+    let shell = LayerShell::bind(&globals, &handle).map_err(|_| crate::NO_LAYERS)?;
     let shm = Shm::bind(&globals, &handle)?;
 
     let newest = Newest::default();

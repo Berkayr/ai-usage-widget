@@ -12,16 +12,20 @@ const SETTING: &str = "nativeWidget";
 pub fn open_if_chosen() {
     let saved = std::fs::read(super::settings_path()).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or(Value::Null);
     if !is_chosen(env::args_os().skip(1), &saved) { return; }
-    if env::var_os("WAYLAND_DISPLAY").is_none_or(|name| name.is_empty()) {
-        eprintln!("AI Usage: the native widget needs Wayland, so the web widget opens");
-        return;
-    }
     let Ok(program) = env::current_exe().map(|exe| exe.with_file_name(PROGRAM)) else { return };
-    let mut command = Command::new(&program);
-    super::host_webkit::leave_bundle(&mut command);
-    // Returns only on failure.
-    let error = command.arg("--collect").exec();
-    eprintln!("AI Usage: could not start {}, so the web widget opens: {error}", program.display());
+    let command = |option| {
+        let mut command = Command::new(&program);
+        super::host_webkit::leave_bundle(&mut command);
+        command.arg(option);
+        command
+    };
+    // Asked first: after the exec there is no way back to the web widget. It prints its reason.
+    let error = match command("--supported").status() {
+        Ok(status) if status.success() => command("--collect").exec().to_string(),
+        Ok(status) => status.to_string(),
+        Err(error) => error.to_string(),
+    };
+    eprintln!("AI Usage: {} cannot open here, so the web widget opens: {error}", program.display());
 }
 
 /// An option decides for one start, the setting for all others.
