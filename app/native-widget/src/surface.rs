@@ -19,6 +19,7 @@ use slint::platform::{Platform, WindowAdapter, update_timers_and_animations};
 use slint::{ComponentHandle, Model, ModelRc, PlatformError, SharedString, VecModel};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::reexports::client::backend::{ReadEventsGuard, WaylandError};
 use smithay_client_toolkit::reexports::client::globals::{GlobalList, registry_queue_init};
 use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
@@ -288,7 +289,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             )
         };
         if is_readable {
-            guard.read()?;
+            read_events(guard)?;
         } else {
             drop(guard);
         }
@@ -314,6 +315,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+/// A readable socket may hold only the first part of a message; the rest comes with a later read.
+fn read_events(guard: ReadEventsGuard) -> Result<(), WaylandError> {
+    match guard.read() {
+        Err(WaylandError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+        result => result.map(|_| ()),
+    }
 }
 
 impl State {
@@ -797,3 +806,26 @@ delegate_seat!(State);
 delegate_shm!(State);
 delegate_xdg_shell!(State);
 delegate_xdg_window!(State);
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    use super::*;
+
+    #[test]
+    fn half_a_message_does_not_end_the_widget() {
+        let (ours, mut compositor) = UnixStream::pair().unwrap();
+        let connection = Connection::from_socket(ours).unwrap();
+        let queue = connection.new_event_queue::<State>();
+        // wl_display.delete_id for an id that was never used: object 1, 12 bytes, opcode 1.
+        let message = [1u32, 12 << 16 | 1, 99].map(u32::to_ne_bytes).concat();
+        for part in [&message[..6], &message[6..]] {
+            compositor.write_all(part).unwrap();
+            read_events(queue.prepare_read().unwrap()).unwrap();
+        }
+        drop(compositor);
+        assert!(read_events(queue.prepare_read().unwrap()).is_err());
+    }
+}
