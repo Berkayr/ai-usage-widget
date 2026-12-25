@@ -1,7 +1,7 @@
 //! The first start: which providers to track, as `providers.js` asks it in the web widget.
 
 use quotacore::config;
-use quotacore::json::{Object, Value};
+use quotacore::json::Object;
 use quotacore::providers::PROVIDERS;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -58,20 +58,16 @@ fn choices(look: &Look) -> Vec<Choice> {
 }
 
 /// Until the user has chosen, the list takes the place of the cards, in the shape that has room for it.
-pub fn limit(settings: &mut Object, snapshot: &mut Object) -> bool {
+pub fn is_open() -> bool {
     // A damaged file is not a first start.
-    let is_open = config::load().is_ok_and(|config| !config.initialized);
-    if is_open {
-        *snapshot = Object::new();
-        settings.set("shape", "portrait");
-        // Without this, compact-strip stays a strip.
-        settings.set("stripLayoutVersion", 1);
-        settings.set("sizeMode", "fixed");
-        for key in ["quoteEnabled", "showExtraWindows", "historyEnabled"] {
-            settings.set(key, Value::Bool(false));
-        }
-    }
-    is_open
+    config::load().is_ok_and(|config| !config.initialized)
+}
+
+/// The settings in which the list has room.
+pub fn limited(settings: &Object) -> Object {
+    // Without the version, compact-strip stays a strip.
+    let limited = settings.clone().with("shape", "portrait").with("stripLayoutVersion", 1).with("sizeMode", "fixed");
+    ["quoteEnabled", "showExtraWindows", "historyEnabled"].iter().fold(limited, |all, key| all.with(key, false))
 }
 
 /// Keeps what is already checked in an open list.

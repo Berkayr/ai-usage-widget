@@ -109,6 +109,8 @@ pub struct State {
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     snapshot: Object,
+    /// The settings as they are in the file, and as the widget shows them.
+    saved: Object,
     settings: Object,
     place: Place,
     /// The part of the monitor that panels leave free; None until the compositor told.
@@ -208,6 +210,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         pointer: None,
         keyboard: None,
         snapshot: Object::new(),
+        saved: Object::new(),
         settings: Object::new(),
         place: Place::default(),
         area: None,
@@ -325,17 +328,29 @@ fn read_events(guard: ReadEventsGuard) -> Result<(), WaylandError> {
     }
 }
 
+/// An unreadable file keeps what is on screen; a missing one is an empty one.
+fn read(path: &Path, last: &mut Object) {
+    match read_object(path) {
+        Ok(object) => *last = object,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => *last = Object::new(),
+        Err(error) => eprintln!("ai-usage-native: {}: {error}", path.display()),
+    }
+}
+
+/// Reads the file into `saved` and returns what the widget shows of it.
+fn read_settings(path: &Path, saved: &mut Object, is_asking: bool) -> Object {
+    read(path, saved);
+    if is_asking { consent::limited(saved) } else { saved.clone() }
+}
+
 impl State {
     fn load(&mut self) {
-        // An unreadable file keeps what is on screen; a missing one is an empty one.
-        let read = |path: &Path, last: &mut Object| match read_object(path) {
-            Ok(object) => *last = object,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => *last = Object::new(),
-            Err(error) => eprintln!("ai-usage-native: {}: {error}", path.display()),
-        };
-        read(&desktop_settings_path(), &mut self.settings);
+        let is_asking = consent::is_open();
+        self.settings = read_settings(&desktop_settings_path(), &mut self.saved, is_asking);
         read(&data_path("snapshot.json"), &mut self.snapshot);
-        let is_asking = consent::limit(&mut self.settings, &mut self.snapshot);
+        if is_asking {
+            self.snapshot = Object::new();
+        }
         self.desktop = desktop::ask();
         let now = Stamp::now();
         let look = Look::of(&self.settings, &self.desktop);
@@ -479,7 +494,7 @@ impl State {
         let Some(shell) = self.windows.as_ref().filter(|_| self.settings_window.is_none()) else { return };
         let surface = self.compositor.create_surface(&self.handle);
         let window = shell.create_window(surface, WindowDecorations::RequestServer, &self.handle);
-        match SettingsWindow::new(window, &self.settings, &self.newest) {
+        match SettingsWindow::new(window, &self.saved, &self.newest) {
             Ok(window) => self.settings_window = Some(window),
             Err(error) => eprintln!("ai-usage-native: the settings did not open: {error}"),
         }
@@ -489,7 +504,7 @@ impl State {
     fn update_settings_window(&mut self) {
         let names = self.monitors().into_iter().map(|monitor| monitor.name).collect();
         if let Some(window) = &mut self.settings_window {
-            window.update(&self.snapshot, &self.settings, &self.desktop, names);
+            window.update(&self.snapshot, &self.saved, &self.desktop, names);
         }
     }
 
@@ -497,7 +512,7 @@ impl State {
         if self.wants_settings.take() {
             self.open_settings();
         }
-        if self.settings_window.as_mut().is_some_and(|window| window.answer(&self.snapshot, &self.settings)) {
+        if self.settings_window.as_mut().is_some_and(|window| window.answer(&self.snapshot, &self.saved)) {
             self.load();
         }
     }
@@ -813,6 +828,31 @@ mod tests {
     use std::os::unix::net::UnixStream;
 
     use super::*;
+
+    #[test]
+    fn the_provider_list_never_ends_up_in_the_settings() {
+        let path = std::env::temp_dir().join(format!("ai-usage-first-start-{}.json", std::process::id()));
+        let original = r#"{"shape":"circle","sizeMode":"auto","quoteEnabled":true}"#;
+        std::fs::write(&path, original).unwrap();
+        let mut saved = Object::new();
+        let shown = read_settings(&path, &mut saved, true);
+        assert_eq!((shown.text("shape"), shown.text("sizeMode")), (Some("portrait"), Some("fixed")));
+
+        // The settings window changes two values and undoes them.
+        let edits = vec![("shape", "square".into()), ("historyEnabled", true.into())];
+        crate::settings::save(&path, edits).unwrap();
+        crate::settings::restore(&path, &saved, &["shape", "historyEnabled"].into()).unwrap();
+        let mut undone = Object::new();
+        read(&path, &mut undone);
+        assert_eq!(undone.text("shape"), Some("circle"));
+        assert!(!undone.contains("historyEnabled"));
+
+        // The list closes while the file cannot be read.
+        std::fs::write(&path, "{ broken").unwrap();
+        let shown = read_settings(&path, &mut saved, false);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((shown.text("shape"), shown.field("quoteEnabled").is_true()), (Some("circle"), true));
+    }
 
     #[test]
     fn half_a_message_does_not_end_the_widget() {
