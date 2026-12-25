@@ -509,7 +509,12 @@ fn parse_settings(data: &[u8]) -> Settings {
 fn encode_settings(settings: &Settings, saved: &[u8]) -> serde_json::Result<Vec<u8>> {
     let mut value = serde_json::to_value(settings)?;
     if let Ok(raw) = serde_json::from_slice::<Value>(saved) {
-        let known = serde_json::to_value(parse_settings(saved))?;
+        let loaded = parse_settings(saved);
+        // The user never saw a rejected list, so an empty one here is not a deletion.
+        if loaded.palette_load_error.is_some() && settings.user_palettes.is_empty() {
+            value["userPalettes"] = raw["userPalettes"].clone();
+        }
+        let known = serde_json::to_value(loaded)?;
         preserve_unknown_settings(&raw, &known, &mut value, "");
     }
     serde_json::to_vec_pretty(&value)
@@ -1252,6 +1257,16 @@ mod settings_recovery_tests {
         assert_eq!(settings.provider_colors.get("claude").map(String::as_str), Some("#b85d40"));
         assert_eq!(settings.provider_colors.len(), 1);
         assert_eq!(settings.strip_layout_version, 1);
+    }
+    #[test]
+    fn saving_keeps_palettes_that_could_not_be_loaded() {
+        let saved = br#"{"theme":"terminal","userPalettes":[{"id":"user-x","name":"x"}]}"#;
+        let mut settings = parse_settings(saved);
+        assert!(settings.palette_load_error.is_some());
+        settings.theme = "system".into();
+        let value: Value = serde_json::from_slice(&encode_settings(&settings, saved).unwrap()).unwrap();
+        assert_eq!(value["theme"], "system");
+        assert_eq!(value["userPalettes"], json!([{"id":"user-x","name":"x"}]));
     }
 }
 
