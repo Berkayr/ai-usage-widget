@@ -122,6 +122,16 @@ pub fn load_or_default() -> Config {
     load().unwrap_or_else(|_| Config::normalize(&Object::new()))
 }
 
+/// Track these providers and no others.
+pub fn choose(ids: &[impl AsRef<str>]) -> io::Result<()> {
+    edit(|config| {
+        for provider in &mut config.providers {
+            provider.enabled = ids.iter().any(|id| id.as_ref() == provider.id);
+        }
+        config.initialized = true;
+    })
+}
+
 pub fn edit(change: impl FnOnce(&mut Config)) -> io::Result<()> {
     let path = config_dir().join("config.json");
     let _lock = lock(&path)?;

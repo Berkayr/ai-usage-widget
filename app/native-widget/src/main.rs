@@ -5,6 +5,7 @@
 mod blocks;
 mod blur;
 mod canvas;
+mod consent;
 mod curtain;
 mod custom;
 mod desktop;

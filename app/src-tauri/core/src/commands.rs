@@ -291,18 +291,13 @@ pub fn run_doctor(args: &Args) -> Outcome {
 }
 
 fn edit_config(change: impl FnOnce(&mut config::Config)) -> Outcome {
-    config::edit(change).map(|()| 0).or_else(|_| {
-        eprintln!("Unable to update provider configuration.");
-        Ok(2)
-    })
+    saved(config::edit(change))
 }
 
-fn enable(selected: &[&str]) -> Outcome {
-    edit_config(|config| {
-        for provider in &mut config.providers {
-            provider.enabled = selected.contains(&provider.id.as_str());
-        }
-        config.initialized = true;
+fn saved(result: io::Result<()>) -> Outcome {
+    result.map(|()| 0).or_else(|_| {
+        eprintln!("Unable to update provider configuration.");
+        Ok(2)
     })
 }
 
@@ -321,14 +316,14 @@ pub fn run_init(_: &Args) -> Outcome {
             selected.push(meta.id);
         }
     }
-    enable(&selected)
+    saved(config::choose(&selected))
 }
 
 pub fn run_configure(args: &Args) -> Outcome {
     for provider in &args.words {
         check_provider("providers", provider)?;
     }
-    enable(&args.words.iter().map(String::as_str).collect::<Vec<_>>())
+    saved(config::choose(&args.words))
 }
 
 fn switch(args: &Args) -> Result<bool, Stop> {

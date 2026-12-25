@@ -1,0 +1,82 @@
+import { Label, Theme } from "theme.slint";
+import { Logo, Shape } from "card.slint";
+import { Button } from "quote.slint";
+
+export struct Choice {
+    id: string,
+    name: string,
+    logo: [Shape],
+    // What the provider reads and connects to.
+    description: string,
+    setup: string,
+    is-on: bool,
+}
+
+component Words inherits Text {
+    color: Theme.chrome;
+    font-size: max(12px, Theme.small);
+    wrap: word-wrap;
+}
+
+component ChoiceRow inherits Rectangle {
+    in property <Choice> choice;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-label: root.choice.name;
+    accessible-description: root.choice.description;
+    accessible-checkable: true;
+    accessible-checked: root.choice.is-on;
+    accessible-action-default => { root.toggled(); }
+    HorizontalLayout {
+        spacing: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: Theme.is-prompt || Theme.is-brutal ? 0px : 3px;
+                border-width: Theme.hair;
+                border-color: touch.has-hover ? Theme.chrome : Theme.chrome-muted;
+                background: root.choice.is-on ? Theme.chrome : transparent;
+                if root.choice.is-on: Path { width: 10px; height: 10px; viewbox-width: 10; viewbox-height: 10; commands: "M 1.5 5 L 4 7.5 L 8.5 2.5"; stroke: Theme.solid; stroke-width: 1.8px; }
+            }
+        }
+        VerticalLayout { alignment: start; Logo { shapes: root.choice.logo; size: 17.3px; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Words { text: root.choice.name; font-weight: 700; }
+            Words { text: root.choice.description; color: Theme.chrome-muted; }
+            if root.choice.setup != "": Words { text: root.choice.setup; color: Theme.chrome-muted; }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
+
+export component ConsentView inherits VerticalLayout {
+    in property <[Choice]> choices;
+    in property <string> note;
+    callback save-choices();
+    padding-top: 8px;
+    padding-bottom: 10px;
+    spacing: 6px;
+    Words { text: "Choose what to track to get started"; font-size: 16px; font-weight: 700; }
+    Words { text: "Select the tools you have set up. You can add providers later in the Settings of the web widget (ai-usage --web)."; color: Theme.chrome-muted; }
+    Flickable {
+        vertical-stretch: 1;
+        interactive: false;
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            alignment: start;
+            padding-right: 4px;
+            for choice in root.choices: ChoiceRow {
+                choice: choice;
+                toggled => { choice.is-on = !choice.is-on; }
+            }
+        }
+    }
+    HorizontalLayout { alignment: start; Button { height: 32px; text: "Start"; clicked => { root.save-choices(); } } }
+    if root.note != "": Words { text: root.note; accessible-role: text; accessible-label: root.note; }
+}

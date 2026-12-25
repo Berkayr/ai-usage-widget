@@ -89,7 +89,8 @@ or the GPU. It is a separate Cargo workspace. The Linux packages carry it as
 ai-usage --native   # this start only; --web does the opposite
 ```
 
-Choose the providers in the web widget first; the native one cannot. To keep the
+At the first start it asks which providers to track, as the web widget does; a
+later change of that choice needs the web widget. To keep the
 native widget, also for the start at login, add `"nativeWidget": true` to
 `settings.json`. The app then becomes the native widget before it loads WebKit, and
 that collects the quota data itself. Without Wayland the web widget opens. Only one
@@ -168,5 +169,5 @@ royalty-free license or a commercial one. The packages use the
 which asks for the Slint attribution badge on a public page where visitors easily
 find it, or for the `AboutSlint` widget in the program. The badge is under
 **Install** in the README: keep it there while a package carries the native
-widget. That license excludes embedded systems. A distribution that accepts only free software licenses would have to
-ship the binary under GPL-3.0.
+widget. That license excludes embedded systems. A distribution that accepts only
+free software licenses would have to ship the binary under GPL-3.0.

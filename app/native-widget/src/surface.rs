@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use quotacore::json::{Object, Value};
-use quotacore::paths::{data_path, desktop_settings_path, home_dir, read_object};
+use quotacore::paths::{config_dir, data_path, desktop_settings_path, home_dir, read_object};
 use quotacore::time::Stamp;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -50,7 +50,9 @@ use crate::readout::Readout;
 use crate::settings_window::SettingsWindow;
 use crate::tray::{Action, Tray};
 use crate::watch::Watch;
-use crate::{Card, Outline, Theme, Widget, limits, model, placement, providers, service, settings, shape, sizing, style};
+use crate::{
+    Card, Outline, Theme, Widget, consent, limits, model, placement, providers, service, settings, shape, sizing, style,
+};
 
 /// The window Slint made last, for whoever creates a component.
 pub type Newest = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
@@ -189,6 +191,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         move || quotes.borrow().open_link()
     });
 
+    consent::connect(&widget);
     let history = history::connect(&widget);
     let cards = Rc::new(VecModel::default());
     widget.set_cards(ModelRc::from(cards.clone()));
@@ -232,6 +235,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         is_closed: false,
     };
     let snapshot_watch = Watch::new(&home_dir(), b"snapshot.json")?;
+    let choice_watch = Watch::new(&config_dir(), b"config.json")?;
     let settings_path = desktop_settings_path();
     let settings_watch = Watch::new(settings_path.parent().unwrap_or(Path::new("/")), b"settings.json")?;
     state.load();
@@ -267,7 +271,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let wait = slint::platform::duration_until_next_timer_update().map_or(wait, |next| next.min(wait));
         let (is_readable, is_changed, is_called, is_idle) = {
             let fd = guard.connection_fd();
-            let mut fds: Vec<PollFd> = [fd.as_fd(), snapshot_watch.as_fd(), settings_watch.as_fd()]
+            let mut fds: Vec<PollFd> = [fd.as_fd(), snapshot_watch.as_fd(), settings_watch.as_fd(), choice_watch.as_fd()]
                 .map(|fd| PollFd::from_borrowed_fd(fd, PollFlags::IN))
                 .into();
             fds.extend(state.tray.as_ref().map(|tray| PollFd::new(tray, PollFlags::IN)));
@@ -278,8 +282,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             };
             (
                 !fds[0].revents().is_empty(),
-                !fds[1].revents().is_empty() || !fds[2].revents().is_empty(),
-                fds.get(3).is_some_and(|fd| !fd.revents().is_empty()),
+                fds[1..4].iter().any(|fd| !fd.revents().is_empty()),
+                fds.get(4).is_some_and(|fd| !fd.revents().is_empty()),
                 ready == 0,
             )
         };
@@ -302,8 +306,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if is_quote_changed {
             state.update_quote();
         }
-        // Both are read, so that neither stays ready.
-        let is_changed = is_changed && (snapshot_watch.take_change() | settings_watch.take_change());
+        // All are read, so that none stays ready.
+        let is_changed = is_changed && (snapshot_watch.take_change() | settings_watch.take_change() | choice_watch.take_change());
         let is_changed = is_changed | state.history.borrow_mut().take_change();
         if is_changed || is_finished || (is_idle && !is_busy) {
             state.load();
@@ -322,10 +326,12 @@ impl State {
         };
         read(&desktop_settings_path(), &mut self.settings);
         read(&data_path("snapshot.json"), &mut self.snapshot);
+        let is_asking = consent::limit(&mut self.settings, &mut self.snapshot);
         self.desktop = desktop::ask();
         let now = Stamp::now();
         let look = Look::of(&self.settings, &self.desktop);
         look.apply(&self.widget.global::<Theme>());
+        consent::show(&self.widget, is_asking, &look);
         self.update_cards(&look, now);
         self.look = look.surface;
         self.look.radius = shape::radius(shape::of(&self.settings)).unwrap_or(self.look.radius);
@@ -547,7 +553,9 @@ impl State {
         let (Some(canvas), Some(area)) = (&mut self.canvas, self.area) else { return };
         let margin = placement::margin(&self.settings);
         let most = (area.0 as f32 - 2.0 * margin as f32, area.1 as f32 - 2.0 * margin as f32);
-        let count = self.cards.row_count().max(self.widget.get_shaped_cards().row_count());
+        let is_asking = self.widget.get_choices().row_count() > 0;
+        let count =
+            if is_asking { consent::ROOM } else { self.cards.row_count().max(self.widget.get_shaped_cards().row_count()) };
         let zoom = sizing::scale(&self.settings, count, self.widget.get_history_height(), most);
         let theme = self.widget.global::<Theme>();
         // Text stays legible: 11 pixels, or 9 when the widget is made very small.

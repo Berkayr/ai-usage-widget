@@ -5,6 +5,7 @@ import { Dashes, Label, Theme } from "theme.slint";
 import { Block, HistoryPanel, Panel } from "history.slint";
 import { QuoteCard, QuoteSection, QuoteDialog } from "quote.slint";
 import { Dial } from "dial.slint";
+import { Choice, ConsentView } from "consent.slint";
 import { ShapedView, WidgetShape } from "shaped.slint";
 
 component MenuRow inherits Rectangle {
@@ -29,6 +30,11 @@ export component Widget inherits Window {
     property <bool> is-portrait: root.shape == WidgetShape.portrait;
     property <bool> is-silhouette: root.shape == WidgetShape.circle || root.shape == WidgetShape.pill;
     in property <[Card]> cards;
+    // What the first start offers instead of the cards; empty once the user has chosen.
+    in property <[Choice]> choices;
+    in property <string> consent-note;
+    callback save-choices();
+    property <bool> is-asking: root.choices.length > 0;
     in property <string> status;
     in property <bool> refreshing;
     // How many blocks or dots a meter has.
@@ -87,7 +93,7 @@ export component Widget inherits Window {
     property <length> footer-height: Theme.is-banded ? 24.5px : Theme.is-brutal ? 26.5px : Theme.has-footer || root.limits-label != "" ? 26px : 0px;
     property <length> header-gap: Theme.is-table ? 2px : Theme.is-banded ? 6.1px : Theme.is-airy ? 4px : 0px;
     // The surface follows this height; a taller list scrolls.
-    out property <length> content-height: !root.is-portrait ? max(root.has-panel ? 560px : 0px, root.shaped-height) : max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height + root.limits-height);
+    out property <length> content-height: !root.is-portrait ? max(root.has-panel ? 560px : 0px, root.shaped-height) : root.is-asking ? 746px : max(root.has-panel ? 560px : 0px, root.rest-height + list.preferred-height + root.limits-height);
     background: transparent;
     default-font-family: Theme.font;
     // Measured before the window has a size.
@@ -175,15 +181,22 @@ export component Widget inherits Window {
             alignment: start;
             Label { text: root.history-total; color: Theme.chrome-muted; min-height: 1.5 * self.font-size; overflow: elide; }
         }
-        Flickable {
+        if root.is-asking: ConsentView {
             vertical-stretch: 1;
+            choices: root.choices;
+            note: root.consent-note;
+            save-choices => { root.save-choices(); }
+        }
+        Flickable {
+            visible: !root.is-asking;
+            vertical-stretch: root.is-asking ? 0 : 1;
             interactive: false;
             content-height: list.preferred-height;
             list := VerticalLayout {
                 alignment: start;
                 spacing: 10px;
                 padding-bottom: 10px;
-                if root.cards.length == 0: Label { text: "NO ACTIVE PROVIDERS"; color: Theme.chrome-muted; font-size: 13px; horizontal-alignment: center; min-height: 200px; }
+                if root.cards.length == 0 && !root.is-asking: Label { text: "NO ACTIVE PROVIDERS"; color: Theme.chrome-muted; font-size: 13px; horizontal-alignment: center; min-height: 200px; }
                 for card in root.cards: ProviderCard {
                     card: card;
                     share: root.cards-height * card.weight / root.total-weight;
