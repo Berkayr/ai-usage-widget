@@ -16,7 +16,7 @@ use quotacore::time::Stamp;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, update_timers_and_animations};
-use slint::{ComponentHandle, Model, ModelRc, PlatformError, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, PlatformError, VecModel};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::backend::{ReadEventsGuard, WaylandError};
@@ -125,8 +125,7 @@ pub struct State {
     cards: Rc<VecModel<Card>>,
     history: Rc<RefCell<History>>,
     quotes: Rc<RefCell<Quotes>>,
-    /// The text and the smallest size that the quote was fitted to.
-    fitted_quote: (SharedString, f32),
+    fitted_quote: quote::Fitted,
     window: Rc<MinimalSoftwareWindow>,
     widget: Widget,
     /// None while the widget is hidden.
@@ -606,10 +605,8 @@ impl State {
         // Text stays legible: 11 pixels, or 9 when the widget is made very small.
         let floor = if zoom >= 0.8499 { 11.0 } else { 9.0 };
         theme.set_small((floor / zoom).clamp(11.0, 14.0));
-        let quote = (self.widget.get_quote().text, 11.0f32.max(floor / zoom));
-        if self.widget.get_has_quote() && quote != self.fitted_quote {
-            quote::fit(&self.widget, quote.1);
-            self.fitted_quote = quote;
+        if self.widget.get_has_quote() {
+            quote::fit(&self.widget, 11.0f32.max(floor / zoom), &mut self.fitted_quote);
         }
         limits::find_room(&self.widget, zoom, most.1);
         let height = (self.widget.get_content_height() * zoom).min(most.1).max(1.0);

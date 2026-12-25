@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use quotacore::json::{Object, Value};
 use quotacore::quote::daily_quote;
 use quotacore::time::{Day, Stamp};
+use slint::SharedString;
 
 use crate::desktop::open_page;
 use crate::{QuoteCard, Widget, WidgetShape, shape};
@@ -130,8 +131,16 @@ impl Quotes {
     }
 }
 
+/// The text, the smallest size and the shape that the quote was fitted to.
+pub type Fitted = (SharedString, f32, WidgetShape);
+
 /// The largest size at which the whole quote fits, or the smallest legible one.
-pub fn fit(widget: &Widget, smallest: f32) {
+pub fn fit(widget: &Widget, smallest: f32, last: &mut Fitted) {
+    let wanted = (widget.get_quote().text, smallest, widget.get_shape());
+    if *last == wanted {
+        return;
+    }
+    *last = wanted;
     let largest: f32 = match widget.get_shape() {
         WidgetShape::Square => 11.0,
         WidgetShape::Circle => 12.0,
@@ -149,6 +158,8 @@ pub fn fit(widget: &Widget, smallest: f32) {
 mod tests {
     use super::*;
     use quotacore::json::parse;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, PlatformError, WindowAdapter};
 
     fn answer(_: &str) -> io::Result<Object> {
         let text = r#"{"status":"ok","cards":[
@@ -187,6 +198,33 @@ mod tests {
         assert_eq!((card.text.as_str(), card.has_link, card.has_others), ("Two", false, false));
         quotes.step(1);
         assert_eq!(quotes.card(&Object::new()).text, "One");
+    }
+
+    struct Screen(std::rc::Rc<MinimalSoftwareWindow>);
+
+    impl Platform for Screen {
+        fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn a_new_shape_fits_the_quote_again() {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        window.set_size(slint::PhysicalSize::new(340, 700));
+        slint::platform::set_platform(Box::new(Screen(window))).unwrap();
+        let widget = Widget::new().unwrap();
+        widget.set_has_quote(true);
+        widget.set_quote(QuoteCard { text: "One".into(), ..QuoteCard::default() });
+        let mut last = Fitted::default();
+        let mut size = |shape| {
+            widget.set_shape(shape);
+            fit(&widget, 11.0, &mut last);
+            widget.get_quote_size()
+        };
+        assert_eq!(size(WidgetShape::Portrait), 18.0);
+        assert_eq!(size(WidgetShape::Square), 11.0);
+        assert_eq!(size(WidgetShape::Portrait), 18.0);
     }
 
     #[test]
