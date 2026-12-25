@@ -201,6 +201,9 @@ fn initialize_layer(window: &tauri::WebviewWindow, gtk: &gtk::ApplicationWindow,
                     init.unwrap()(gtk.upcast_ref::<gtk::Window>().to_glib_none().0);
                     SHELL.with(|slot| *slot.borrow_mut()=Some(lib));
                     LAYER.lock().unwrap_or_else(|e| e.into_inner()).insert(window.label().into(), true);
+                } else {
+                    // Asking for support left a GTK handler in the library, so it must stay loaded.
+                    std::mem::forget(lib);
                 }
             }
         }
