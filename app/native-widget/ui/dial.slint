@@ -1,8 +1,8 @@
 import { Label, ServiceBadge, Theme } from "theme.slint";
 import { GearButton, HistoryButton } from "header.slint";
 import { LimitsButton } from "limits.slint";
+import { Logo, Shape } from "card.slint";
 import { QuoteCard } from "quote.slint";
-import { Card } from "card.slint";
 
 export enum DialCap { round, butt, square }
 
@@ -21,9 +21,15 @@ export struct DialRing {
     label-y: float,
 }
 
+// A provider whose service reports a problem.
+export struct DialService { id: string, name: string, logo: [Shape] }
+
 // The middle of the circle, and a ring for each provider or for each quota of a single one.
 export struct Dial {
     rings: [DialRing],
+    services: [DialService],
+    // All their names, to measure.
+    service-names: string,
     line-width: length,
     cap: DialCap,
     // A dashed circle around the text, for one theme.
@@ -48,7 +54,6 @@ component Line inherits Path {
 
 export component DialView inherits Rectangle {
     in property <Dial> dial;
-    in property <[Card]> cards;
     in property <bool> has-limits;
     in property <bool> has-quote;
     in property <QuoteCard> quote;
@@ -68,6 +73,8 @@ export component DialView inherits Rectangle {
     property <length> shift: root.has-toggle ? 18px : 0px;
     // The device theme needs the light of its screen for dark text.
     property <color> tone: Theme.chrome;
+    // Logos stand for the names where the circle is too narrow for them.
+    property <bool> has-service-names: names-measure.preferred-width + root.dial.services.length * 3px < 216px;
     // Without the labels when they would hide the rings.
     property <bool> has-labels: Theme.small < 13.8px;
     if root.dial.core != "": Rectangle {
@@ -147,22 +154,43 @@ export component DialView inherits Rectangle {
         Label { text: "Wikiquote · CC BY-SA"; color: root.tone; horizontal-alignment: center; overflow: elide; }
     }
     if root.is-quote: TouchArea { x: 23% * parent.width; y: 82px; width: 54%; height: 166px; clicked => { root.open-quote(); } }
-    if root.has-quote: LimitsButton {
+    toggle := LimitsButton {
+        visible: root.has-quote;
         y: 251px;
         height: 24px;
         text: root.is-quote ? "Usage" : "Quote";
         clicked => { root.shows-quote = !root.shows-quote; }
     }
-    HorizontalLayout {
+    names-measure := Text { visible: false; text: root.dial.service-names + " degraded"; font-size: Theme.small; font-weight: Theme.text-weight; }
+    services := Rectangle {
+        visible: root.dial.services.length > 0;
         y: 277px;
+        width: names.preferred-width + 8px;
         height: 1.4 * Theme.small;
-        alignment: center;
-        spacing: 8px;
-        for card in root.cards: HorizontalLayout {
-            if card.service != "": ServiceBadge { provider: card.name; tone: root.tone; background: Theme.solid; clicked => { root.open-status(card.service); } }
+        border-radius: Theme.is-prompt || Theme.is-brutal ? 0px : 4px;
+        background: Theme.is-device ? Theme.card : Theme.solid;
+        names := HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            for service in root.has-service-names ? root.dial.services : []: ServiceBadge {
+                provider: service.name;
+                text: service.name;
+                tone: Theme.is-device ? Theme.text : root.tone;
+                clicked => { root.open-status(service.id); }
+            }
+            for service in root.has-service-names ? [] : root.dial.services: Rectangle {
+                width: 1.3 * Theme.small;
+                accessible-role: button;
+                accessible-label: service.name + ": Service degraded. Open status page";
+                accessible-action-default => { root.open-status(service.id); }
+                Logo { shapes: service.logo; size: parent.width; }
+                TouchArea { mouse-cursor: pointer; clicked => { root.open-status(service.id); } }
+            }
+            Text { text: "degraded"; color: Theme.is-device ? Theme.text : root.tone; vertical-alignment: root.has-service-names ? top : center; font-size: Theme.small; font-weight: Theme.text-weight; }
         }
     }
-    if root.has-limits: LimitsButton {
+    limits := LimitsButton {
+        visible: root.has-limits;
         y: 298px;
         height: 24px;
         text: "All limits";

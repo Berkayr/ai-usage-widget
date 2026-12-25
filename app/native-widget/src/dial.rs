@@ -8,7 +8,7 @@ use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::model::place;
 use crate::providers::featured;
-use crate::{Card, Dial, DialCap, DialRing, Row};
+use crate::{Card, Dial, DialCap, DialRing, DialService, Row};
 
 const CENTER: f32 = 170.0;
 
@@ -148,7 +148,12 @@ pub fn dial(providers: &[Object], cards: &[Card], settings: &Object) -> Dial {
         _ => SharedString::new(),
     };
     let rings = ModelRc::new(VecModel::from(rings(providers, cards, settings)));
-    let base = Dial { rings, line_width: width, cap, core, ..Dial::default() };
+    let degraded = cards.iter().filter(|card| !card.service.is_empty());
+    let services: Vec<_> =
+        degraded.map(|card| DialService { id: card.service.clone(), name: card.name.clone(), logo: card.logo.clone() }).collect();
+    let service_names = services.iter().map(|service| service.name.as_str()).collect::<Vec<_>>().join(" ").into();
+    let services = ModelRc::new(VecModel::from(services));
+    let base = Dial { rings, services, service_names, line_width: width, cap, core, ..Dial::default() };
     let words = |name: &str, other: &str| Dial { value: "—".into(), name: name.into(), other: other.into(), ..base.clone() };
     if cards.is_empty() {
         return words("NO ACTIVE PROVIDERS", "Choose providers in Settings");
