@@ -62,6 +62,29 @@ test('Even-pace marker in rendered quota bars', async t => {
     });
   }
 
+  await t.test('circle hides only the marks its buttons would cut', async () => {
+    const {failures, shown, hidden} = await b.evaluate(`(async () => {
+      const api = window.__AI_USAGE_DEMO__, snapshot = ${JSON.stringify(snapshot)}, failures = [];
+      let shown = 0, hidden = 0;
+      for (const theme of ${JSON.stringify(themes)}) for (const pace of [0, 25, 45, 50, 75]) {
+        for (const window of snapshot.providers[0].windows) window.forecast.pace_expected = pace;
+        await api.setSettings({theme, shape: 'circle', showPaceMarker: true, showExtraWindows: true, quoteEnabled: true});
+        await api.setSnapshot(snapshot);
+        const buttons = [...document.querySelectorAll('.header button,.quote-toggle,.all-limits-trigger')].map(el => el.getBoundingClientRect());
+        for (const mark of document.querySelectorAll('.ring-pace-mark')) {
+          const m = mark.getBoundingClientRect();
+          const cut = buttons.some(r => m.right > r.left && m.left < r.right && m.bottom > r.top && m.top < r.bottom);
+          const visible = getComputedStyle(mark).visibility === 'visible';
+          if (visible === cut) failures.push(theme + '/' + pace + ': ' + (cut ? 'cut mark shown' : 'free mark hidden'));
+          visible ? shown++ : hidden++;
+        }
+      }
+      return {failures, shown, hidden};
+    })()`);
+    assert.equal(failures.length, 0, failures.join('\n'));
+    assert.ok(shown && hidden, `${shown} shown, ${hidden} hidden`);
+  });
+
   await t.test('disabled, unknown and stale forecasts omit markers', async () => {
     await b.cdp('Emulation.setEmulatedMedia', {features: []});
     const markers = () => b.evaluate(`document.querySelectorAll('${markerSelector},.ring-pace-mark').length`);

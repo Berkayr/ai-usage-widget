@@ -105,6 +105,15 @@ export function renderRound(root, snapshot, settings, now = Date.now(), noData =
   const badges = providers.map(p => serviceBadge(p, settings, now, label(p))).join('');
   root.innerHTML = `<div class="dial">${core}<svg class="dial-rings" style="stroke-width:${width};stroke-linecap:${style.cap}" viewBox="0 0 340 340" role="img" aria-label="${esc(description)}">${tracks.map((item,i)=>dialTrack(item,i,context)).join('')}</svg>${providers.length === 1 && balance(providers[0]) ? '' : arcLabels(tracks,color,settings)}${center(hero,providers.length,limitAt,now,noData,settings.localResetTime)}${badges ? `<div class="dial-services">${badges}</div>` : ''}</div>`;
 }
+// The buttons lie over the rings, and half a mark beside one would look like a flaw.
+export function hideCutPaceMarks(widget) {
+  const covers = [...widget.querySelectorAll('.header button,.dial-services>*,.quote-toggle,.all-limits-trigger')].map(el => el.getBoundingClientRect());
+  for (const mark of widget.querySelectorAll('.dial .ring-pace-mark')) {
+    const r = mark.getBoundingClientRect();
+    const cut = covers.some(c => r.right > c.left && r.left < c.right && r.bottom > c.top && r.top < c.bottom);
+    mark.style.visibility = cut ? 'hidden' : '';
+  }
+}
 const overlap = (a,b) => Math.abs(a.x-b.x)<46 && Math.abs(a.y-b.y)<22;
 function validLabel(candidate, placed) {
   if (Math.hypot(Math.abs(candidate.x)+22,Math.abs(candidate.y)+10)>160) return false;

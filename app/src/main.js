@@ -11,7 +11,7 @@ import { loadQuote, quoteActive, renderQuote, sampleQuote } from './quote.js';
 import './quote.css';
 import { providerIndex } from './themes/shared/identity.js';
 import { createRenderer } from './themes/shared/render.js';
-import { renderRound } from './themes/shared/round.js';
+import { hideCutPaceMarks, renderRound } from './themes/shared/round.js';
 import { forecastExpiresAt, windowForecast } from './themes/shared/forecast.js';
 import { effectiveSizeMode, normalizeSize, widgetWidth, widgetHeight, widgetProviders, fittedGeometry, selectedWorkArea, monitorFit, workAreaMonitor, historyHeight } from './sizing.js';
 import { repairHistorySeries, repairTextContrast } from './text-contrast.js';
@@ -433,7 +433,7 @@ function draw(snapshot, noData = false) {
     }
   });
 }
-const usageFit = observeUsageFit($('#providers'), fitHistoryPanel);
+const usageFit = observeUsageFit($('#providers'), providers => { fitHistoryPanel(providers); hideCutPaceMarks($('#widget')); });
 let nextResize, lastResize, resizing = false;
 async function resizeWidget() {
   if (resizing || disposed) return;
