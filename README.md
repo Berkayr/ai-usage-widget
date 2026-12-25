@@ -14,6 +14,8 @@
 
 On Windows x64, use the `with-python` setup EXE. Smart App Control can block the unsigned installer. On Linux x64, choose the deb, rpm or AppImage and use Python 3.10 or later. Open AI Usage, choose your providers, and select **Start**. [Install guide](docs/desktop-guide.md#install) · [Uninstall](docs/desktop-guide.md#uninstall) · [Platform matrix](docs/desktop-guide.md#platforms) · [Provider setup](docs/providers.md)
 
+<a href="https://slint.dev"><img src="docs/assets/made-with-slint.png" height="64" alt="Made with Slint"></a>
+
 ## Gallery
 
 The screenshots use fictional quota and history data.
@@ -54,4 +56,4 @@ Bug reports, fictional provider fixtures and desktop compatibility checks are we
 
 ## License
 
-AI Usage is [MIT licensed](LICENSE). Bundled fonts retain their [upstream licenses](app/src/fonts/README.md). Provider names identify compatible tools and do not imply affiliation.
+AI Usage is [MIT licensed](LICENSE). Bundled fonts retain their [upstream licenses](app/src/fonts/README.md). The native Linux widget uses [Slint](https://slint.dev) under its [royalty-free license](https://github.com/slint-ui/slint/blob/v1.19.0/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md); its badge is © SixtyFPS GmbH, [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/). Provider names identify compatible tools and do not imply affiliation.

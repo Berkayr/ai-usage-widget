@@ -163,8 +163,10 @@ It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11 and
 fractional scales without rounding are not covered.
 
 **License.** The source here is MIT. Slint is available under GPL-3.0, a
-royalty-free license or a commercial one. A distributed binary can use the
-royalty-free license when the download page shows the Slint attribution badge or
-the program shows the `AboutSlint` widget. That license excludes embedded
-systems. A distribution that accepts only free software licenses would have to
+royalty-free license or a commercial one. The packages use the
+[royalty-free license](https://github.com/slint-ui/slint/blob/v1.19.0/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md),
+which asks for the Slint attribution badge on a public page where visitors easily
+find it, or for the `AboutSlint` widget in the program. The badge is under
+**Install** in the README: keep it there while a package carries the native
+widget. That license excludes embedded systems. A distribution that accepts only free software licenses would have to
 ship the binary under GPL-3.0.

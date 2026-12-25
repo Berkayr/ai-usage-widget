@@ -15,7 +15,7 @@ bytemuck = { version = "1", features = ["derive"] }
 quotacore = { path = "../src-tauri/core" }
 roxmltree = "0.21"
 rustix = { version = "1", features = ["event", "fs"] }
-# Slint is not MIT: see "Native widget" in docs/architecture.md before distributing a binary.
+# Slint is not MIT: see "Native widget" in docs/architecture.md before distributing a binary, and keep the badge in README.md.
 slint = { version = "1.19", default-features = false, features = ["compat-1-2", "renderer-software", "software-renderer-path", "software-renderer-systemfonts", "std"] }
 smithay-client-toolkit = { version = "0.20", default-features = false }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
