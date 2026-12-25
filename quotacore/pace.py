@@ -7,6 +7,8 @@ from typing import Any
 
 from .numbers import MAX_WINDOW_MINUTES, number
 
+# Providers report the same reset a little differently each time.
+RESET_JITTER = timedelta(seconds=60)
 DEFAULT_CEILINGS = {"codex": 90.0, "gemini": 100.0, "claude": 90.0}
 
 
@@ -157,7 +159,7 @@ def reset_events(current: dict[str, Any], previous: dict[str, Any] | None) -> li
     for key, window in _reset_windows(current):
         prior = old.get(key, {})
         old_reset, new_reset = _date(prior.get("resets_at")), _date(window.get("resets_at"))
-        if old_reset and new_reset and new_reset > old_reset:
+        if old_reset and new_reset and new_reset - old_reset > RESET_JITTER:
             ceiling, used = number(prior.get("ceiling", 90)), number(prior.get("used", 0))
             if ceiling is None or used is None or not isfinite(ceiling - used):
                 continue

@@ -13,6 +13,8 @@ use std::path::Path;
 
 const MAX_LOG_BYTES: usize = 1024 * 1024;
 const MAX_LOG_AGE: f64 = 30.0 * 86400.0;
+/// Providers report the same reset a little differently each time.
+const RESET_JITTER: f64 = 60.0;
 
 #[derive(Default)]
 pub struct Options {
@@ -148,7 +150,9 @@ fn reset_events(current: &Value, previous: &Value) -> Vec<Object> {
         let resets = date(prior.field("resets_at")).zip(date(window.field("resets_at")));
         let amount = |field, missing: f64| prior.get(field).map_or(Some(missing), number);
         let unused = amount("ceiling", 90.0).zip(amount("used", 0.0)).map(|(ceiling, used)| ceiling - used);
-        if let Some(unused) = unused.filter(|unused| unused.is_finite() && resets.is_some_and(|(old, new)| new > old)) {
+        if let Some(unused) =
+            unused.filter(|unused| unused.is_finite() && resets.is_some_and(|(old, new)| new.since(old) > RESET_JITTER))
+        {
             events.push(obj! {
                 "event" => "reset", "provider" => key.0, "window" => key.1, "last_used_percent" => prior.field("used"),
                 "unused" => round_to(unused, 2), "resets_at" => prior.field("resets_at"),
@@ -286,4 +290,21 @@ pub fn render_table(report: &Object) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reset_time_that_jitters_is_not_a_reset() {
+        let reported = |reset: &str| {
+            let window = obj! { "id" => "five_hour", "used" => 40, "ceiling" => 90, "resets_at" => reset };
+            Value::from(obj! { "providers" => vec![obj! { "id" => "claude", "windows" => vec![window] }] })
+        };
+        let old = reported("2026-07-16T15:00:00.120000+00:00");
+        assert_eq!(reset_events(&reported("2026-07-16T15:00:00.480000+00:00"), &old).len(), 0);
+        assert_eq!(reset_events(&reported("2026-07-16T15:01:00+00:00"), &old).len(), 0);
+        assert_eq!(reset_events(&reported("2026-07-16T20:00:00+00:00"), &old).len(), 1);
+    }
 }

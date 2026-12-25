@@ -200,6 +200,16 @@ class PaceTests(unittest.TestCase):
         self.assertEqual(event["last_used_percent"], 20)
         self.assertEqual(event["unused"], 70)
 
+    def test_reset_time_jitter_is_not_a_reset(self):
+        def reported(reset):
+            window = {"id": "five_hour", "used": 40, "ceiling": 90, "resets_at": reset}
+            return {"providers": [{"id": "claude", "windows": [window]}]}
+
+        old = reported("2026-07-16T15:00:00.120000+00:00")
+        self.assertEqual(reset_events(reported("2026-07-16T15:00:00.480000+00:00"), old), [])
+        self.assertEqual(reset_events(reported("2026-07-16T15:01:00+00:00"), old), [])
+        self.assertEqual(len(reset_events(reported("2026-07-16T20:00:00+00:00"), old)), 1)
+
     def test_corrupt_reset_history_does_not_hide_other_events(self):
         old = calculate_pace(fixture(20), now=NOW)
         current = calculate_pace(fixture(3, elapsed=0), now=NOW)
