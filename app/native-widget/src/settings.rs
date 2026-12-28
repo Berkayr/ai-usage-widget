@@ -21,6 +21,8 @@ pub type Edit = (&'static str, Value);
 pub enum Control {
     /// Only text to read.
     Note,
+    /// A button that sends a test notification and changes no setting.
+    SendTest,
     /// On or off, and what a click writes.
     Toggle(bool, Vec<Edit>),
     /// Labels with what they write; the current one can be a value this window does not offer.
@@ -448,6 +450,7 @@ pub fn fields(section: usize, snapshot: &Object, settings: &Object, monitors: &[
         ]
         .into_iter()
         .chain(custom::quiet_hours(settings))
+        .chain([Field { label: "Send test notification".into(), control: Control::SendTest }])
         .collect(),
     }
 }
@@ -546,5 +549,12 @@ mod tests {
         };
         assert_eq!(current(0, "Theme"), "someday (shown as System)");
         assert_eq!((current(1, "Position"), current(1, "Size")), ("Free".into(), "3/4 of the screen".into()));
+    }
+
+    #[test]
+    fn a_test_notification_changes_no_setting() {
+        for settings in ["{}", r#"{"notifications":{"enabled":true}}"#] {
+            assert!(press(&object(settings), 6, "Send test notification", Input::Toggle).is_empty());
+        }
     }
 }

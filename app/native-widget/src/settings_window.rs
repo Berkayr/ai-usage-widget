@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::rc::Rc;
+use std::thread::JoinHandle;
 
 use quotacore::json::Object;
 use quotacore::paths::desktop_settings_path;
@@ -36,6 +37,8 @@ pub struct SettingsWindow {
     opened: Object,
     changed: BTreeSet<&'static str>,
     monitors: Vec<String>,
+    /// Sends the test notification; true once the desktop took it.
+    test: Option<JoinHandle<bool>>,
 }
 
 impl SettingsWindow {
@@ -77,6 +80,7 @@ impl SettingsWindow {
             opened: settings.clone(),
             changed: BTreeSet::new(),
             monitors: Vec::new(),
+            test: None,
         })
     }
 
@@ -110,6 +114,10 @@ impl SettingsWindow {
                     let field = settings::fields(self.view.get_section() as usize, snapshot, settings, &self.monitors)
                         .into_iter()
                         .nth(row);
+                    if field.as_ref().is_some_and(|field| matches!(field.control, Control::SendTest)) {
+                        self.send_test();
+                        continue;
+                    }
                     let edits = field.map(|field| field.edits(input)).unwrap_or_default();
                     let keys: Vec<_> = edits.iter().map(|(key, _)| *key).collect();
                     let result = settings::save(&desktop_settings_path(), edits);
@@ -125,6 +133,27 @@ impl SettingsWindow {
         is_pressed
     }
 
+    fn send_test(&mut self) {
+        if self.test.is_none() {
+            let arguments = ["notify", "--test", "--desktop-only"].map(String::from);
+            // The desktop can take seconds to answer.
+            self.test = Some(std::thread::spawn(move || quotacore::cli::embed(&arguments, Vec::new()).0 == 0));
+            self.view.set_note("Sending desktop test…".into());
+        }
+    }
+
+    pub fn is_testing(&self) -> bool {
+        self.test.is_some()
+    }
+
+    /// Shows how a finished test ended.
+    pub fn follow_test(&mut self) {
+        let Some(test) = self.test.take_if(|test| test.is_finished()) else { return };
+        let is_sent = test.join().unwrap_or(false);
+        let failure = "Test notification failed. Check your desktop notification service.";
+        self.view.set_note(if is_sent { "Desktop test sent." } else { failure }.into());
+    }
+
     pub fn draw(&self, pool: &mut SlotPool, compositor: &CompositorState) -> Result<(), Box<dyn Error>> {
         self.canvas.draw(pool, compositor, &self.look)
     }
@@ -134,6 +163,7 @@ fn row(field: Field) -> SettingsRow {
     let row = SettingsRow { label: field.label.into(), ..SettingsRow::default() };
     match field.control {
         Control::Note => SettingsRow { kind: 3, ..row },
+        Control::SendTest => SettingsRow { kind: 4, value: "Send".into(), ..row },
         Control::Toggle(is_on, _) => SettingsRow { is_on, ..row },
         Control::Choice { current, options } => SettingsRow {
             kind: 1,

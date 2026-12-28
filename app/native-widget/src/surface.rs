@@ -263,7 +263,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if let Some(popup) = &mut state.popup {
             popup.draw(&mut state.pool, &state.compositor)?;
         }
-        if let Some(window) = &state.settings_window {
+        if let Some(window) = &mut state.settings_window {
+            window.follow_test();
             window.draw(&mut state.pool, &state.compositor)?;
         }
         queue.dispatch_pending(&mut state)?;
@@ -271,8 +272,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // Events that arrived meanwhile must be handled before waiting.
         let Some(guard) = queue.prepare_read() else { continue };
         let is_busy = state.widget.get_refreshing();
-        // Countdowns change with the minute; a running refresh is checked sooner.
-        let wait = if is_busy || state.quotes.borrow().is_pending() {
+        let is_testing = state.settings_window.as_ref().is_some_and(SettingsWindow::is_testing);
+        // Countdowns change with the minute; a running refresh or test is checked sooner.
+        let wait = if is_busy || is_testing || state.quotes.borrow().is_pending() {
             0.2
         } else {
             60.0 - quotacore::time::epoch_now().rem_euclid(60.0) + 0.05
