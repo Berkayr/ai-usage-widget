@@ -286,9 +286,7 @@ def _lines(values, segments, preset, separator, width, styled, bad_config, attac
     lines = [keys]
     if preset == "two-line":
         lines = [[key for key in keys if key in first_line], [key for key in keys if key not in first_line]]
-    if bad_config:
-        values["!cfg"] = "!cfg"
-        lines[-1].append("!cfg")
+
     def join(line, text):
         pieces = []
         for index, key in enumerate(line):
@@ -300,11 +298,17 @@ def _lines(values, segments, preset, separator, width, styled, bad_config, attac
 
     if width:
         for line in lines:
-            for key in (*DROP_ORDER, "!cfg"):
+            for key in DROP_ORDER:
                 if _cells(join(line, values)) <= width:
                     break
                 if key in line:
                     line.remove(key)
+    if bad_config:
+        # The warning only takes space that the quota data left over.
+        values["!cfg"] = "!cfg"
+        lines[-1].append("!cfg")
+        if width and _cells(join(lines[-1], values)) > width:
+            lines[-1].pop()
     return "\n".join(join(line, styled) for line in lines if line)
 
 

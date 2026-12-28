@@ -417,7 +417,7 @@ impl Layout<'_> {
         pieces.join(self.separator)
     }
 
-    fn lines(&self, mut keys: Vec<&'static str>, two_lines: bool, bad_config: bool) -> Vec<Vec<&'static str>> {
+    fn lines(&self, mut keys: Vec<&'static str>, two_lines: bool) -> Vec<Vec<&'static str>> {
         let attached_to = self.attached.map(|(kind, _)| *kind);
         if let (Some(at), Some(_)) = (keys.iter().position(|key| *key == "limit"), attached_to)
             && keys.iter().any(|key| Some(*key) == attached_to)
@@ -435,19 +435,23 @@ impl Layout<'_> {
             let (first, second) = lines.remove(0).into_iter().partition(is_first);
             lines = vec![first, second];
         }
-        if let (true, Some(last)) = (bad_config, lines.last_mut()) {
-            last.push(BAD_CONFIG);
-        }
         lines
     }
 
-    fn render(&self, mut lines: Vec<Vec<&'static str>>, width: usize, styled: &Texts) -> String {
+    fn render(&self, mut lines: Vec<Vec<&'static str>>, width: usize, styled: &Texts, bad_config: bool) -> String {
         for line in lines.iter_mut().filter(|_| width > 0) {
-            for key in DROP_ORDER.into_iter().chain([BAD_CONFIG]) {
+            for key in DROP_ORDER {
                 if cells(&self.join(line, self.plain)) <= width {
                     break;
                 }
                 line.retain(|item| *item != key);
+            }
+        }
+        if let (true, Some(last)) = (bad_config, lines.last_mut()) {
+            // The warning only takes space that the quota data left over.
+            last.push(BAD_CONFIG);
+            if width > 0 && cells(&self.join(last, self.plain)) > width {
+                last.pop();
             }
         }
         let shown = lines.iter().filter(|line| !line.is_empty());
@@ -512,8 +516,8 @@ fn render(payload: &Value, observation: Option<&Object>, now: Stamp, samples: Op
     let separator = if options.ascii { " | " } else { " · " };
     let layout = Layout { separator, attached: attached.as_ref(), plain: &plain };
     let keys = segments.into_iter().filter(|key| plain.contains_key(key)).collect();
-    let lines = layout.lines(keys, preset == "two-line", settings.is_bad);
-    let text = layout.render(lines, width, &styled);
+    let lines = layout.lines(keys, preset == "two-line");
+    let text = layout.render(lines, width, &styled, settings.is_bad);
     if text.is_empty() { FALLBACK.chars().take(if width > 0 { width } else { usize::MAX }).collect() } else { text }
 }
 

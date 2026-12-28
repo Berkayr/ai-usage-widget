@@ -194,6 +194,19 @@ class StatuslineTests(unittest.TestCase):
                 self.assertEqual(output.count("!cfg"), 1)
                 self.assertIn("CL 61%", output)
 
+    def test_the_invalid_marker_never_replaces_quota_data(self):
+        for width in range(4, 40):
+            args = ("--no-color", "--ascii", "--width", str(width))
+            (self.root / "statusline.json").unlink(missing_ok=True)
+            valid = self.render(*args, payload=self.live)
+            atomic_json(self.root / "statusline.json", {"segments": ["typo"]})
+            marked = self.render(*args, payload=self.live)
+            with self.subTest(width=width):
+                self.assertLessEqual(len(marked), width)
+                shown = valid if "%" in valid else ""
+                fits = len(shown) + len(" | " if shown else "") + len("!cfg") <= width
+                self.assertEqual(marked, " | ".join(filter(None, [shown, "!cfg" if fits else ""])) or valid)
+
     def test_internal_exception_falls_back_successfully(self):
         with patch.object(statusline, "_render", side_effect=RuntimeError):
             self.assertEqual(self.render(), "AI Usage")
