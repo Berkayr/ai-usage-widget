@@ -114,6 +114,8 @@ impl Tray {
         match signal.member.as_str() {
             "NameOwnerChanged" => {
                 self.is_shown = false;
+                // An answer of the earlier panel says nothing about this one.
+                self.pending.registration = None;
                 self.ask_host()
             }
             "StatusNotifierHostRegistered" | "StatusNotifierHostUnregistered" => self.ask_host(),
