@@ -111,7 +111,9 @@ fn split(provider: Object, settings: &Object) -> Vec<Object> {
             window.clone().with("label", name).with("pool", Value::Null)
         });
         let card = provider.clone().with("id", format!("{id}~{pool}")).with("base_id", id.clone());
-        card.with("label", label).with("windows", windows.collect::<Vec<_>>()).with("meters", Value::Null)
+        let card = card.with("label", label).with("windows", windows.collect::<Vec<_>>()).with("meters", Value::Null);
+        // The history belongs to the provider; a copy per card would be counted twice.
+        card.with("history", Value::Null).with("quota_history", Value::Null)
     };
     let others: Vec<Object> = pools.iter().map(|pool| card(pool)).collect();
     let main: Vec<Object> = visible.iter().filter(|window| pool_of(window) == "main").cloned().collect();

@@ -405,7 +405,8 @@ impl State {
         let providers = shape::chosen(providers::shown(&self.snapshot, &self.settings, now), &self.settings);
         let mut cards = model::cards(&providers, &self.settings, look, now);
         limits::update(&self.widget, &self.snapshot, &providers, &self.settings, now);
-        let view = self.history.borrow_mut().view(&providers, &mut cards, &self.settings, look, now);
+        let whole = providers::whole(&self.snapshot, &self.settings, now);
+        let view = self.history.borrow_mut().view(&providers, &whole, &mut cards, &self.settings, look, now);
         let cards = shape::show(&self.widget, &providers, cards, &self.settings, view.height);
         self.widget.set_total_weight(cards.iter().map(|card| card.weight).sum::<f32>().max(1.0));
         if self.cards.row_count() == cards.len() {

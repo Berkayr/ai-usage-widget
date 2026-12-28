@@ -10,6 +10,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::blocks::{self, RANGES, Scene};
 use crate::look::Look;
+use crate::providers::base_id;
 use crate::shape;
 use crate::usage::{Now, history_of};
 use crate::{Block, BlockKind, Card, Panel, Widget, settings};
@@ -80,13 +81,24 @@ impl History {
         std::mem::take(&mut self.is_changed)
     }
 
-    /// Adds the history to the cards of these providers.
-    pub fn view(&mut self, providers: &[Object], cards: &mut [Card], settings: &Object, look: &Look, now: Stamp) -> View {
+    /// Adds the history to the cards of these providers. The panel and the totals read `whole`, the providers behind
+    /// the cards, since a pool with its own card has no tokens of its own.
+    pub fn view(
+        &mut self,
+        providers: &[Object],
+        whole: &[Object],
+        cards: &mut [Card],
+        settings: &Object,
+        look: &Look,
+        now: Stamp,
+    ) -> View {
         let mode = mode(settings);
         let scene = Scene { settings, look, now: Now::of(now), days: 30, is_panel: false, day: None };
         let has_quota = |provider: &Object| mode != Mode::Under && blocks::has_quota(provider, scene.now.day);
         let is_known = |provider: &&Object| mode != Mode::Off && (history_of(provider).is_some() || has_quota(provider));
-        let known: Vec<&Object> = providers.iter().filter(is_known).collect();
+        let is_round = shape::is_round(shape::of(settings));
+        let has_card = |provider: &&Object| !is_round || providers.iter().any(|card| base_id(card) == base_id(provider));
+        let known: Vec<&Object> = whole.iter().filter(is_known).filter(has_card).collect();
         if known.is_empty() {
             return View::default();
         }
@@ -95,7 +107,7 @@ impl History {
             let scene = Scene { days: self.days, is_panel: true, day: self.day, ..scene };
             return View { has_toggle: true, panel: is_open.then(|| self.panel(&known, &scene)), ..View::default() };
         }
-        if shape::is_round(shape::of(settings)) {
+        if is_round {
             // Nothing opens inside of these.
             return View::default();
         }
@@ -246,7 +258,8 @@ mod tests {
         let providers: Vec<Object> = snapshot.field("providers").objects().cloned().collect();
         let mut cards = vec![Card::default(); providers.len()];
         let look = Look::of(&settings, &Default::default());
-        let view = history.view(&providers, &mut cards, &settings, &look, Stamp::parse("2026-10-31T18:42:00+00:00").unwrap());
+        let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
+        let view = history.view(&providers, &providers, &mut cards, &settings, &look, now);
         (view, cards)
     }
 
@@ -278,6 +291,52 @@ mod tests {
         let one = view(&mut history, one).0.panel.unwrap();
         assert_eq!(one.choices.row_data(one.choice as usize).as_deref(), Some("OpenAI Codex"));
         assert_eq!(titles(&one), 0);
+    }
+
+    #[test]
+    fn a_pool_with_its_own_card_is_not_another_source_of_tokens() {
+        let now = Stamp::parse("2026-10-31T18:42:00+00:00").unwrap();
+        let provider = |id: &str, tokens: u32, pool: &str| {
+            format!(
+                r#"{{"id":"{id}","label":"{id}","state":"OK","captured_at":"2026-10-31T18:42:00Z",
+                 "windows":[{{"id":"weekly","used_percent":10}}{pool}],
+                 "history":{{"scope":"local","daily":[{{"date":"2026-10-31","tokens":{tokens}}}]}}}}"#
+            )
+        };
+        let pool = r#",{"id":"nova","used_percent":20,"pool":{"id":"nova","label":"Nova"}}"#;
+        let gemini = provider("gemini", 100, pool);
+        let both = format!(r#"{{"providers":[{gemini},{}]}}"#, provider("claude", 200, ""));
+        let shown = |snapshot: &str, settings: &str| {
+            let settings = format!(r#"{{"historyMode":"panel","historyPanelOpen":true{settings}}}"#);
+            let (snapshot, settings) = (object(snapshot), object(&settings));
+            let cards = crate::providers::shown(&snapshot, &settings, now);
+            let whole = crate::providers::whole(&snapshot, &settings, now);
+            let look = Look::of(&settings, &Default::default());
+            let mut history = History::default();
+            let mut drawn = vec![Card::default(); cards.len()];
+            history.view(&cards, &whole, &mut drawn, &settings, &look, now);
+            let known: Vec<&Object> = whole.iter().filter(|provider| history_of(provider).is_some()).collect();
+            let scene = Scene { settings: &settings, look: &look, now: Now::of(now), days: 7, is_panel: true, day: None };
+            let ids = |cards: &[Object]| cards.iter().filter_map(|card| card.text("id").map(str::to_owned)).collect::<Vec<_>>();
+            (ids(&cards), history.choices, blocks::total_line(&known, &scene))
+        };
+        let tools = [None, Some("gemini".to_owned()), Some("claude".to_owned())];
+        let line = "All tools · Today 300 · 7d 300";
+        for (settings, cards) in [
+            ("", vec!["gemini", "claude"]),
+            (r#","separatePools":true"#, vec!["gemini", "gemini~nova", "claude"]),
+            (r#","separatePools":true,"limitVisibility":{"gemini/main":false}"#, vec!["gemini~nova", "claude"]),
+        ] {
+            let (ids, choices, total) = shown(&both, settings);
+            assert_eq!(
+                (ids, choices.as_slice(), total.as_str()),
+                (cards.iter().map(|id| id.to_string()).collect(), &tools[..], line)
+            );
+        }
+        let (_, choices, _) = shown(&both, r#","separatePools":true,"hiddenProviders":["gemini"]"#);
+        assert_eq!(choices, [Some("claude".to_owned())]);
+        let (ids, choices, _) = shown(&format!(r#"{{"providers":[{gemini}]}}"#), r#","separatePools":true"#);
+        assert_eq!((ids.len(), choices), (2, vec![Some("gemini".to_owned())]));
     }
 
     #[test]
