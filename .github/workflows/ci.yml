@@ -80,6 +80,10 @@ jobs:
           cargo test --locked -p quotacore
           cargo build --locked -p quotacore --features test-hooks
         working-directory: app/src-tauri
+      - name: Native widget tests
+        if: runner.os == 'Linux'
+        run: cargo test --locked
+        working-directory: app/native-widget
       - name: Compare the native and Python collectors
         if: runner.os == 'Linux'
         env:
