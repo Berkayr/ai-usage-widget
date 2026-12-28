@@ -225,7 +225,7 @@ export function quotaSummary(summary, now = new Date(), providerId = '') {
     ['14d peak', peak ? `${quotaPercent(peak.used_percent)} <time datetime="${esc(peak.date)}">${esc(peak.date)}</time>` : 'No data'],
     ['Today', quotaPercent(summary.today)],
     ['Streak', streakDays(summary.current_streak)],
-    ['Best', streakDays(summary.best_streak)]
+    ['180d best', streakDays(summary.best_streak)]
   ];
   const measuredDays = count => Number.isInteger(count) && count > 0 && count <= 7
     ? ` (${count} measured ${count === 1 ? 'day' : 'days'})` : '';

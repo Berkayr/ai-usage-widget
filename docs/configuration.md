@@ -363,7 +363,8 @@ quota windows and pools. Averages include only measured days, and gaps display
 **No data**. Weeks start on Monday. The week comparison averages the daily peaks
 of the weekdays measured in both weeks and shows the difference in percentage
 points. It is absent when no weekday matches. A streak counts consecutive days with a positive measured
-peak and can end today or yesterday. **Daily peaks** always shows the last 14
+peak and can end today or yesterday. **180d best** is the longest one in the
+retained history, so it can be older than the 14 days shown. **Daily peaks** always shows the last 14
 local dates, from oldest on the left to newest on the right. Keyboard focus
 starts on the newest day.
 

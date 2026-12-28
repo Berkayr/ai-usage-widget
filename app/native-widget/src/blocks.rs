@@ -270,7 +270,7 @@ fn quota(provider: &Object, scene: &Scene) -> Vec<Block> {
         stat("14d peak", &highest),
         stat("Today", &field("today")),
         stat("Streak", &streak("current_streak")),
-        stat("Best", &streak("best_streak")),
+        stat("180d best", &streak("best_streak")),
     ];
 
     let mut week = format!("Average daily peak this week {}", field("this_week"));
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "Boxes  14d avg=43.3%/ 14d peak=88%/2024-10-03 Today=41.5%/ Streak=1 day/ Best=8 days/",
+                "Boxes  14d avg=43.3%/ 14d peak=88%/2024-10-03 Today=41.5%/ Streak=1 day/ 180d best=8 days/",
                 "Text Average daily peak this week 38% (2 measured days)",
                 "Heading Daily peaks",
                 "Plot 2024-10-03",
