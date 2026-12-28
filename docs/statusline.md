@@ -53,9 +53,11 @@ python3 -m quotacore statusline --preset full --segments model,session,limit,con
 | `pace` | Difference from the elapsed share of the quota window, such as `⇡8%` ahead or `⇣5%` behind. Uses the session forecast when available |
 | `weekly` | Seven-day usage |
 | `context` | Context window usage from stdin |
-| `others` | Usage for other providers with quota data and visible windows. Respects the widget's saved pool visibility |
+| `others` | Usage for other providers with quota data and visible windows |
 
-Use `--ascii` for ASCII arrows and separators. `--width N` defaults to `COLUMNS` when set and drops lower-priority segments first. Percentages use green below 50%, yellow from 50%, and red from 80%. Set `NO_COLOR` or pass `--no-color` to disable ANSI color.
+Limits you hid in the widget are left out, including Claude's own: a provider hidden under **Settings → Providers → Provider layout**, or a pool set to **Hide** under **Limits and pools**. The model and context segments stay. The same choices apply to `quotacore status` and the panel below. `quotacore bar` follows only the pool choices; pick its providers with `--providers`.
+
+Use `--ascii` for ASCII arrows and separators. `--width N` defaults to `COLUMNS` when set and drops lower-priority segments first; it does not cut the output of a chained command. Percentages use green below 50%, yellow from 50%, and red from 80%. Set `NO_COLOR` or pass `--no-color` to disable ANSI color.
 
 For persistent options, put `statusline.json` beside `snapshot.json` in the [collector state directory](architecture.md#file-locations):
 
@@ -78,7 +80,7 @@ OpenAI Codex · Plus · cached 12m ago
   5 hour  ██░░░░░░░░░░░░░░░░░░    8%  resets 3h27
 ```
 
-The panel never contacts a provider. It follows the widget's saved pool visibility and **Hide account details**. Enable **Settings → General → Widget content → Show local reset time** and save to replace countdowns with local clock times in both terminal panel modes. For example, `resets 14:30 +0200` means today at 14:30 UTC+02:00; other days include the full date. The offset distinguishes repeated clock times during daylight saving changes. Expired limits show `awaiting refresh`. A running panel picks up the saved setting on its next redraw. `--no-color`, `--ascii` and `--width N` work as they do for the statusline.
+The panel never contacts a provider. It follows the providers and pools hidden in the widget and **Hide account details**. Enable **Settings → General → Widget content → Show local reset time** and save to replace countdowns with local clock times in both terminal panel modes. For example, `resets 14:30 +0200` means today at 14:30 UTC+02:00; other days include the full date. The offset distinguishes repeated clock times during daylight saving changes. Expired limits show `awaiting refresh`. A running panel picks up the saved setting on its next redraw. `--no-color`, `--ascii` and `--width N` work as they do for the statusline, but the panel ignores `COLUMNS`: give it a width when you save or pipe it, as in `quotacore status --panel --width 60 > quota.txt`. `--watch` needs a terminal.
 
 To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`. Use `quotacore status --watch` with DEB/RPM, or the absolute Python interpreter path from the separate CLI setup for AppImage:
 
@@ -88,7 +90,7 @@ bind u display-popup -E -w 72 -h 20 'python3 -m quotacore status --watch'
 
 ## tmux, Starship, and Zellij
 
-`quotacore status --line` reads only the stored snapshot and prints one entry per enabled provider. Each entry displays the primary visible quota window and its stored limit countdown when available. For example, a Gemini window past its reset time displays `GM ~0%`. `quotacore status --json` prints an array with `provider`, `window`, `used`, `resets_at`, and `forecast` for each visible window. A rolled window with a known usage value reports `used: 0` and `forecast: null`. Use either command in a terminal status plugin.
+`quotacore status --line` reads only the stored snapshot and prints one entry per enabled provider that is not hidden in the widget. Each entry displays the primary visible quota window and its stored limit countdown when available. For example, a Gemini window past its reset time displays `GM ~0%`. `quotacore status --json` prints an array with `provider`, `window`, `used`, `resets_at`, and `forecast` for each window that the provider does not hide by default. Limits hidden in the widget stay in the array, so scripts keep working, and carry `"hidden": true`. A rolled window with a known usage value reports `used: 0` and `forecast: null`. Use either command in a terminal status plugin.
 
 For tmux, add the following to `~/.tmux.conf`:
 

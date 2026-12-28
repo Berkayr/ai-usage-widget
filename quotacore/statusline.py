@@ -93,16 +93,26 @@ def _snapshot(now):
     return snapshot
 
 
-def _visible(provider, visibility):
-    return [w for w in _objects(provider.get("windows"))
-            if not w.get("hidden_by_default") and visibility.get(pool_key(provider["id"], w)) is not False]
+def provider_hidden(settings, provider_id):
+    """Whether the user hid this provider, or `provider~pool`, in the widget."""
+    hidden = settings.get("hiddenProviders")
+    return isinstance(hidden, list) and provider_id in hidden
 
 
-def _provider_rows(snapshot, visibility=None):
+def limit_hidden(settings, provider_id, row):
+    """Whether the user hid this limit, its pool or its provider in the widget."""
+    key = pool_key(provider_id, row)
+    visibility = settings.get("limitVisibility")
+    return (provider_hidden(settings, provider_id)
+            or provider_hidden(settings, f"{provider_id}~{key[len(provider_id) + 1:]}")
+            or isinstance(visibility, dict) and visibility.get(key) is False)
+
+
+def _provider_rows(snapshot):
     for provider in _objects(snapshot.get("providers")):
         pid = provider.get("id")
         if isinstance(pid, str) and pid and provider.get("state") != "DISABLED":
-            yield provider, _visible(provider, visibility or {})
+            yield provider, [w for w in _objects(provider.get("windows")) if not w.get("hidden_by_default")]
 
 
 def _used(provider, window):
@@ -177,29 +187,39 @@ def _stored_forecast(provider, window, now):
 
 def render_status(as_json=False):
     now = datetime.now(timezone.utc)
-    hide_account = setting_enabled(desktop_settings(), "privacy", "hide_account")
+    settings = desktop_settings()
+    hide_account = setting_enabled(settings, "privacy", "hide_account")
     snapshot = _snapshot(now)
+    # Choices are stored under real names, so they are matched before names are hidden.
+    for provider, windows in _provider_rows(snapshot):
+        provider["hidden"] = provider_hidden(settings, provider["id"])
+        for w in windows:
+            w["hidden"] = limit_hidden(settings, provider["id"], w)
     if hide_account:
         snapshot = private_snapshot(snapshot)
     rows, pieces = [], []
     for provider, windows in _provider_rows(snapshot):
-        primary = _primary([w for w in windows if _used(provider, w) is not None])
+        account = public_account(provider)
+        identity = {"account": account} if hide_account or account is not None else {}
+        # Scripts keep every row and can skip the marked ones; only the line leaves them out.
+        rows.extend({"provider": provider["id"], "window": w.get("id"), "used": _window_usage(provider, w, now)[0],
+                     "resets_at": w.get("resets_at"), "forecast": _stored_forecast(provider, w, now), **identity,
+                     **({"hidden": True} if w.get("hidden") else {})}
+                    for w in windows)
+        shown = [w for w in windows if not w.get("hidden")]
+        if provider.get("hidden") or windows and not shown:
+            continue
+        primary = _primary([w for w in shown if _used(provider, w) is not None])
         used, estimated = _window_usage(provider, primary, now)
         minutes = _limit_minutes(_stored_forecast(provider, primary, now), now)
         label = _limit_label(primary) if minutes is not None else ""
         text = " ".join(part for part in (_short(provider), label, quota_percent(used, estimated)) if part)
         pieces.append(text if minutes is None else f"{text} {_duration(minutes)}")
-        account = public_account(provider)
-        identity = {"account": account} if hide_account or account is not None else {}
-        rows.extend({"provider": provider["id"], "window": w.get("id"), "used": _window_usage(provider, w, now)[0],
-                     "resets_at": w.get("resets_at"), "forecast": _stored_forecast(provider, w, now), **identity}
-                    for w in windows)
     return json.dumps(rows, separators=(",", ":")) if as_json else " │ ".join(pieces) or FALLBACK
 
 
-def _claude_segments(provider, windows, observation, samples, now, ascii_only, hide_account):
+def _claude_segments(provider, windows, live, samples, now, ascii_only, hide_account):
     values, forecasts, labels = {}, {}, {}
-    live = {w["kind"]: w for w in claude_windows(observation or {})}
     for kind, prefix in (("session", "CL"), ("weekly", "W")):
         source = provider
         window = live.get(kind)
@@ -304,12 +324,13 @@ def _render(payload, observation, now, samples, *, preset=None, segments=None,
     segments = segments or config.get("segments", PRESETS[preset])
     color = config.get("color", True) and not no_color and "NO_COLOR" not in os.environ
     desktop = desktop_settings()
-    visibility = desktop.get("limitVisibility")
     snapshot = _snapshot(now)
     hide_account = setting_enabled(desktop, "privacy", "hide_account")
-    providers = list(_provider_rows(snapshot, visibility if isinstance(visibility, dict) else None))
+    providers = [(provider, [w for w in windows if not limit_hidden(desktop, provider["id"], w)])
+                 for provider, windows in _provider_rows(snapshot)]
     claude, windows = next(((p, w) for p, w in providers if p["id"] == "claude"), ({}, []))
-    values, attached_limit = _claude_segments(claude, windows, observation, samples, now, ascii_only, hide_account)
+    live = {w["kind"]: w for w in claude_windows(observation or {}) if not limit_hidden(desktop, "claude", w)}
+    values, attached_limit = _claude_segments(claude, windows, live, samples, now, ascii_only, hide_account)
     model = payload.get("model")
     if not hide_account and isinstance(model, dict):
         model = single_line(model.get("display_name")) or single_line(model.get("id"))

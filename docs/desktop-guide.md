@@ -63,7 +63,7 @@ Open Vite's displayed URL with `?sample=a1` to see fictional data. For a native 
 
 Choose Portrait, Landscape, Square, Circle, Pill or Strip in **Settings → Shape & Size**. Circle and Pill show up to three selected providers. Square pages through additional providers. The shapes share size presets and provider colors.
 
-In **Providers → Provider layout**, reorder or hide widget rows without disabling collection. Choose a featured provider or None; Portrait supports Top / Bottom placement. Changes preview immediately; **Save** keeps them. See [configuration](configuration.md) for shape-specific behavior.
+In **Providers → Provider layout**, reorder or hide widget rows without disabling collection. A hidden provider also leaves the [terminal status line and panel](statusline.md); to stop collecting it, turn it off instead. Choose a featured provider or None; Portrait supports Top / Bottom placement. Changes preview immediately; **Save** keeps them. See [configuration](configuration.md) for shape-specific behavior.
 
 In **Providers → Limits and pools**, choose **Automatic**, **Show** or **Hide** for any quota pool, turn on **Separate box for each pool** to split model pools into their own cards, or choose **Show everything** so new limits appear by themselves.
 

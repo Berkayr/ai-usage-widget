@@ -16,7 +16,7 @@ from .limit_meters import project_limit_meters, single_line
 from .pace import _date
 from .paths import desktop_settings, setting_enabled
 from .statusline import (_cells, _duration, _limit_minutes, _percent, _provider_rows, _snapshot,
-                         _stored_forecast, _used, _window_usage)
+                         _stored_forecast, _used, _window_usage, limit_hidden, provider_hidden)
 
 STATES = {"AUTH_REQUIRED": "Sign-in needed", "RATE_LIMITED": "Rate limited", "NO_SUBSCRIPTION": "No subscription",
           "NOT_INSTALLED": "Not installed", "SCHEMA_CHANGED": "Provider response changed"}
@@ -98,14 +98,15 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
 
     def visible(provider, row):
         flag = visibility.get(pool_key(provider["id"], row))
-        return flag is not False and (flag is True or not row.get("hidden_by_default")
-                                      or settings.get("showExtraWindows") is True)
+        return not limit_hidden(settings, provider["id"], row) and (
+            flag is True or not row.get("hidden_by_default") or settings.get("showExtraWindows") is True)
 
-    # Pool choices are stored under real pool names, so filter before names are hidden.
+    providers = [provider for provider, _ in _provider_rows(snapshot)]
+    # Choices are stored under real names, so filter before names are hidden.
     chosen = [dict(provider,
                    windows=[row for row in _objects(provider.get("windows")) if visible(provider, row)],
                    meters=[row for row in _objects(provider.get("meters")) if visible(provider, row)])
-              for provider, _ in _provider_rows(snapshot)]
+              for provider in providers if not provider_hidden(settings, provider["id"])]
     if setting_enabled(settings, "privacy", "hide_account"):
         chosen = private_snapshot({"providers": chosen})["providers"]
     sections = []

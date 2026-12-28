@@ -110,9 +110,36 @@ pub(crate) fn active_providers(snapshot: &Object) -> impl Iterator<Item = (&str,
     active.filter_map(|provider| Some((provider.text("id").filter(|id| !id.is_empty())?, provider)))
 }
 
-fn visible_windows<'a>(id: &str, provider: &'a Object, visibility: &Value) -> Vec<&'a Object> {
-    let windows = provider.field("windows").objects();
-    windows.filter(|w| !truthy(w.field("hidden_by_default")) && !is_hidden(visibility, &pool_key(id, w))).collect()
+/// Whether the user hid this provider, or `provider~pool`, in the widget.
+pub(crate) fn provider_hidden(settings: &Object, id: &str) -> bool {
+    settings.field("hiddenProviders").as_array().is_some_and(|hidden| hidden.iter().any(|item| item.as_str() == Some(id)))
+}
+
+/// Whether the user hid this limit, its pool or its provider in the widget.
+pub(crate) fn limit_hidden(settings: &Object, id: &str, row: &Object) -> bool {
+    let key = pool_key(id, row);
+    provider_hidden(settings, id)
+        || provider_hidden(settings, &format!("{id}~{}", &key[id.len() + 1..]))
+        || is_hidden(settings.field("limitVisibility"), &key)
+}
+
+fn default_windows(provider: &Object) -> impl Iterator<Item = &Object> {
+    provider.field("windows").objects().filter(|window| !truthy(window.field("hidden_by_default")))
+}
+
+/// Mark what the user hid in the widget.
+fn mark_hidden(snapshot: &mut Object, settings: &Object) {
+    let Some(Value::Array(providers)) = snapshot.get_mut("providers") else { return };
+    for provider in providers.iter_mut().filter_map(Value::as_object_mut) {
+        let Some(id) = provider.text("id").map(str::to_owned) else { continue };
+        provider.set("hidden", provider_hidden(settings, &id));
+        if let Some(Value::Array(windows)) = provider.get_mut("windows") {
+            for window in windows.iter_mut().filter_map(Value::as_object_mut) {
+                let is_hidden = limit_hidden(settings, &id, window);
+                window.set("hidden", is_hidden);
+            }
+        }
+    }
 }
 
 pub(crate) fn used_percent(provider: &Object, window: &Object) -> Option<f64> {
@@ -213,23 +240,22 @@ pub(crate) fn stored_forecast<'a>(provider: &Object, window: &'a Object, now: St
 /// `quotacore status`: a line for prompts, or every window as JSON.
 pub fn render_status(as_json: bool) -> String {
     let now = Stamp::now();
-    let hide_account = setting_enabled(&desktop_settings(), "privacy", "hide_account");
+    let settings = desktop_settings();
+    let hide_account = setting_enabled(&settings, "privacy", "hide_account");
     let mut snapshot = read_snapshot(now);
+    // Choices are stored under real names, so they are matched before names are hidden.
+    mark_hidden(&mut snapshot, &settings);
     if hide_account {
         snapshot = private_snapshot(&snapshot, false);
     }
     let (mut rows, mut pieces) = (Vec::new(), Vec::new());
     let empty = Object::new();
     for (id, provider) in active_providers(&snapshot) {
-        let windows = visible_windows(id, provider, &Value::Null);
-        let main = primary_measured(provider, &windows).unwrap_or(&empty);
-        let usage = window_usage(provider, main, now);
-        let minutes = limit_minutes(stored_forecast(provider, main, now), now);
-        let label = if minutes.is_some() { limit_label(main) } else { String::new() };
-        let parts = [short(id), label, usage.text(), minutes.map(duration).unwrap_or_default()];
-        pieces.push(parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" "));
+        let is_hidden = |row: &Object| row.field("hidden").is_true();
+        let windows: Vec<&Object> = default_windows(provider).collect();
         let account = public_account(provider);
-        for window in windows {
+        // Scripts keep every row and can skip the marked ones; only the line leaves them out.
+        for window in &windows {
             let mut row = obj! {
                 "provider" => id, "window" => window.field("id"), "used" => window_usage(provider, window, now).json(),
                 "resets_at" => window.field("resets_at"), "forecast" => stored_forecast(provider, window, now).cloned(),
@@ -237,8 +263,21 @@ pub fn render_status(as_json: bool) -> String {
             if hide_account || account.is_some() {
                 row.set("account", account.clone());
             }
+            if is_hidden(window) {
+                row.set("hidden", true);
+            }
             rows.push(row);
         }
+        let shown: Vec<&Object> = windows.iter().copied().filter(|window| !is_hidden(window)).collect();
+        if is_hidden(provider) || shown.is_empty() && !windows.is_empty() {
+            continue;
+        }
+        let main = primary_measured(provider, &shown).unwrap_or(&empty);
+        let usage = window_usage(provider, main, now);
+        let minutes = limit_minutes(stored_forecast(provider, main, now), now);
+        let label = if minutes.is_some() { limit_label(main) } else { String::new() };
+        let parts = [short(id), label, usage.text(), minutes.map(duration).unwrap_or_default()];
+        pieces.push(parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" "));
     }
     if as_json {
         json::compact(&rows.into(), true)
@@ -280,10 +319,9 @@ struct Period {
     forecast: Option<Object>,
 }
 
-fn claude_segments(provider: &Object, windows: &[&Object], observation: Option<&Object>, context: &Context) -> Segments {
+fn claude_segments(provider: &Object, windows: &[&Object], live: &[Object], context: &Context) -> Segments {
     let Context { now, samples, ascii, hide_account } = *context;
     let mut segments = Segments::default();
-    let live = observation.map(claude_windows).unwrap_or_default();
     let live_source = obj! { "id" => "claude", "state" => "OK" };
     let mut periods: Vec<Period> = Vec::new();
     for (kind, prefix) in [("session", "CL"), ("weekly", "W")] {
@@ -436,16 +474,19 @@ fn render(payload: &Value, observation: Option<&Object>, now: Stamp, samples: Op
     let segments = segments.unwrap_or_else(|| preset_segments(&preset).unwrap_or_default().to_vec());
     let color = settings.color && !options.no_color && std::env::var_os("NO_COLOR").is_none();
     let desktop = desktop_settings();
-    let visibility = desktop.field("limitVisibility");
     let hide_account = setting_enabled(&desktop, "privacy", "hide_account");
     let snapshot = read_snapshot(now);
+    let shown = |id: &str, window: &Object| !limit_hidden(&desktop, id, window);
+    let shown_windows = |id: &str, provider| default_windows(provider).filter(|window| shown(id, window)).collect();
     let providers: Vec<(&str, &Object, Vec<&Object>)> =
-        active_providers(&snapshot).map(|(id, provider)| (id, provider, visible_windows(id, provider, visibility))).collect();
+        active_providers(&snapshot).map(|(id, provider)| (id, provider, shown_windows(id, provider))).collect();
     let empty = Object::new();
     let claude = providers.iter().find(|(id, ..)| *id == "claude");
     let (claude, windows) = claude.map_or((&empty, &[][..]), |(_, provider, windows)| (*provider, windows.as_slice()));
     let context = Context { now, samples, ascii: options.ascii, hide_account };
-    let Segments { mut values, attached } = claude_segments(claude, windows, observation, &context);
+    let mut live = observation.map(claude_windows).unwrap_or_default();
+    live.retain(|window| shown("claude", window));
+    let Segments { mut values, attached } = claude_segments(claude, windows, &live, &context);
 
     let model = payload.field("model");
     let names = [model.field("display_name"), model.field("id")].map(single_line);

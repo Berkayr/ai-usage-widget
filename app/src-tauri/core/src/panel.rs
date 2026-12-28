@@ -7,7 +7,8 @@ use crate::obj;
 use crate::paths::{desktop_settings, setting_enabled};
 use crate::samples::date;
 use crate::statusline::{
-    active_providers, cells, duration, limit_minutes, percent_color, read_snapshot, stored_forecast, window_usage,
+    active_providers, cells, duration, limit_hidden, limit_minutes, percent_color, provider_hidden, read_snapshot,
+    stored_forecast, window_usage,
 };
 use crate::time::Stamp;
 use crate::value::{first_truthy, single_line, truthy};
@@ -231,17 +232,18 @@ fn row_lines(row: &Row, labels: usize, bar_cells: usize, separator: &str, style:
 fn chosen_providers(snapshot: &Object, settings: &Object) -> Object {
     let visibility = settings.field("limitVisibility");
     let show_extra = settings.field("showExtraWindows").is_true();
-    let chosen = active_providers(snapshot).map(|(id, provider)| {
+    let shown = active_providers(snapshot).filter(|(id, _)| !provider_hidden(settings, id));
+    let chosen = shown.map(|(id, provider)| {
         let rows = |key: &str| -> Vec<Object> {
-            let visible = |row: &&Object| match visibility.field(&pool_key(id, row)) {
-                Value::Bool(choice) => *choice,
-                _ => show_extra || !truthy(row.field("hidden_by_default")),
+            let visible = |row: &&Object| {
+                let is_chosen = visibility.field(&pool_key(id, row)).is_true();
+                !limit_hidden(settings, id, row) && (is_chosen || show_extra || !truthy(row.field("hidden_by_default")))
             };
             provider.field(key).objects().filter(visible).cloned().collect()
         };
         provider.clone().with("windows", rows("windows")).with("meters", rows("meters"))
     });
-    // Pool choices are stored under real pool names, so rows are filtered before names are hidden.
+    // Choices are stored under real names, so rows are filtered before names are hidden.
     let chosen = obj! { "providers" => chosen.collect::<Vec<_>>() };
     if setting_enabled(settings, "privacy", "hide_account") { private_snapshot(&chosen, false) } else { chosen }
 }

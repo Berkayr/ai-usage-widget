@@ -127,6 +127,44 @@ class StatuslineTests(unittest.TestCase):
         with patch.dict(os.environ, APPDATA=str(self.root)):
             self.assertEqual(self.render("--segments", "others", "--no-color"), "GM 40%")
 
+    def test_limits_hidden_in_the_widget_are_hidden_in_the_terminal(self):
+        self.providers = self.providers[:3]
+        self.snapshot()
+        settings = self.root / "display-settings.json"
+        cases = (
+            # Settings, status --line, statusline, the providers status --json marks.
+            ({}, "CL 38% │ CX 12% │ GM 40%", "CL 61% 2h05 · W 72% · Ctx 54% · CX 12% / GM 40%", ()),
+            ({"hiddenProviders": ["codex"]}, "CL 38% │ GM 40%", "CL 61% 2h05 · W 72% · Ctx 54% · GM 40%", ("codex",)),
+            ({"hiddenProviders": ["codex~main"]}, "CL 38% │ GM 40%", "CL 61% 2h05 · W 72% · Ctx 54% · GM 40%", ("codex",)),
+            ({"limitVisibility": {"codex/main": False}}, "CL 38% │ GM 40%", "CL 61% 2h05 · W 72% · Ctx 54% · GM 40%", ("codex",)),
+            ({"hiddenProviders": ["claude"]}, "CX 12% │ GM 40%", "Ctx 54% · CX 12% / GM 40%", ("claude",)),
+            ({"limitVisibility": {"claude/main": False}}, "CX 12% │ GM 40%", "Ctx 54% · CX 12% / GM 40%", ("claude",)),
+            ({"hiddenProviders": ["claude", "codex", "gemini"]}, "AI Usage", "Ctx 54%", ("claude", "codex", "gemini")),
+            ({"hiddenProviders": "codex", "limitVisibility": ["codex/main"]}, "CL 38% │ CX 12% │ GM 40%",
+             "CL 61% 2h05 · W 72% · Ctx 54% · CX 12% / GM 40%", ()),
+        )
+        for private in (False, True):
+            for choices, line, statusline_text, hidden in cases:
+                with self.subTest(choices=choices, private=private), \
+                     patch.dict(os.environ, {"AI_USAGE_DESKTOP_SETTINGS": str(settings)}):
+                    atomic_json(settings, {**choices, "privacy": {"hide_account": private}})
+                    self.assertEqual(self.run_cli("status", "--line"), line)
+                    self.assertEqual(self.render("--segments", "session,weekly,context,others", "--no-color",
+                                                 payload=self.live), statusline_text)
+                    # Scripts still get every row; nothing but the mark is added.
+                    rows = json.loads(self.run_cli("status", "--json"))
+                    self.assertEqual([row["provider"] for row in rows], ["claude", "claude", "codex", "gemini"])
+                    self.assertEqual({row["provider"] for row in rows if row.get("hidden")}, set(hidden))
+                    self.assertTrue(all(row["hidden"] is True for row in rows if "hidden" in row))
+
+    def test_hidden_account_names_allow_a_provider_without_an_id(self):
+        self.providers = [{**self.providers[0], "id": None}]
+        self.snapshot()
+        settings = self.root / "display-settings.json"
+        settings.write_text('{"privacy":{"hide_account":true}}')
+        with patch.dict(os.environ, AI_USAGE_DESKTOP_SETTINGS=str(settings)):
+            self.assertIn("38%", self.run_cli("status", "--line"))
+
     def test_width_drops_low_priority_segments(self):
         args = ("--preset", "full", "--no-color")
         output = self.render(*args, "--width", "20", payload=self.live)

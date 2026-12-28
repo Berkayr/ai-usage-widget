@@ -104,6 +104,23 @@ class PanelTests(unittest.TestCase):
         self.assertNotIn("Partner pool", text)
         self.assertIn("Gemini weekly", text)
 
+    def test_hidden_providers_stay_hidden(self):
+        for private in (False, True):
+            with self.subTest(private=private):
+                privacy = {"hide_account": private}
+                text = self.settings(hiddenProviders=["claude"], privacy=privacy)
+                self.assertNotIn("Claude Code", text)
+                self.assertIn("Google Gemini", text)
+                self.assertNotIn("64%", self.settings(hiddenProviders=["gemini~partner"], privacy=privacy))
+                self.assertIn("Every provider is hidden", self.settings(hiddenProviders=["claude", "gemini"], privacy=privacy))
+
+    def test_an_empty_panel_names_the_reason(self):
+        for provider in self.providers:
+            provider["state"] = "DISABLED"
+        self.assertEqual(self.panel(), "No provider is enabled. Enable one in AI Usage: Settings, Providers")
+        self.providers = []
+        self.assertIn("No quota data yet", self.panel())
+
     def test_explicit_extra_pool_visibility_and_hidden_balance(self):
         self.providers[1]["windows"][1]["hidden_by_default"] = True
         self.providers.append({"id": "openrouter", "state": "OK", "windows": [],
