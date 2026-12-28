@@ -76,18 +76,33 @@ pub fn save(path: &Path, edits: Vec<Edit>) -> io::Result<()> {
     atomic_json(path, &settings.into())
 }
 
-/// Gives these keys the values that they had in `before`.
+/// Gives these keys the values that they had in `before`. The rest of a group may have changed elsewhere since, as
+/// `placement` does when the widget is dragged.
 pub fn restore(path: &Path, before: &Object, keys: &BTreeSet<&str>) -> io::Result<()> {
     let mut settings = saved(path)?;
     for key in keys {
-        match before.get(key) {
-            Some(value) => settings.set(key, value.clone()),
-            None => {
-                settings.remove(key);
-            }
+        let Some((group, key)) = key.split_once('.') else {
+            put_back(&mut settings, before, key);
+            continue;
+        };
+        let mut inner = settings.field(group).as_object().cloned().unwrap_or_default();
+        put_back(&mut inner, before.field(group).as_object().unwrap_or(&Object::new()), key);
+        if inner.is_empty() {
+            put_back(&mut settings, before, group);
+        } else {
+            settings.set(group, inner);
         }
     }
     atomic_json(path, &settings.into())
+}
+
+fn put_back(object: &mut Object, before: &Object, key: &str) {
+    match before.get(key) {
+        Some(value) => object.set(key, value.clone()),
+        None => {
+            object.remove(key);
+        }
+    }
 }
 
 fn saved(path: &Path) -> io::Result<Object> {
@@ -445,6 +460,30 @@ mod tests {
     }
 
     #[test]
+    fn undo_keeps_where_the_widget_was_dragged_meanwhile() {
+        let path = std::env::temp_dir().join(format!("ai-usage-undo-{}.json", std::process::id()));
+        let keys = BTreeSet::from(["placement.snap"]);
+        for before in [r#"{"placement":{"snap":"off","x_ratio":0.2,"y_ratio":0.4}}"#, "{}"] {
+            let opened = object(before);
+            std::fs::write(&path, before).unwrap();
+            save(&path, vec![("placement.snap", "grid".into())]).unwrap();
+            let dragged = moved(&read_object(&path).unwrap(), "DP-2", (0.75, 0.25));
+            save(&path, dragged).unwrap();
+            restore(&path, &opened, &keys).unwrap();
+            let after = read_object(&path).unwrap();
+            assert_eq!((after.text("position"), placement::ratios(&after)), (Some("Free"), (0.75, 0.25)));
+            assert_eq!(after.field("placement").text("monitor"), Some("DP-2"));
+            assert_eq!(after.field("placement").field("snap"), opened.field("placement").field("snap"));
+            // Without a drag the file is as it was.
+            std::fs::write(&path, before).unwrap();
+            save(&path, vec![("placement.snap", "grid".into())]).unwrap();
+            restore(&path, &opened, &keys).unwrap();
+            assert_eq!(line(&read_object(&path).unwrap().into()), line(&opened.into()));
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
     fn a_change_keeps_everything_else_in_the_file() {
         let path = std::env::temp_dir().join(format!("ai-usage-settings-{}.json", std::process::id()));
         let extra = FULL.replacen('{', r#"{"fromTheFuture": {"a": [1, 2.50]}, "#, 1);
@@ -456,7 +495,7 @@ mod tests {
         let tray = expected.field("tray").as_object().unwrap().clone();
         expected.set("tray", tray.with("enabled", false).with("hide_widget", false));
         assert_eq!(line(&read_object(&path).unwrap().into()), line(&expected.into()));
-        restore(&path, &settings, &BTreeSet::from(["widgetOpacity", "tray"])).unwrap();
+        restore(&path, &settings, &BTreeSet::from(["widgetOpacity", "tray.enabled", "tray.hide_widget"])).unwrap();
         assert_eq!(line(&read_object(&path).unwrap().into()), line(&settings.into()));
 
         std::fs::write(&path, "{ broken").unwrap();

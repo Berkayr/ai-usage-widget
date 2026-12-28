@@ -111,7 +111,7 @@ impl SettingsWindow {
                         .into_iter()
                         .nth(row);
                     let edits = field.map(|field| field.edits(input)).unwrap_or_default();
-                    let keys: Vec<_> = edits.iter().map(|(key, _)| key.split('.').next().unwrap_or(key)).collect();
+                    let keys: Vec<_> = edits.iter().map(|(key, _)| *key).collect();
                     let result = settings::save(&desktop_settings_path(), edits);
                     if result.is_ok() {
                         self.changed.extend(keys);
