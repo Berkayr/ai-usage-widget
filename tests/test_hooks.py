@@ -232,10 +232,11 @@ class HookTests(unittest.TestCase):
             path.write_text(json.dumps({"epoch": now - age, **fields(before)}))
             if snapshot:
                 source, used, live_age = snapshot
+                used = used if isinstance(used, dict) else dict.fromkeys(before, used)
                 hooks.data_path("snapshot.json").write_text(json.dumps({"providers": [{
                     "id": "claude", "source": source, "captured_at": hooks.timestamp(now - live_age),
-                    "windows": [{"id": names[key], "used_percent": used, "resets_at": hooks.timestamp(round(now) + minutes * 60)}
-                                for key, (_, minutes) in before.items()]}]}))
+                    "windows": [{"id": names[key], "used_percent": used[key], "resets_at": hooks.timestamp(round(now) + minutes * 60)}
+                                for key, (_, minutes) in before.items() if key in used]}]}))
             self.assertEqual(hooks.run_hook("claude"), 0)
             stored = json.loads(path.read_text(encoding="utf-8"))
             return {key: stored[key] for key in names if key in stored}
@@ -264,6 +265,16 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.observe(fresh, lower, snapshot=("oauth-usage", 5, 300)), held)
         self.assertEqual(self.observe(fresh, lower, snapshot=("statusline", 5, 10)), held)
         self.assertEqual(self.observe(fresh, lower, snapshot=("oauth-usage", 41.6, 10)), held)
+
+    def test_a_confirmed_drop_does_not_lower_the_other_window(self):
+        fresh, lower = {"five": (24, 60), "seven": (42, 4000)}, {"five": (20, 60), "seven": (5, 4000)}
+        for api, stored in (({"five": 24, "seven": 42}, {"five": 24, "seven": 42}),
+                            ({"five": 20, "seven": 5}, {"five": 20, "seven": 5}),
+                            ({"five": 24, "seven": 5}, {"five": 24, "seven": 5}),
+                            ({"five": 20, "seven": 42}, {"five": 20, "seven": 42}),
+                            ({"seven": 5}, {"five": 24, "seven": 5})):
+            with self.subTest(api=api):
+                self.assertEqual(self.observe(fresh, lower, snapshot=("oauth-usage", api, 10)), stored)
 
     @unittest.skip("Changing the hook exit status for an unlaunchable chain needs a CLI contract decision")
     def test_missing_chain_program_reports_failure(self):

@@ -79,15 +79,15 @@ def claude_windows(observation: dict[str, Any]):
 RESET_JITTER = 60
 
 
-def _is_older_claude_reading(result: dict[str, Any], held: dict[str, Any]) -> bool:
-    """Whether result comes from an idle session that still repeats limits measured before the held ones."""
+def _accepted_claude_reading(result: dict[str, Any], held: dict[str, Any]) -> dict[str, Any] | None:
+    """What to store: nothing for an idle session that still repeats limits measured before the held ones."""
     from .providers.claude import MAX_OBSERVATION_AGE
 
     now = result["epoch"]
     seen = number(held.get("epoch"))
     # A reading the collector no longer accepts protects nothing.
     if seen is None or not 0 <= now - seen <= MAX_OBSERVATION_AGE:
-        return False
+        return result
     older, lower = False, []
     for key in ("five", "seven"):
         used, reset = number(held.get(key)), number(held.get(key + "_reset"))
@@ -98,30 +98,35 @@ def _is_older_claude_reading(result: dict[str, Any], held: dict[str, Any]) -> bo
             continue
         moved = result.get(key + "_reset", reset) - reset
         if moved > RESET_JITTER:
-            return False
+            return result
         if moved < -RESET_JITTER:
             older = True
         elif result[key] < used:
             lower.append((key, used))
-    return older or bool(lower) and not _live_usage_dropped(lower, number(held.get("unchanged_since")) or seen)
+    dropped = _dropped_windows(lower, number(held.get("unchanged_since")) or seen) if lower else set()
+    if older or lower and not dropped:
+        return None
+    # A confirmed drop of one window says nothing about the other.
+    kept = [name for key, _ in lower if key not in dropped for name in (key, key + "_reset")]
+    return {**result, **{name: held[name] for name in kept}}
 
 
-def _live_usage_dropped(windows: list[tuple[str, float]], since: float) -> bool:
-    """Whether the usage API reported less for one of the windows after the held reading appeared."""
+def _dropped_windows(windows: list[tuple[str, float]], since: float) -> set[str]:
+    """The windows for which the usage API reported less after the held reading appeared."""
     try:
         providers = read_json_store(data_path("snapshot.json")).get("providers")
     except (OSError, ValueError, RecursionError):
-        return False
+        return set()
     live = next((row for row in providers if isinstance(row, dict) and row.get("id") == "claude"), {}) \
         if isinstance(providers, list) else {}
     captured = timestamp(live.get("captured_at"))
     if live.get("source") != "oauth-usage" or not captured or datetime.fromisoformat(captured).timestamp() <= since:
-        return False
+        return set()
     rows = live.get("windows")
     measured = {canonical_window_id("claude", row["id"]): number(row.get("used_percent")) for row in rows
                 if isinstance(row, dict) and isinstance(row.get("id"), str)} if isinstance(rows, list) else {}
     # The API keeps decimals that the status line rounds.
-    return any(measured.get(key) is not None and measured[key] <= used - 1 for key, used in windows)
+    return {key for key, used in windows if measured.get(key) is not None and measured[key] <= used - 1}
 
 
 def _write_claude_observation(result: dict[str, Any]):
@@ -136,7 +141,8 @@ def _write_claude_observation(result: dict[str, Any]):
         previous_epoch = number(held.get("epoch"))
         if previous_epoch is not None and result["epoch"] < previous_epoch <= time.time():
             return
-        if _is_older_claude_reading(result, held):
+        result = _accepted_claude_reading(result, held)
+        if result is None:
             return
         if previous_epoch is not None and claude_windows(result) == claude_windows(held):
             result = {**result, "unchanged_since": number(held.get("unchanged_since")) or previous_epoch}

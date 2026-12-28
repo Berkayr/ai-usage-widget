@@ -50,12 +50,12 @@ pub fn claude_windows(observation: &Object) -> Vec<Object> {
     [("five", "session"), ("seven", "weekly")].into_iter().filter_map(window).collect()
 }
 
-/// Whether the result comes from an idle session that still repeats limits measured before the held ones.
-fn is_older_claude_reading(result: &Object, held: &Object) -> bool {
+/// What to store: nothing for an idle session that still repeats limits measured before the held ones.
+fn accepted_claude_reading(result: &Object, held: &Object) -> Option<Object> {
     let now = number(result.field("epoch")).unwrap_or_default();
     // A reading the collector no longer accepts protects nothing.
     let Some(seen) = number(held.field("epoch")).filter(|seen| (0.0..=MAX_OBSERVATION_AGE).contains(&(now - seen))) else {
-        return false;
+        return Some(result.clone());
     };
     let (mut older, mut lower) = (false, Vec::new());
     for key in ["five", "seven"] {
@@ -70,7 +70,7 @@ fn is_older_claude_reading(result: &Object, held: &Object) -> bool {
         };
         let moved = number(result.field(&reset_key)).map_or(0.0, |new| new - reset);
         if moved > RESET_JITTER {
-            return false;
+            return Some(result.clone());
         }
         if moved < -RESET_JITTER {
             older = true;
@@ -79,25 +79,37 @@ fn is_older_claude_reading(result: &Object, held: &Object) -> bool {
         }
     }
     let since = number(held.field("unchanged_since")).filter(|since| *since != 0.0).unwrap_or(seen);
-    older || !lower.is_empty() && !live_usage_dropped(&lower, since)
+    let dropped = dropped_windows(&lower, since);
+    if older || !lower.is_empty() && dropped.is_empty() {
+        return None;
+    }
+    let mut accepted = result.clone();
+    // A confirmed drop of one window says nothing about the other.
+    for (key, _) in lower.iter().filter(|(key, _)| !dropped.contains(key)) {
+        for name in [key.to_string(), format!("{key}_reset")] {
+            accepted.set(&name, held.field(&name).clone());
+        }
+    }
+    Some(accepted)
 }
 
-/// Whether the usage API reported less for one of the windows after the held reading appeared.
-fn live_usage_dropped(windows: &[(&str, f64)], since: f64) -> bool {
+/// The windows for which the usage API reported less after the held reading appeared.
+fn dropped_windows(windows: &[(&'static str, f64)], since: f64) -> Vec<&'static str> {
     let snapshot = read_store(&data_path("snapshot.json")).unwrap_or_default();
     let Some(live) = snapshot.field("providers").objects().find(|provider| provider.text("id") == Some("claude")) else {
-        return false;
+        return Vec::new();
     };
     let is_newer = instant(live.field("captured_at")).is_some_and(|captured| captured.epoch() > since);
     if live.text("source") != Some("oauth-usage") || !is_newer {
-        return false;
+        return Vec::new();
     }
     // The API keeps decimals that the status line rounds.
-    windows.iter().any(|(key, used)| {
+    let is_dropped = |(key, used): &&(&str, f64)| {
         let matches = |row: &&Object| row.text("id").is_some_and(|id| canonical_window_id("claude", id) == *key);
         let measured = live.field("windows").objects().rfind(matches);
         measured.and_then(|row| number(row.field("used_percent"))).is_some_and(|measured| measured <= used - 1.0)
-    })
+    };
+    windows.iter().filter(is_dropped).map(|(key, _)| *key).collect()
 }
 
 /// Store an observation unless a newer one exists; returns the recent samples.
@@ -113,9 +125,7 @@ pub fn write_claude_observation(result: &Object) -> io::Result<Option<Vec<Sample
     if previous.is_some_and(|previous| epoch < previous && previous <= epoch_now()) {
         return Ok(None);
     }
-    if is_older_claude_reading(result, &held) {
-        return Ok(None);
-    }
+    let Some(result) = &accepted_claude_reading(result, &held) else { return Ok(None) };
     let mut stored = result.clone();
     if let Some(previous) = previous.filter(|_| claude_windows(result) == claude_windows(&held)) {
         let since = number(held.field("unchanged_since")).filter(|since| *since != 0.0).unwrap_or(previous);
