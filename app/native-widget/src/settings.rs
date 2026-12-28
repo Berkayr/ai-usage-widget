@@ -11,7 +11,7 @@ use quotacore::paths::{atomic_json, read_object};
 use quotacore::value::plain_number;
 
 use crate::style::{self, Meter};
-use crate::{custom, look, placement, sizing};
+use crate::{custom, look, placement, providers, sizing};
 
 pub const SECTIONS: [&str; 8] = ["Look", "Size & position", "Limits", "Providers", "Quote", "Tray", "Notifications", "History"];
 
@@ -320,7 +320,7 @@ impl Form<'_> {
         let mut fields = vec![monitor];
         if chosen.is_some() {
             let missing =
-                [("primary", "Move to primary monitor"), ("monitor", "Move to monitor"), ("hide", "Hide until it returns")];
+                [("primary", "Move to first monitor"), ("monitor", "Move to monitor"), ("hide", "Hide until it returns")];
             fields.push(self.choice("When monitor is disconnected", "placement.disconnected", &missing));
         }
         if placement.text("disconnected") == Some("monitor") {
@@ -329,20 +329,30 @@ impl Form<'_> {
         fields
     }
 
+    /// The ID and the shown name of every provider.
+    fn named<'a>(&self, snapshot: &'a Object) -> Vec<(&'a str, String)> {
+        let providers = providers::unnamed(snapshot, self.0);
+        let label = |id: &str, provider: &Object| provider.text("label").unwrap_or(id).to_owned();
+        let ids = snapshot.field("providers").objects().map(|provider| provider.text("id"));
+        ids.zip(&providers).filter_map(|(id, provider)| Some((id?, label(id?, provider)))).collect()
+    }
+
     fn providers(&self, snapshot: &Object) -> Vec<Field> {
+        const COLLECTION: &str =
+            "A hidden provider is still collected. To stop that, quit this widget and open AI Usage with --web.";
         let hidden: Vec<Value> = self.0.field("hiddenProviders").as_array().unwrap_or_default().to_vec();
-        let known = snapshot.field("providers").objects().filter_map(|provider| Some((provider.text("id")?, provider)));
-        known
-            .map(|(id, provider)| {
+        self.named(snapshot)
+            .into_iter()
+            .map(|(id, label)| {
                 let is_hidden = hidden.iter().any(|hidden| hidden.as_str() == Some(id));
                 let mut left = hidden.clone();
                 left.retain(|hidden| hidden.as_str() != Some(id));
                 if !is_hidden {
                     left.push(id.into());
                 }
-                let label = provider.text("label").unwrap_or(id).to_owned();
                 Field { label, control: Control::Toggle(!is_hidden, vec![("hiddenProviders", left.into())]) }
             })
+            .chain([Field { label: COLLECTION.into(), control: Control::Note }])
             .collect()
     }
 
@@ -393,8 +403,8 @@ impl Form<'_> {
         if let Control::Toggle(true, edits) = &mut enabled.control {
             edits.push(("tray.hide_widget", false.into()));
         }
-        let known = snapshot.field("providers").objects();
-        let known = known.filter_map(|provider| Some((provider.text("id")?, provider.text("label").or(provider.text("id"))?)));
+        let known = self.named(snapshot);
+        let known = known.iter().map(|(id, label)| (*id, label.as_str()));
         let providers: Vec<(&str, &str)> = std::iter::once(("auto", "Auto")).chain(known).collect();
         vec![
             enabled,

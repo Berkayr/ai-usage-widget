@@ -49,10 +49,8 @@ pub fn options(snapshot: &Object, settings: &Object) -> Vec<Object> {
         let ids = settings.field(key).as_array().unwrap_or_default();
         ids.iter().position(|id| id.as_str() == provider.text("id"))
     };
-    let hides_account = settings.field("privacy").field("hide_account").is_true();
-    let all = snapshot.field("providers").objects().cloned().enumerate();
-    let all = all.map(|(index, provider)| if hides_account { providers::anonymous(provider, index) } else { provider });
-    let mut options: Vec<Object> = all
+    let mut options: Vec<Object> = providers::unnamed(snapshot, settings)
+        .into_iter()
         .filter(|provider| {
             nonblank(provider.field("id")).is_some()
                 && !matches!(provider.text("state"), None | Some("DISABLED" | "NOT_INSTALLED"))

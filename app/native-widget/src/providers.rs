@@ -174,8 +174,15 @@ pub fn featured(cards: &[Object], settings: &Object) -> Option<usize> {
     }
 }
 
+/// All providers, without what could name the account when the settings hide it.
+pub fn unnamed(snapshot: &Object, settings: &Object) -> Vec<Object> {
+    let hides_account = settings.field("privacy").field("hide_account").is_true();
+    let all = snapshot.field("providers").objects().cloned().enumerate();
+    all.map(|(index, provider)| if hides_account { anonymous(provider, index) } else { provider }).collect()
+}
+
 /// Without anything that could name the account, for screenshots and shared screens.
-pub fn anonymous(provider: Object, index: usize) -> Object {
+fn anonymous(provider: Object, index: usize) -> Object {
     let account = format!("Account {}", index + 1);
     let rows = |key: &str| -> Vec<Object> {
         let rows = provider.field(key).objects().enumerate().map(|(row_index, row)| {
@@ -194,8 +201,8 @@ pub fn anonymous(provider: Object, index: usize) -> Object {
     for key in ["account", "plan", "error", "message", "detail"] {
         provider.set(key, Value::Null);
     }
-    let is_known = NAMES.iter().any(|(id, ..)| provider.text("id") == Some(id));
-    if is_known { provider } else { provider.with("label", account) }
+    let known = NAMES.iter().find(|(id, ..)| provider.text("id") == Some(id)).map(|(_, name, _)| (*name).to_owned());
+    provider.with("label", known.unwrap_or(account))
 }
 
 #[cfg(test)]
@@ -255,5 +262,31 @@ mod tests {
         assert!(!quotacore::json::line(&Value::from(cards)).contains("example.com"));
         let fresh = shown(&snapshot, &private, Stamp::parse(NOW).unwrap());
         assert!(fresh[0].field("stale").is_null());
+    }
+
+    #[test]
+    fn names_of_private_accounts_are_left_out_of_the_settings_too() {
+        let private = object(r#"{"privacy":{"hide_account":true}}"#);
+        // A known provider can also carry the name of the account.
+        let snapshot = object(r#"{"providers":[{"id":"claude","label":"a@example.com","state":"OK"},{"label":"no ID"}]}"#);
+        assert_eq!(unnamed(&snapshot, &private)[0].text("label"), Some("Claude"));
+        assert_eq!(unnamed(&snapshot, &Object::new())[0].text("label"), Some("a@example.com"));
+        for (section, control) in [(3, "Claude"), (5, "Tray provider")] {
+            let fields = |settings: &Object| crate::settings::fields(section, &snapshot, settings, &[]);
+            let shows_account = |settings: &Object| {
+                fields(settings).iter().any(|field| {
+                    let options = match &field.control {
+                        crate::settings::Control::Choice { current, options } => {
+                            options.iter().map(|(name, _)| name.as_str()).chain([current.as_str()]).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    options.into_iter().chain([field.label.as_str()]).any(|text| text.contains("example.com"))
+                })
+            };
+            let chosen = private.clone().with("tray", object(r#"{"provider":"claude"}"#));
+            assert!(shows_account(&Object::new()) && !shows_account(&chosen));
+            assert!(fields(&chosen).iter().any(|field| field.label == control));
+        }
     }
 }
