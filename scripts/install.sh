@@ -104,6 +104,7 @@ main() {
       echo "AI Usage is installed. Open it from your app menu (AI Usage) or run:"
       # $HOME stays literal so the command survives pasting whatever the home path contains.
       printf '  %s"$HOME/.local/bin/ai-usage.AppImage"\n' "$RUN_ENV"
+      echo "Before uninstalling, turn off Start at login in Settings."
       echo "Uninstall with: curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall"
       ;;
   esac
