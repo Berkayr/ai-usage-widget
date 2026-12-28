@@ -9,9 +9,9 @@
 | Platform (x64) | Install |
 | --- | --- |
 | Windows 10/11 | Run the `windows-x86_64-with-python-*_x64-setup.exe` installer. It includes Python. |
-| Debian / Ubuntu | Run `sudo apt install ./linux-x86_64-ai-usage_*_amd64.deb` in the folder containing the downloaded package. |
-| Fedora | Run `sudo dnf install ./linux-x86_64-ai-usage-*.rpm` in the folder containing the downloaded package. |
-| Arch and other Linux distributions | Download the AppImage, make it executable, and run it. |
+| Debian / Ubuntu | In the download folder, run `sudo apt install ./FILE`, with the name of the downloaded `.deb` as `FILE`. |
+| Fedora | In the download folder, run `sudo dnf install ./FILE`, with the name of the downloaded `.rpm` as `FILE`. |
+| Arch and other Linux distributions | Download the AppImage, make it executable, and run it. If it reports missing FUSE, run `APPIMAGE_EXTRACT_AND_RUN=1 ./FILE`. |
 
 The Windows installers are unsigned, so Smart App Control can block them. Linux needs host Python 3.10+. See the [platform test matrix](#platforms) and [provider setup and limits](providers.md) before enabling real collection. Direct Gemini CLI quota collection is unavailable.
 
@@ -31,8 +31,11 @@ Disable **Start at login** in Settings first. Then uninstall the app:
 - **Debian / Ubuntu:** Run `sudo apt remove ai-usage`.
 - **Fedora:** Run `sudo dnf remove ai-usage`.
 - **Script-installed AppImage:** Run `curl -fsSL https://raw.githubusercontent.com/Berkayr/ai-usage-widget/main/scripts/install.sh | sh -s -- --uninstall`, or `sh scripts/install.sh --uninstall` from a checkout.
-
 - **Manually downloaded AppImage:** Quit AI Usage and remove the exact AppImage file you downloaded and any launcher you created for that copy. The installer script removes only its own installed files.
+
+To change from a script-installed AppImage to a package, uninstall the AppImage first. While both are installed, the app menu opens the AppImage.
+
+If you removed an AppImage while **Start at login** was on, its entry stays in the autostart settings of your desktop and starts nothing. Delete `~/.config/autostart/ai-usage.desktop` if its `Exec` line names the file you removed.
 
 Uninstalling keeps settings and quota state. To erase them, use the paths in the [configuration guide](configuration.md), including any XDG or `QUOTACORE_HOME` overrides. On a default Linux setup these are `~/.config/ai-usage`, `~/.config/quotacore` and `~/.local/state/quotacore`. The app's WebView may also leave data under `~/.local/share/ai-usage`. If you previously used AI Quota Widget, also remove its `settings.json` and `window.json` from `$XDG_CONFIG_HOME/ai-quota-widget` (normally `~/.config/ai-quota-widget`); otherwise AI Usage imports them again on its next first launch. Remove panel integrations separately from their desktop or bar configuration.
 
@@ -75,7 +78,7 @@ Scale text and spacing together from 50% to 300%, with presets or Ctrl +/− and
 
 ### Find your signal
 
-Every theme includes 12 palettes. In **Colors**, choose **New palette** or **Duplicate**, name it and edit its Dark and Light colors, then **Save**. **Export** copies palette JSON into the transfer field; paste an exported array there and choose **Import** to reuse it. Contrast warnings help flag unreadable combinations.
+Every theme includes 12 palettes. In **Colors**, choose **New palette** or **Duplicate**, name it and edit its Dark and Light colors, then **Save**. **Export** copies palette JSON into the transfer field; paste an exported array there and choose **Import** to reuse it. Contrast warnings help flag unreadable combinations. The [native Linux widget](architecture.md#native-widget) offers the palettes you saved but cannot edit them: quit it, change them in `ai-usage --web`, then quit that too.
 
 Choose a quiet Calm look, colorful Vivid palettes or pure black and white Mono. Seventeen themes change the layout as well as the colors. Theme cards in Settings switch designs immediately; every theme supports Auto, Light and Dark appearance.
 
@@ -163,7 +166,7 @@ Open **Settings → History** and select **Side panel** to see a provider’s
 14-day average, peak and daily peaks, usage streaks, and week comparison.
 The comparison uses only the weekdays measured in both weeks and shows how many there are. The difference is in percentage points (`pp`), not relative percent change.
 The same summary is available in **Click a card** after two measured days.
-Tab to **Daily peaks** and use Left or Right to show a day's date and value. Home and End jump to the first and last day.
+In the web widget, Tab to **Daily peaks** and use Left or Right to show a day's date and value. Home and End jump to the first and last day.
 Use **Export CSV** or **Export JSON** in **Settings → History** and select
 where to save the file. Desktop export includes all saved daily quota peaks across providers and dates. For a restricted 14-day CSV export to standard output, run `quotacore history --export csv --days 14`. [Quota history and CLI options](configuration.md#quota-history-and-export)
 

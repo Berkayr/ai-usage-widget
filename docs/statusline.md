@@ -2,7 +2,7 @@
 
 ## Setup
 
-The DEB and RPM packages install the `quotacore` CLI. An AppImage desktop installation requires a separate CLI setup for terminal integrations. Install the Python module in a virtual environment as described in the [packaging guide](../packaging/README.md), then use its absolute interpreter path (for example, `/absolute/path/to/.venv/bin/python -m quotacore`) in the examples below.
+The DEB and RPM packages install the `quotacore` CLI. An AppImage desktop installation requires a separate CLI setup for terminal integrations. Install the Python module in a virtual environment as described in the [packaging guide](../packaging/README.md), then use its absolute interpreter path (for example, `/absolute/path/to/.venv/bin/python -m quotacore`) in the examples below. The same goes for Windows: the Python inside the `with-python` installers serves only the app.
 
 Add the following entry to `~/.claude/settings.json`. Use a Python environment that can import `quotacore` from Claude Code's working directory.
 
@@ -26,12 +26,12 @@ Pass the existing executable and arguments as a JSON array with `--chain-cmd`. T
 }
 ```
 
-For a trusted pipeline or shell expression, pass it with `--chain-shell`. Quota reads use local files. A chained command has its own runtime and access.
+For a trusted pipeline or shell expression, pass it with `--chain-shell`. The exit code of the chained command is ignored: what it printed is shown also when it failed, and the usage line follows either way. Quota reads use local files. A chained command has its own runtime and access.
 
 ## Layout and options
 
 - `compact` (default) displays session and weekly usage with the earliest time to limit beside its window.
-- `full` includes all available segments on one line.
+- `full` includes all available segments on one line by default.
 - `two-line` puts model, session, and pace on the first line. Weekly usage, context, and other providers go on the second line when available. The limit countdown goes on the line for its window.
 
 ```text
@@ -65,7 +65,7 @@ For persistent options, put `statusline.json` beside `snapshot.json` in the [col
 {"preset": "full", "segments": ["model", "session", "limit", "weekly"], "color": true}
 ```
 
-Explicit flags override file settings. Invalid configuration uses the defaults and displays `!cfg` when space permits.
+Explicit flags override file settings. `--preset` replaces only the saved preset, so a saved `segments` list still decides what is shown; pass `--segments` as well to change it once. Invalid configuration uses the defaults and displays `!cfg` when space permits.
 
 ## Quota panel in a terminal
 
@@ -82,10 +82,11 @@ OpenAI Codex · Plus · cached 12m ago
 
 The panel never contacts a provider. It follows the providers and pools hidden in the widget and **Hide account details**. Enable **Settings → General → Widget content → Show local reset time** and save to replace countdowns with local clock times in both terminal panel modes. For example, `resets 14:30 +0200` means today at 14:30 UTC+02:00; other days include the full date. The offset distinguishes repeated clock times during daylight saving changes. Expired limits show `awaiting refresh`. A running panel picks up the saved setting on its next redraw. `--no-color`, `--ascii` and `--width N` work as they do for the statusline, but the panel ignores `COLUMNS`: give it a width when you save or pipe it, as in `quotacore status --panel --width 60 > quota.txt`. `--watch` needs a terminal.
 
-To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`. Use `quotacore status --watch` with DEB/RPM, or the absolute Python interpreter path from the separate CLI setup for AppImage:
+To open it as a small menu over any tmux session, bind a key in `~/.tmux.conf`. The first line is for DEB and RPM packages, the second for a virtual environment. Keep the inner quotes when the path has spaces:
 
 ```tmux
-bind u display-popup -E -w 72 -h 20 'python3 -m quotacore status --watch'
+bind u display-popup -E -w 72 -h 20 'quotacore status --watch'
+bind u display-popup -E -w 72 -h 20 '"/absolute/path/to/.venv/bin/python" -m quotacore status --watch'
 ```
 
 ## tmux, Starship, and Zellij
@@ -96,7 +97,7 @@ For tmux, add the following to `~/.tmux.conf`:
 
 ```tmux
 set -g status-interval 30
-set -g status-right '#(python3 -m quotacore status --line)'
+set -g status-right '#(quotacore status --line)'
 ```
 
-With the DEB or RPM package, use `#(quotacore status --line)`.
+With a virtual environment, use `'#("/absolute/path/to/.venv/bin/python" -m quotacore status --line)'`.

@@ -427,7 +427,8 @@ def _run(argv: list[str] | None) -> int:
     statusline_parser.add_argument("--segments", help="comma-separated segment IDs")
     statusline_parser.add_argument("--no-color", action="store_true")
     statusline_parser.add_argument("--ascii", action="store_true")
-    statusline_parser.add_argument("--width", type=int, help="maximum columns (defaults to COLUMNS)")
+    statusline_parser.add_argument("--width", type=int,
+                                   help="maximum columns, except for chained output (defaults to COLUMNS)")
     _chain_options(statusline_parser)
     if argv[:1] == ["statusline"]:
         from .statusline import parse_segments, run_statusline

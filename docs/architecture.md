@@ -3,7 +3,7 @@
 The `quotacore` collector converts provider-specific data into a shared JSON
 snapshot. It exists twice: the Python package, and a Rust crate in
 `app/src-tauri/core` with the same commands, files and output. On Linux the
-desktop app runs the Rust crate in its own process unless `nativeCollector` is
+desktop app runs the Rust crate inside the web widget process unless `nativeCollector` is
 `false`; on Windows it starts the Python package. The Tauri desktop app reads that snapshot and sends it to the
 widget and Settings webviews. Linux panel integrations can read the same data
 through `quotacore bar` while the desktop app or a daemon writes snapshots.
@@ -95,7 +95,7 @@ for the start at login, add `"nativeWidget": true` to `settings.json`. The app t
 becomes the native widget before it loads WebKit, and that collects the quota data
 itself. Where the desktop has no layer-shell, as on X11 and GNOME, the web widget
 opens instead. Only one of the two can be open: both hold `window.lock` in the state
-directory.
+directory. If no widget appears, start it from a terminal to see why, or use `--web`.
 
 To work on it, run it from the source. It does not collect without the option:
 
@@ -109,6 +109,18 @@ It reads the same snapshot and `settings.json` as the web widget and has:
 - all 17 themes, their color modes and opacities, and all six shapes
 - the usage history, the quote, service status badges and the list of all limits
 - a tray icon with a popup, and a settings window
+
+These need the web widget: quit the native one, run `ai-usage --web`, and quit that
+when you are done. `nativeWidget` keeps its value.
+
+- creating, editing, importing and exporting palettes; a saved one can be chosen here
+- which data is collected, once the first start is over
+- **Start at login**, which is separate from `nativeWidget`
+- the export buttons for quota history; `quotacore history --export csv --out FILE`
+  works with either widget
+- [additional widgets](configuration.md#additional-widget-records): only the main one opens here
+- the keyboard: the native widget never takes the focus, so the questions of the first
+  start and the days of a chart need a pointer
 
 As in the web widget, the pill and the strip have no quote, and round shapes show
 their history only in the side panel, which stands beside them.
@@ -158,8 +170,7 @@ The widget only hides while a panel shows the icon. A click on the icon opens
 `settings.rs` lists what the settings window offers and which keys of
 `settings.json` each choice writes; all other keys keep their values, and a file that
 cannot be read is not overwritten. A change applies at once, as does one made by the
-desktop app. Custom colors, notification thresholds and quiet hours need the
-settings of the desktop app.
+desktop app. `custom.rs` adds the custom colors, the alert levels and the quiet hours.
 
 It needs a compositor with layer-shell, such as KDE Plasma or Sway. X11 and
 fractional scales without rounding are not covered.

@@ -10,13 +10,16 @@ npx tauri build --bundles appimage,deb,rpm
 
 Bundle targets are AppImage, deb and rpm. `app/scripts/prepare-linux-bundle.mjs` also builds the [native widget](../docs/architecture.md#native-widget) for them; its license needs the Slint badge in the project README. The AUR source recipe does not install it. The no-bundle debug acceptance build does not create installers. Tauri generates the package desktop entry and uses the existing temporary icons under `app/src-tauri/icons/`; `packaging/ai-usage.desktop` is the source-package desktop entry. Replace temporary icons after design review. No proprietary font or brand asset is needed.
 
-The Tauri resources include the Python quotacore module. The widget resolves it from its installed resources and runs it using host `python3`. The native app always loads its packaged sources; `QUOTACORE_PYTHON` may select an interpreter executable, without arguments. Deb/rpm and the source AUR recipe also install a `quotacore` launcher. On deb/rpm it resolves the bundled Python sources; use `quotacore bar` in panel examples instead of `python3 -m quotacore bar`. Panel examples using `python3 -m` require quotacore available to that interpreter separately (the source AUR recipe installs it). For a development checkout:
+On Linux the web widget collects with the Rust crate it contains, and the native widget always does. With `nativeCollector` set to `false`, and on Windows, the web widget runs the Python quotacore module of its installed resources with host `python3` instead. It always loads its packaged sources; `QUOTACORE_PYTHON` may select an interpreter executable, without arguments. `--web` and `--native` select the window, not the collector. Deb/rpm and the source AUR recipe also install a `quotacore` launcher. On deb/rpm it resolves the bundled Python sources; use `quotacore bar` in panel examples instead of `python3 -m quotacore bar`. Panel examples using `python3 -m` require quotacore available to that interpreter separately (the source AUR recipe installs it). For a development checkout:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install .
+.venv/bin/python -m quotacore init
 .venv/bin/python -m quotacore write
 ```
+
+`init` asks which providers to collect; until one is chosen, `write` succeeds with an empty snapshot. Skip both commands to read what the desktop app already collects: `init` replaces its choice.
 
 In panel config examples, replace `python3` with the absolute `.venv/bin/python` path, or use a distribution package that installs quotacore for system Python. In GNOME's extension argv an absolute path is required; shell aliases and `~` are not expanded. Do not use pip to override distribution-managed Python packages.
 
@@ -35,7 +38,7 @@ These are package names for the listed distribution families; release variants m
 | Fedora | `gtk3 webkit2gtk4.1 python3` | `gcc gcc-c++ gtk3-devel webkit2gtk4.1-devel openssl-devel librsvg2-devel patchelf`, Rust, Node/npm | `gtk-layer-shell`, `plasma5support` |
 | openSUSE | `gtk3 libwebkit2gtk-4_1-0 python3` | `gcc gcc-c++ gtk3-devel webkit2gtk3-devel libopenssl-devel librsvg-devel patchelf pkg-config`, Rust, Node/npm | `libgtk-layer-shell0`, Plasma5Support package (version dependent) |
 
-The rpm dependency names in tauri.conf.json target Fedora. openSUSE needs its own rpm dependency overrides at release time; do not advertise the Fedora rpm as universal. AppImage may require FUSE 2 or `--appimage-extract-and-run`; Python, provider CLIs, GTK3 layer-shell and the graphics driver libraries (`libEGL`, `libGL`, `libgbm`) remain host dependencies. Check distributions before release.
+The rpm dependency names in tauri.conf.json target Fedora. openSUSE needs its own rpm dependency overrides at release time; do not advertise the Fedora rpm as universal. AppImage may require FUSE 2 or `--appimage-extract-and-run`; Python, provider CLIs, GTK3 layer-shell and the graphics driver libraries (`libEGL`, `libGL`, `libGLESv2`, `libgbm`) remain host dependencies. Check distributions before release.
 
 The AppImage carries the WebKitGTK of its build image. At launch it checks for a newer system `libwebkit2gtk-4.1.so.0`, and uses the system GTK and WebKitGTK if that library loads. Otherwise it uses the bundled copy. The bundled 2.50.6 loses about 2 MB of memory on every redraw; 2.54.5 stayed level in the same test. `AI_USAGE_WEBKIT=bundled` keeps the bundled engine.
 

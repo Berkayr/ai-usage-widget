@@ -8,13 +8,13 @@ Use the x86-64 **with-python** package if you need a bundled runtime, or **slim*
 
 ## Linux installation
 
-Use the release package for your distribution or the AppImage. All Linux editions use host Python 3.10+ and the relevant host provider CLIs. Check [package dependencies](../packaging/README.md#dependencies) if AI Usage closes at launch. For the AppImage, run the installed executable from a terminal to see startup errors. If it reports missing FUSE, try `APPIMAGE_EXTRACT_AND_RUN=1 ~/.local/bin/ai-usage.AppImage` for an AppImage installed by the script. For compositor or panel setup, see [Linux desktop support](linux.md).
+Use the release package for your distribution or the AppImage. All Linux editions use host Python 3.10+ and the relevant host provider CLIs. Check [package dependencies](../packaging/README.md#dependencies) if AI Usage closes at launch. For the AppImage, run the installed executable from a terminal to see startup errors. If it reports missing FUSE, try `APPIMAGE_EXTRACT_AND_RUN=1 ~/.local/bin/ai-usage.AppImage` for an AppImage installed by the script, or the path of the file you downloaded yourself. The AppImage takes the graphics driver libraries from the system: on Debian and Ubuntu, install `libgles2` if the error names `libGLESv2.so.2`, and `libegl1` if it names `libEGL.so.1`. For compositor or panel setup, see [Linux desktop support](linux.md).
 
 | Installer message | Meaning and next step |
 | --- | --- |
 | `Usage: $0 [--uninstall \| --from-dir DIR]` | The script was called with unsupported arguments. Use no arguments for the latest release, `--from-dir DIR` with a release download directory, or `--uninstall` for a script-installed AppImage. |
 | `AI Usage cannot be installed under a home path with a line break or =.` | The script cannot create a desktop launcher for that home path. Use your distribution's package installer for the downloaded package, where available. |
-| `AI Usage installer supports x86_64 only (found $ARCH).` | The installer does not supply packages for the detected architecture. Check the release's supported architectures before choosing a package. |
+| `AI Usage installer supports x86_64 only (found $ARCH).` | The release packages, including the AppImage, are for x86-64 only. There is none for ARM64. |
 | `Warning: python3 3.10+ is required;` or `Warning: Python 3.10+ is required; upgrade it with:` | Python is missing or too old. Follow the package-manager command printed on the same line and restart AI Usage. |
 | `curl is required.` | The script needs curl to download assets. Install curl or download the package and checksum file together and use `--from-dir DIR`. |
 | `No supported .$EXT installer asset found.` or `No supported .$EXT release asset found.` | The selected package type is missing. Check the release assets and use a compatible package. For `--from-dir DIR`, check that the downloaded package is directly in that directory. |

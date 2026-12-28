@@ -34,6 +34,10 @@ The enabled scenario checks that the collected provider reaches `OK`; no real
 provider CLI or network request is involved. This is an idle UI benchmark, not an
 OAuth/network latency benchmark.
 
+The output file is written after each scenario, so a run that fails halfway leaves a
+valid file with fewer rows, or the file of an earlier run. Use a new path for each
+run, check the exit status, and expect one row per scenario and binary.
+
 For a one-hour comparison, use the same release binary and monitor, and write
 each scenario to its own JSON file:
 

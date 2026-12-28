@@ -44,7 +44,7 @@ static COMMANDS: &[Command] = &[
             opt("--segments", Takes::Text, "comma-separated segment IDs"),
             flag("--no-color", 0, "plain text"),
             flag("--ascii", 0, "ASCII separators"),
-            opt("--width", Takes::Number, "maximum columns (defaults to COLUMNS)"),
+            opt("--width", Takes::Number, "maximum columns, except for chained output (defaults to COLUMNS)"),
             CHAIN_COMMAND,
             CHAIN_ALIAS,
             CHAIN_SHELL,
