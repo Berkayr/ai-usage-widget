@@ -23,6 +23,8 @@ STATES = {"AUTH_REQUIRED": "Sign-in needed", "RATE_LIMITED": "Rate limited", "NO
 KINDS = {"session": "5 hour", "weekly": "7 day"}
 BAR = 20
 EMPTY = "No quota data yet. Open AI Usage or run: quotacore write"
+ALL_HIDDEN = "Every provider is hidden. Show one in AI Usage: Settings, Providers"
+ALL_DISABLED = "No provider is enabled. Enable one in AI Usage: Settings, Providers"
 
 
 def _clip(text, width):
@@ -79,6 +81,9 @@ def _provider_lines(provider, windows, snapshot, now, local_reset):
         minutes = _limit_minutes(_stored_forecast(provider, window, now), now)
         if minutes is not None:
             details.append(f"limit in {_duration(minutes)}")
+        # A partial reading keeps the last value of the limits it left out.
+        if window.get("stale") and not provider.get("stale"):
+            details.append(_age(window, {}, now))
         label = single_line(window.get("label")) or KINDS.get(window.get("kind"), "Quota")
         yield label, used, quota_percent(used, estimated), details
     if provider.get("state") in ("OK", "STALE"):
@@ -123,7 +128,12 @@ def render_panel(*, width=0, color=True, ascii_only=False, now=None):
         name = single_line(provider.get("label")) or single_line(provider["id"])
         sections.append((name, single_line(provider.get("plan")), note, rows))
     if not sections:
-        empty = _clip(EMPTY, width)
+        message = EMPTY
+        if providers and not chosen:
+            message = ALL_HIDDEN
+        elif not providers and any(_objects(snapshot.get("providers"))):
+            message = ALL_DISABLED
+        empty = _clip(message, width)
         return empty.replace("…", "~") if ascii_only else empty
     labels = max((_cells(row[0]) for _, _, _, rows in sections for row in rows), default=0)
     if width:

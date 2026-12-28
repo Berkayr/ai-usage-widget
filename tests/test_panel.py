@@ -164,6 +164,17 @@ class PanelTests(unittest.TestCase):
         self.assertIn("OpenAI Codex · cached 42m ago", text)
         self.assertRegex(text, r"~0%  awaiting refresh")
 
+    def test_only_the_limits_a_partial_reading_left_out_are_marked(self):
+        partner = self.providers[1]["windows"][1]
+        partner.update(stale=True, captured_at=(NOW - timedelta(minutes=4)).isoformat())
+        text = self.panel()
+        self.assertRegex(text, r"Partner pool .* 64%  resets 1h30 · cached 4m ago")
+        self.assertEqual(text.count("cached"), 1)
+        del partner["captured_at"]
+        self.assertRegex(self.panel(), r"(?m)64%  resets 1h30 · cached$")
+        self.providers[1].update(state="STALE", stale=True)
+        self.assertEqual(self.panel().count("cached"), 1)
+
     def test_balance_only_accounts_show_the_amount(self):
         self.providers = [{"id": "openrouter", "label": "OpenRouter", "state": "OK", "windows": [],
                            "meters": [{"id": "balance", "label": "Credit balance", "unit": "USD", "remaining": 12.48}]}]

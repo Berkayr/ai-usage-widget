@@ -19,6 +19,8 @@ use std::io::{self, Read, Write};
 
 const BAR: usize = 20;
 const EMPTY: &str = "No quota data yet. Open AI Usage or run: quotacore write";
+const ALL_HIDDEN: &str = "Every provider is hidden. Show one in AI Usage: Settings, Providers";
+const ALL_DISABLED: &str = "No provider is enabled. Enable one in AI Usage: Settings, Providers";
 
 #[derive(Clone, Copy, Default)]
 pub struct Options {
@@ -137,9 +139,12 @@ fn provider_rows(provider: &Object, now: Stamp, local_reset: bool) -> Vec<Row> {
             continue;
         }
         let limit = limit_minutes(stored_forecast(provider, window, now), now);
+        // A partial reading keeps the last value of the limits it left out.
+        let is_carried = truthy(window.field("stale")) && !truthy(provider.field("stale"));
         let details = [
             reset_text(window.field("resets_at"), now, local_reset),
             limit.map(|minutes| format!("limit in {}", duration(minutes))).unwrap_or_default(),
+            if is_carried { age(window, &Object::new(), now) } else { String::new() },
         ];
         let label = match (single_line(window.field("label")), window.text("kind")) {
             (label, _) if !label.is_empty() => label,
@@ -259,7 +264,15 @@ fn render_panel(style: Style) -> String {
     let sections: Vec<Section> = installed.map(|p| section(p, &snapshot, now, local_reset, separator)).collect();
     let ascii = |text: String| if style.ascii { text.replace('·', "|").replace('…', "~") } else { text };
     if sections.is_empty() {
-        return ascii(clip(EMPTY, style.width));
+        let is_active = active_providers(&snapshot).next().is_some();
+        let message = if is_active && chosen.field("providers").objects().next().is_none() {
+            ALL_HIDDEN
+        } else if !is_active && snapshot.field("providers").objects().next().is_some() {
+            ALL_DISABLED
+        } else {
+            EMPTY
+        };
+        return ascii(clip(message, style.width));
     }
     let widest = sections.iter().flat_map(|section| &section.rows).map(|row| cells(&row.label)).max().unwrap_or(0);
     let labels = if style.width > 0 { widest.min((style.width / 3).max(6)) } else { widest };
