@@ -171,6 +171,14 @@ fn stats(today: String, rows: &[Row], days: usize) -> Block {
     marks(BlockKind::Stats, 10.4, list)
 }
 
+const NO_PRICE: &str = " · API price unavailable";
+
+/// Whether costs are wanted and the source had a price table.
+fn has_prices(rows: &[&Object], history: &Object, scene: &Scene) -> bool {
+    scene.settings.field("historyCost") != &Value::Bool(false)
+        && (truthy(history.field("prices_as_of")) || rows.iter().any(|row| plain_number(row.field("cost")).is_some()))
+}
+
 /// Shares of a whole next to each other, with a legend.
 fn shares(history: &Object, scene: &Scene) -> Vec<Block> {
     let models = named(history, "models", "model");
@@ -179,14 +187,17 @@ fn shares(history: &Object, scene: &Scene) -> Vec<Block> {
     }
     let tokens = |model: &&Object| positive(model.field("tokens"));
     let whole = models.iter().map(tokens).sum::<f64>().max(1.0);
-    let has_prices = scene.settings.field("historyCost") != &Value::Bool(false);
+    let has_prices = has_prices(&models, history, scene);
     let (mut x, mut fills, mut legend) = (0.0, Vec::new(), Vec::new());
     for (index, model) in models.iter().enumerate() {
         let (part, tone) = (tokens(model) / whole, scene.look.series(index));
         fills.push(Fill { x, y: 0.0, w: part as f32, h: 1.0, tone });
         x += part as f32;
-        let cost = plain_number(model.field("cost")).filter(|_| has_prices);
-        let cost = cost.map(|cost| format!(" · {}", usage::money(cost))).unwrap_or_default();
+        let cost = match plain_number(model.field("cost")).filter(|_| has_prices) {
+            Some(cost) => format!(" · ≈ {}", usage::money(cost)),
+            None if has_prices && tokens(model) > 0.0 => NO_PRICE.into(),
+            None => String::new(),
+        };
         let name = model.text("model").unwrap_or_default();
         legend.push(mark(format!("{name} {}%{cost}", (part * 100.0).round()), tone));
     }
@@ -215,8 +226,7 @@ fn heat(history: &Object, tone: Color) -> Option<Block> {
 
 fn computers(machines: &[&Object], history: &Object, scene: &Scene) -> Vec<Block> {
     let cost = |machine: &Object| plain_number(machine.field("cost"));
-    let has_prices = scene.settings.field("historyCost") != &Value::Bool(false)
-        && (truthy(history.field("prices_as_of")) || machines.iter().any(|machine| cost(machine).is_some()));
+    let has_prices = has_prices(machines, history, scene);
     let line = |machine: &&Object| {
         let tokens = positive(machine.field("tokens"));
         let row = Row {
@@ -230,7 +240,7 @@ fn computers(machines: &[&Object], history: &Object, scene: &Scene) -> Vec<Block
         };
         let price = match usage::price(&[row]).filter(|_| has_prices) {
             Some(price) => format!(" · {price}"),
-            None if has_prices && tokens > 0.0 => " · API price unavailable".into(),
+            None if has_prices && tokens > 0.0 => NO_PRICE.into(),
             None => String::new(),
         };
         words(BlockKind::Text, 8.0, format!("{} · {}{price}", machine.text("id").unwrap_or_default(), short(tokens)))
@@ -545,11 +555,34 @@ mod tests {
                 "Text ≈ $2.00 at API prices · coverage unknown",
                 "Heading Models · all available history",
                 "Shares",
-                "Legend  a 75% · $1.00=/ b 25%=/",
+                "Legend  a 75% · ≈ $1.00=/ b 25% · API price unavailable=/",
                 "Heading Activity · all available history",
                 "Heat",
             ]
         );
+    }
+
+    #[test]
+    fn models_without_an_api_price_say_so_unlike_models_that_cost_nothing() {
+        let labels = |settings: &str, history: &str| -> Vec<String> {
+            let (settings, history) = (parse(settings).unwrap(), parse(history).unwrap());
+            let settings = settings.as_object().unwrap();
+            let look = Look::of(settings, &Desktop::default());
+            let scene = Scene { settings, look: &look, now: Now { day: TODAY, hour: 9 }, days: 7, is_panel: true, day: None };
+            let blocks = shares(history.as_object().unwrap(), &scene);
+            blocks[2].marks.iter().map(|mark| mark.label.into()).collect()
+        };
+        let priced = r#"{"prices_as_of":"2026-10-06","models":[{"model":"priced","tokens":50,"cost":1.5},
+            {"model":"unpriced","tokens":30,"cost":null},{"model":"free","tokens":20,"cost":0},{"model":"unused","tokens":0,"cost":null}]}"#;
+        let plain = ["priced 50%", "unpriced 30%", "free 20%", "unused 0%"];
+        assert_eq!(
+            labels("{}", priced),
+            ["priced 50% · ≈ $1.50", "unpriced 30% · API price unavailable", "free 20% · ≈ $0.00", "unused 0%"]
+        );
+        assert_eq!(labels(r#"{"historyCost":false}"#, priced), plain);
+        let no_table = r#"{"prices_as_of":null,"models":[{"model":"priced","tokens":50,"cost":null},
+            {"model":"unpriced","tokens":30,"cost":null},{"model":"free","tokens":20,"cost":null},{"model":"unused","tokens":0,"cost":null}]}"#;
+        assert_eq!(labels("{}", no_table), plain);
     }
 
     #[test]

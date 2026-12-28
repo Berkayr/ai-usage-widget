@@ -205,6 +205,10 @@ function price(rows, history) {
   const value = rows.reduce((sum,d)=>sum+number(d.cost),0);
   return `<p class="history-price" title="Estimated API price equivalent, not your actual bill. Prices as of ${esc(history.prices_as_of || 'unknown')}; unpriced tokens may be excluded.">≈ ${formatMoney(value)} at API prices${priceCoverage(rows)}</p>`;
 }
+const noPrice = ' · API price unavailable';
+const hasPrices = (history, rows) => Boolean(history.prices_as_of) || rows.some(row=>Number.isFinite(row.cost));
+const modelPrice = model => Number.isFinite(model.cost) ? ` · ≈ ${formatMoney(model.cost)}`
+  : number(model.tokens)>0 ? noPrice : '';
 // Gemini history has no price table (cost is null), so only the source label differs from Claude's.
 const localLabel = history => ({
   'antigravity-cli-logs': 'Antigravity CLI logs',
@@ -367,7 +371,8 @@ function details(history, settings, days, panel, now) {
   const models = settings.historyModels ? namedRows(history.models, 'model') : [];
   if (models.length) {
     const total = Math.max(1,sum(models));
-    html += `<h3>Models · all available history</h3><div class="history-model-bar">${models.map((m,i)=>`<i style="flex:${number(m.tokens)};--history-series:${color(i)}"></i>`).join('')}</div><div class="history-legend">${models.map((m,i)=>`<span style="--history-series:${color(i)}">${esc(m.model)} ${Math.round(number(m.tokens)/total*100)}%${settings.historyCost && Number.isFinite(m.cost) ? ' · '+formatMoney(m.cost) : ''}</span>`).join('')}</div>`;
+    const showPrices = settings.historyCost && hasPrices(history,models);
+    html += `<h3>Models · all available history</h3><div class="history-model-bar">${models.map((m,i)=>`<i style="flex:${number(m.tokens)};--history-series:${color(i)}"></i>`).join('')}</div><div class="history-legend">${models.map((m,i)=>`<span style="--history-series:${color(i)}">${esc(m.model)} ${Math.round(number(m.tokens)/total*100)}%${showPrices ? modelPrice(m) : ''}</span>`).join('')}</div>`;
   }
   if (panel && settings.historyHeatmap && history.scope === 'local' && Array.isArray(history.heatmap)) {
     const max = Math.max(1,...history.heatmap.flat().map(number));
@@ -379,11 +384,11 @@ function details(history, settings, days, panel, now) {
     html += '</div>';
   }
   if (panel && machines.length) {
-    const showPrices = settings.historyCost && (history.prices_as_of || machines.some(m=>Number.isFinite(m.cost)));
+    const showPrices = settings.historyCost && hasPrices(history,machines);
     html += `<h3>Computers · all available history</h3>${machines.map(m=>{
       let estimate = '';
       if (showPrices && Number.isFinite(m.cost)) estimate = ` · ≈ ${formatMoney(m.cost)} at API prices${priceCoverage([m])}`;
-      else if (showPrices && number(m.tokens)>0) estimate = ' · API price unavailable';
+      else if (showPrices && number(m.tokens)>0) estimate = noPrice;
       return `<p>${esc(m.id)} · ${formatTokens(m.tokens)}${estimate}</p>`;
     }).join('')}`;
   }

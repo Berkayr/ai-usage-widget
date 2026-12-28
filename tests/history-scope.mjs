@@ -504,3 +504,25 @@ test('usage history keeps daily totals and valid breakdown rows beside malformed
     assert.match(html, /fixture-model 100%/);
   });
 });
+
+test('models without an API price say so, unlike models that cost nothing', () => {
+  withFakeDom(() => {
+    const history = {scope:'local', prices_as_of:'2026-10-06', daily:[{date:'2026-11-24', tokens:100}], models:[
+      {model:'priced', tokens:50, cost:1.5}, {model:'unpriced', tokens:30, cost:null},
+      {model:'free', tokens:20, cost:0}, {model:'unused', tokens:0, cost:null}]};
+    const providers = [{id:'claude', history}];
+    const {widget,root} = buildShell(providers);
+    const labels = (historyCost = true) => {
+      mountHistory(widget,root,providers,{historyMode:'panel',historyPanelLayout:'single',
+        historyPanelOpen:true,historyCost},{days:7},()=>{},()=>{},NOW);
+      const html = widget.querySelector('.history-body').innerHTML;
+      return [...html.matchAll(/<span[^>]*>((?:priced|unpriced|free|unused) [^<]*)</g)].map(match => match[1]);
+    };
+    const plain = ['priced 50%', 'unpriced 30%', 'free 20%', 'unused 0%'];
+    assert.deepEqual(labels(), ['priced 50% · ≈ $1.50', 'unpriced 30% · API price unavailable', 'free 20% · ≈ $0.00', 'unused 0%']);
+    assert.deepEqual(labels(false), plain);
+    history.prices_as_of = null;
+    for (const model of history.models) model.cost = null;
+    assert.deepEqual(labels(), plain);
+  });
+});
