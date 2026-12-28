@@ -13,9 +13,13 @@ use crate::statusline::{
 use crate::time::Stamp;
 use crate::value::{first_truthy, single_line, truthy};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 use rustix::termios::{LocalModes, OptionalActions, SpecialCodeIndex, Termios, isatty, tcgetattr, tcgetwinsize, tcsetattr};
+use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::low_level::pipe;
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
 
 const BAR: usize = 20;
 const EMPTY: &str = "No quota data yet. Open AI Usage or run: quotacore write";
@@ -290,21 +294,22 @@ fn render_panel(style: Style) -> String {
     ascii(lines.join("\n")).replace(LONE_SURROGATE, "?")
 }
 
-/// Columns and lines of the terminal; the environment wins, as in shells.
-fn terminal_size() -> (usize, usize) {
+/// Columns and lines of the terminal. The environment wins, as in shells, except in a live panel:
+/// there it may date from before a resize.
+fn terminal_size(is_live: bool) -> (usize, usize) {
     let set = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok()).filter(|size| *size > 0);
     let window = tcgetwinsize(io::stdout()).ok();
-    let or = |size: Option<u16>, fallback| size.filter(|size| *size > 0).map_or(fallback, usize::from);
-    (
-        set("COLUMNS").unwrap_or_else(|| or(window.map(|w| w.ws_col), 80)),
-        set("LINES").unwrap_or_else(|| or(window.map(|w| w.ws_row), 24)),
-    )
+    let pick = |name: &str, size: Option<u16>, fallback| {
+        let real = size.filter(|size| *size > 0).map(usize::from);
+        if is_live { real.or_else(|| set(name)) } else { set(name).or(real) }.unwrap_or(fallback)
+    };
+    (pick("COLUMNS", window.map(|w| w.ws_col), 80), pick("LINES", window.map(|w| w.ws_row), 24))
 }
 
 fn style(options: Options, width: Option<usize>) -> Style {
     let is_terminal = isatty(io::stdout());
     Style {
-        width: width.unwrap_or_else(|| if is_terminal { terminal_size().0 } else { 0 }),
+        width: width.unwrap_or_else(|| if is_terminal { terminal_size(false).0 } else { 0 }),
         color: is_terminal && !options.no_color && std::env::var_os("NO_COLOR").is_none(),
         ascii: options.ascii,
     }
@@ -315,38 +320,66 @@ pub fn print_panel(options: Options) -> i32 {
     0
 }
 
+enum Input {
+    Keys(Vec<u8>),
+    /// Close with this exit code.
+    Close(i32),
+}
+
+/// A stream that becomes readable when the signal arrives.
+fn signal_stream(signal: i32) -> io::Result<UnixStream> {
+    let (receiver, sender) = UnixStream::pair()?;
+    pipe::register(signal, sender)?;
+    Ok(receiver)
+}
+
 /// The terminal's keyboard in single-key mode, restored when dropped.
 struct Keyboard {
     terminal: File,
     saved: Termios,
+    interrupted: UnixStream,
+    terminated: UnixStream,
 }
 
 impl Keyboard {
     fn open() -> io::Result<Self> {
         let terminal = File::open("/dev/tty")?;
         let saved = tcgetattr(&terminal)?;
+        // A signal would otherwise end the process before the terminal is restored.
+        let (interrupted, terminated) = (signal_stream(SIGINT)?, signal_stream(SIGTERM)?);
         let mut mode = saved.clone();
         // Ctrl+C arrives as a key, so closing always restores the screen.
         mode.local_modes.remove(LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG);
         mode.special_codes[SpecialCodeIndex::VMIN] = 1;
         mode.special_codes[SpecialCodeIndex::VTIME] = 0;
         tcsetattr(&terminal, OptionalActions::Flush, &mode)?;
-        Ok(Self { terminal, saved })
+        Ok(Self { terminal, saved, interrupted, terminated })
     }
 
-    /// The pressed key, or nothing when it is time to redraw.
-    fn wait(&mut self, seconds: i64) -> Option<u8> {
+    /// The pressed keys; none when it is time to redraw.
+    fn wait(&self, seconds: i64) -> Input {
         let timeout = Timespec { tv_sec: seconds, tv_nsec: 0 };
-        let mut events = [PollFd::new(&self.terminal, PollFlags::IN)];
-        if poll(&mut events, Some(&timeout)).is_ok_and(|ready| ready == 0) {
-            return None;
+        let mut events = [
+            PollFd::new(&self.terminal, PollFlags::IN),
+            PollFd::new(&self.interrupted, PollFlags::IN),
+            PollFd::new(&self.terminated, PollFlags::IN),
+        ];
+        // A signal interrupts the first call; the second one finds its stream readable.
+        while poll(&mut events, Some(&timeout)) == Err(Errno::INTR) {}
+        let [has_keys, is_interrupted, is_terminated] = events.map(|event| !event.revents().is_empty());
+        if is_terminated {
+            return Input::Close(128 + SIGTERM);
+        }
+        if is_interrupted {
+            return Input::Close(0);
         }
         let mut keys = [0; 32];
-        match self.terminal.read(&mut keys) {
-            // An escape sequence is a function key; escape alone closes.
-            Ok(1) => Some(keys[0].to_ascii_lowercase()),
-            Ok(size) if size > 1 => None,
-            _ => Some(b'q'),
+        match has_keys.then(|| (&self.terminal).read(&mut keys)) {
+            None => Input::Keys(Vec::new()),
+            // A longer escape sequence is a function key; escape alone closes.
+            Some(Ok(size)) if size > 1 && keys[0] == 0x1b => Input::Keys(Vec::new()),
+            Some(Ok(size)) if size > 0 => Input::Keys(keys[..size].to_ascii_lowercase()),
+            Some(_) => Input::Close(0),
         }
     }
 }
@@ -370,7 +403,7 @@ fn page_lines<'a>(lines: &[&'a str], start: usize, rows: usize) -> Vec<&'a str> 
 }
 
 fn draw(page: usize, options: Options) -> io::Result<(usize, usize)> {
-    let (columns, rows) = terminal_size();
+    let (columns, rows) = terminal_size(true);
     let text = render_panel(style(options, Some(options.width.map_or(columns, |width| width.min(columns)))));
     let lines: Vec<&str> = text.split('\n').collect();
     let rows = rows.saturating_sub(2).max(1);
@@ -389,32 +422,40 @@ fn draw(page: usize, options: Options) -> io::Result<(usize, usize)> {
     Ok((page, last))
 }
 
-fn watch(interval: i64, options: Options, keyboard: &mut Keyboard) -> io::Result<()> {
+/// Returns the exit code.
+fn watch(interval: i64, options: Options, keyboard: &Keyboard) -> io::Result<i32> {
     let mut page = 0;
     loop {
         let last;
         (page, last) = draw(page, options)?;
-        match keyboard.wait(interval) {
-            Some(b'q' | 0x1b | 0x03 | 0x04) => return Ok(()),
-            Some(b'j') => page = last.min(page + 1),
-            Some(b'k') => page = page.saturating_sub(1),
-            _ => {}
+        let keys = match keyboard.wait(interval) {
+            Input::Keys(keys) => keys,
+            Input::Close(code) => return Ok(code),
+        };
+        // Fast typing can deliver several keys in one read.
+        for key in keys {
+            match key {
+                b'q' | 0x1b | 0x03 | 0x04 => return Ok(0),
+                b'j' => page = last.min(page + 1),
+                b'k' => page = page.saturating_sub(1),
+                _ => {}
+            }
         }
     }
 }
 
 pub fn watch_panel(interval: i64, options: Options) -> i32 {
     let keyboard = isatty(io::stdout()).then(|| Keyboard::open().ok()).flatten();
-    let Some(mut keyboard) = keyboard else {
+    let Some(keyboard) = keyboard else {
         eprintln!("status --watch needs a terminal; use status --panel for one reading.");
         return 2;
     };
     // The alternate screen keeps the user's scrollback intact.
     print!("\x1b[?1049h\x1b[?25l");
-    let result = watch(interval, options, &mut keyboard);
+    let result = watch(interval, options, &keyboard);
     print!("\x1b[?25h\x1b[?1049l");
     let _ = io::stdout().flush();
-    i32::from(result.is_err())
+    result.unwrap_or(1)
 }
 
 #[cfg(test)]

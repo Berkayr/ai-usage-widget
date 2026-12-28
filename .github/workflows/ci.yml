@@ -84,7 +84,9 @@ jobs:
         if: runner.os == 'Linux'
         env:
           PARITY_EVERY: 5
-        run: python tests/parity/run.py app/src-tauri/target/debug/quotacore-cli
+        run: |
+          python tests/parity/run.py app/src-tauri/target/debug/quotacore-cli
+          python tests/parity/watch.py app/src-tauri/target/debug/quotacore-cli
   native-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

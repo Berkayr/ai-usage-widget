@@ -202,7 +202,7 @@ def _printable(text):
 
 
 def _wait(seconds):
-    """Wait for a navigation key or the next redraw."""
+    """Return the pressed keys, or nothing when it is time to redraw."""
     if not sys.stdin.isatty():
         time.sleep(seconds)
         return None
@@ -220,8 +220,20 @@ def _wait(seconds):
 
     if not select.select([sys.stdin], [], [], seconds)[0]:
         return None
-    key = os.read(sys.stdin.fileno(), 32).lower()
-    return "q" if not key or key == b"\x1b" else key.decode("ascii", "ignore")
+    keys = os.read(sys.stdin.fileno(), 32).lower()
+    if not keys or keys == b"\x1b":
+        return "q"
+    # A longer escape sequence is a function key.
+    return None if keys.startswith(b"\x1b") else keys.decode("ascii", "ignore")
+
+
+def _screen_size():
+    """The live size; COLUMNS and LINES may date from before a resize."""
+    try:
+        size = os.get_terminal_size(sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        return get_terminal_size()
+    return size if size.columns and size.lines else get_terminal_size()
 
 
 def _terminated(signum, _frame):
@@ -247,7 +259,7 @@ def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
         sys.stdout.write("\x1b[?1049h\x1b[?25l")
         page = 0
         while True:
-            size = get_terminal_size()
+            size = _screen_size()
             text = render_panel(**_options(no_color, ascii_only, min(width or size.columns, size.columns)))
             lines = text.split("\n")
             rows = max(1, size.lines - 2)
@@ -265,13 +277,14 @@ def watch_panel(interval, *, no_color=False, ascii_only=False, width=None):
             frame = "\x1b[K\r\n".join([*body, _clip(hint, size.columns)])
             sys.stdout.write(f"\x1b[H{_printable(frame)}\x1b[K\x1b[J")
             sys.stdout.flush()
-            key = _wait(interval)
-            if key == "q":
-                return 0
-            if key == "j":
-                page = min(last, page + 1)
-            elif key == "k":
-                page = max(0, page - 1)
+            # Fast typing can deliver several keys in one read.
+            for key in _wait(interval) or "":
+                if key == "q":
+                    return 0
+                if key == "j":
+                    page = min(last, page + 1)
+                elif key == "k":
+                    page = max(0, page - 1)
     except KeyboardInterrupt:
         return 0
     finally:

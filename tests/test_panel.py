@@ -347,8 +347,10 @@ class PanelTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
     def test_watch_redraws_new_data_and_restores_the_terminal(self):
+        import fcntl
         import pty
         import select
+        import struct
         import termios
 
         now = datetime.now(timezone.utc)
@@ -374,17 +376,25 @@ class PanelTests(unittest.TestCase):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         before = termios.tcgetattr(slave)
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        # A size left in the environment from before a resize is ignored.
         process = subprocess.Popen([sys.executable, "-m", "quotacore", "status", "--watch", "1"], cwd=ROOT,
-                                   stdin=slave, stdout=slave, stderr=slave, env={**os.environ, "TERM": "xterm"})
+                                   stdin=slave, stdout=slave, stderr=slave,
+                                   env={**os.environ, "TERM": "xterm", "COLUMNS": "9", "LINES": "3"})
         try:
-            self.assertIn("\x1b[?1049h", read_until("21%"))
+            first = read_until("q closes")
+            self.assertIn("\x1b[?1049h", first)
+            self.assertIn("Claude Code", first)
+            self.assertIn("21%", first)
             atomic_json(self.root / "settings.json", {"localResetTime": True})
             write(22)
             reset = (now + timedelta(minutes=200)).astimezone().strftime("%H:%M %z")
             read_until(r"(?s)22%.*" + re.escape(reset))
             atomic_json(self.root / "settings.json", {"localResetTime": False})
             read_until(r"resets \d+h\d+")
-            os.write(master, b"q")
+            os.write(master, b"\x1b[B")
+            read_until("q closes")
+            os.write(master, b"jq")
             read_until(r"\x1b\[\?1049l")
             self.assertEqual(process.wait(timeout=5), 0)
             self.assertEqual(termios.tcgetattr(slave), before)
