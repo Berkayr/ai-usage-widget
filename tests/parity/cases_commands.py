@@ -93,7 +93,7 @@ class Generator:
         visibility = {key: self.value(True, False) for key in r.sample(keys, 8)}
         return {
             "limitVisibility": self.value(visibility), "showExtraWindows": self.flag(), "localResetTime": self.flag(0.5),
-            "hiddenProviders": self.value([], ["codex"]), "shape": self.value("panel", "pill", "circle"),
+            "hiddenProviders": self.value([], ["codex"], ["claude"], ["claude~main", "gemini~x"]), "shape": self.value("panel", "pill", "circle"),
             "widgetProviders": self.value(None, ["claude"]), "privacy": self.value({}, {"hide_account": True}, {"hide_plan": True}),
             "statusline": self.value({}, {"preset": "full"}, {"segments": ["model", "session", "weekly", "context"]}),
             "widgets": self.value([], [{"overrides": {"showExtraWindows": True, "limitVisibility": visibility}}]),
@@ -189,10 +189,11 @@ def hooks():
         yield Case(f"hook/claude/{path}", [(["hook", "claude"], json.dumps(value)), (["statusline", "--preset", "full"], json.dumps(value))], home())
     names = {"five": "five_hour", "seven": "seven_day"}
     held = {"epoch": NOW - 30, "five": 24, "five_reset": NOW + 3600, "seven": 42, "seven_reset": NOW + 200000}
-    live = lambda used, age: {"schema": 1, "providers": [{"id": "claude", "state": "OK", "source": "oauth-usage", "captured_at": at(-age),
-        "windows": [{"id": name, "kind": "weekly", "used_percent": used, "resets_at": at(3000)} for name in ("sevenDay", "seven_day")]}]}
+    live = lambda used, age, **five: {"schema": 1, "providers": [{"id": "claude", "state": "OK", "source": "oauth-usage", "captured_at": at(-age),
+        "windows": [{"id": name, "kind": "weekly", "used_percent": used, "resets_at": at(3000)} for name in ("sevenDay", "seven_day")]
+        + [{"id": "five_hour", "kind": "session", "used_percent": value, "resets_at": at(60)} for value in five.values()]}]}
     changes = {"same": {}, "week-only": {"five": None}, "week-lower": {"seven": 31}, "week-higher": {"seven": 43}, "no-reset": {"seven": 31, "seven_reset": None},
-               "five-lower": {"five": 3}, "five-older": {"five_reset": NOW + 1200}, "five-expired": {"five": 90, "five_reset": NOW - 60},
+               "five-lower": {"five": 3}, "both-lower": {"five": 20, "seven": 5}, "five-older": {"five_reset": NOW + 1200}, "five-expired": {"five": 90, "five_reset": NOW - 60},
                "five-newer": {"five": 1, "five_reset": NOW + 9000, "seven": 5}, "jitter": {"seven": 31, "seven_reset": NOW + 200030}}
     for name, change in changes.items():
         reading = {**held, **change}
@@ -201,6 +202,7 @@ def hooks():
         for state, stored, snapshot in (("fresh", {}, None), ("old", {"epoch": NOW - 2800}, None), ("expired", {"five_reset": NOW - 5}, None),
                                         ("odd", {"seven": "42", "five_reset": [], "unchanged_since": 0}, None),
                                         ("dropped", {"unchanged_since": NOW - 900}, live(5, 1)), ("grown", {"unchanged_since": NOW - 20}, live(5, 1)),
+                                        ("week-dropped", {}, live(5, 0.1, five=24)), ("five-dropped", {}, live(42, 0.1, five=20)),
                                         ("rounded", {}, live(41.6, 0.1)), ("bad-snapshot", {}, "x")):
             files = home() | {STATE + "claude-observation.json": {**held, **stored}}
             if snapshot is not None:
@@ -269,6 +271,24 @@ def service_status():
                    {**place("claude", RESPONSES["claude"], {}), "status.claude.com/api/v2/status.json": ok(reply)}, wait=STATE + "service-status.json")
 
 
+def settings_order():
+    """Which file decides whether the account is hidden."""
+    show, hide = ({"privacy": {"hide_account": value}} for value in (False, True))
+    names = {"AI_USAGE_DESKTOP_SETTINGS": "first.json", "QUOTACORE_DESKTOP_SETTINGS": "second.json"}
+    window = {"id": "five_hour", "kind": "session", "used_percent": 42, "resets_at": at(60), "window_minutes": 300}
+    provider = {"id": "claude", "state": "OK", "account": "me@example.com", "captured_at": at(-1), "windows": [window], "meters": []}
+    for name, (first, second, root, desktop) in {
+        "first": (hide, show, show, show), "first-shows": (show, hide, hide, hide), "second": (None, hide, show, show), "root": (None, None, hide, show),
+        "root-shows": (None, None, show, hide), "desktop": (None, None, None, hide), "broken-first": ("{", hide, hide, hide), "broken-root": (None, None, "{", hide),
+        "missing-first": ("", hide, hide, hide),
+    }.items():
+        files = {"first.json": first, "second.json": second, "root/settings.json": root, SETTINGS: desktop}
+        files = {path: value for path, value in files.items() if value}
+        env = {key: "~/" + path for (key, path), value in zip(names.items(), (first, second)) if value is not None}
+        yield Case(f"settings-order/{name}", [["status", "--json"], ["status", "--panel"], ["bar", "--format", "json"]],
+                   {"root/snapshot.json": {"schema": 1, "generated_at": at(-1), "providers": [provider]}, **files}, env={"QUOTACORE_HOME": "~/root", **env})
+
+
 def cases():
-    for source in (generated, damaged, mistakes, hooks, configuration, delivery, queue, service_status):
+    for source in (generated, damaged, settings_order, mistakes, hooks, configuration, delivery, queue, service_status):
         yield from source()

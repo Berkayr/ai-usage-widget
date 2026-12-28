@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,12 +134,20 @@ def differences(case: Case, python: dict, rust: dict) -> list[str]:
     for step, old, new in zip(case.steps, python["outputs"], rust["outputs"]):
         if new[0] == 101:
             found.append(f"{step}: rust panicked\n  {new[2][-600:]}")
+        timed_out = [side for side, result in (("python", old), ("rust", new)) if result[0] == "timeout"]
+        if timed_out:
+            found.append(f"{step}: timeout ({', '.join(timed_out)})")
+            continue
         # A traceback is a Python defect, not a contract. It is counted, and only the outputs are ignored.
         if "Traceback (most recent call last)" in old[2]:
             TRACEBACKS.append(case.name)
             continue
         if old[0] != new[0]:
             found.append(f"{step}: exit code {old[0]} -> {new[0]}\n  python stderr: {old[2][-600:]}\n  rust stderr:   {new[2][-600:]}")
+        # Error texts may differ, but not the line that has to be repaired by hand.
+        broken = [re.findall(r"quota history at line \d+", result[2]) for result in (old, new)]
+        if broken[0] != broken[1]:
+            found.append(f"{step}: broken history line {broken[0]} -> {broken[1]}")
         if not case.known and clean(old[1]) != clean(new[1]):
             found.append(f"{step}: stdout\n{first_difference(clean(old[1]), clean(new[1]))}")
     if case.known:
@@ -153,15 +162,10 @@ def differences(case: Case, python: dict, rust: dict) -> list[str]:
         texts = [clean(value[1].decode("utf-8", "replace")) for value in (old, new)]
         if texts[0] != texts[1]:
             found.append(f"{name}:\n{first_difference(*texts)}")
-    if python["requests"] != rust["requests"]:
-        for old in python["requests"]:
-            if old not in rust["requests"]:
-                found.append(f"request only from python: {old}")
-        for new in rust["requests"]:
-            if new not in python["requests"]:
-                found.append(f"request only from rust: {new}")
-        if len(python["requests"]) != len(rust["requests"]):
-            found.append(f"{len(python['requests'])} requests -> {len(rust['requests'])}")
+    # Counted per request, so a missing call cannot hide behind a repeated one.
+    old, new = (Counter(map(repr, side["requests"])) for side in (python, rust))
+    for side, extra in (("python", old - new), ("rust", new - old)):
+        found.extend(f"request only from {side}, {count}x: {request}" for request, count in extra.items())
     return found
 
 
@@ -172,6 +176,9 @@ def first_difference(old: str, new: str) -> str:
 
 
 def main(cases: list[Case], binary: str, jobs: int = 4) -> int:
+    if not cases:
+        print("No parity cases selected", file=sys.stderr)
+        return 1
     root = Path(tempfile.mkdtemp(prefix="quotacore-parity-"))
     local = threading.local()
     counter = iter(range(1000))

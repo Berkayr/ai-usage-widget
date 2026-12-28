@@ -74,6 +74,12 @@ def main(binary):
     threading.Thread(target=compare).start()
     loop.run()
     is_equal = results["python"] == results["rust"]
+    # Equal silence is no match: a working service gets the test message and every event.
+    for name, runs in results.items():
+        counts = [len(run[4]) for run in runs if run[0] == "working"]
+        if counts != [1, len(events)]:
+            print(f"DIFF {name} sent {counts} notifications to a working service, expected {[1, len(events)]}")
+            is_equal = False
     for old, new in zip(results["python"], results["rust"]):
         print("match" if old == new else f"DIFF\n  python: {str(old)[:900]}\n  rust:   {str(new)[:900]}", old[0], old[1], f"exit {new[2]}, {len(new[4])} notifications")
     return 0 if is_equal else 1

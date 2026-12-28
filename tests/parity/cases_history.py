@@ -110,6 +110,12 @@ def stored():
     exports = [["history", "--summary"], ["history", "--export", "csv"], ["history", "--export", "json"], ["history", "--export", "json", "--days", "7", "--provider", "codex"],
                ["history", "--export", "csv", "--out", "export.csv"], ["history", "--export", "csv", "--out", STATE + "usage-samples.jsonl"],
                ["history", "--export", "json", "--out", "missing/export.json"]]
+    raw = lambda days, used: json.dumps({"t": NOW - days * 86400, "p": "claude", "w": "five_hour", "u": float(used), "r": at(100)})
+    peak = lambda days, used: json.dumps({"date": at(-1440 * days)[:10], "provider": "claude", "window": "five_hour", "peak_used_percent": used, "samples_count": 1})
+    rows = {"raw": [raw(0, 0), raw(2, 60)], "daily": [peak(0, 0), peak(2, 60)], "reversed": [peak(2, 60), peak(0, 0)],
+            "mixed": [peak(0, 0), peak(2, 60), raw(0, 88), raw(1, 99), raw(2, 60)]}
+    for name, content in rows.items():
+        yield Case(f"stored/rows/{name}", exports[:4], {**home("claude"), STATE + "usage-samples.jsonl": "\n".join(content) + "\n"})
     for seed in range(40):
         make = Generator(1000 + seed, 0 if seed < 20 else 0.05)
         samples = [json.dumps({"t": NOW - make.random.uniform(0, 8.5 * 86400), "p": make.value("claude", "codex", "zai"), "w": make.value("five_hour", "seven_day"),
