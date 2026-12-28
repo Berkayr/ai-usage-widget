@@ -138,6 +138,8 @@ pub struct State {
     /// None on a desktop without application windows.
     windows: Option<XdgShell>,
     settings_window: Option<SettingsWindow>,
+    /// The time of the snapshot that a refresh failed to replace.
+    not_replaced: Option<Value>,
     wants_settings: Rc<Cell<bool>>,
     hiding: Hiding,
     is_closed: bool,
@@ -157,8 +159,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let window = show(&widget, &newest)?;
     widget.global::<Theme>().set_line_factor(150.0 / widget.get_natural_line().max(50.0));
     let refreshing = Arc::new(AtomicBool::new(false));
+    let has_failed = Arc::new(AtomicBool::new(false));
     widget.on_refresh({
-        let (widget, refreshing) = (widget.as_weak(), refreshing.clone());
+        let (widget, refreshing, has_failed) = (widget.as_weak(), refreshing.clone(), has_failed.clone());
         move || {
             if refreshing.swap(true, Ordering::AcqRel) {
                 return;
@@ -166,9 +169,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if let Some(widget) = widget.upgrade() {
                 widget.set_refreshing(true);
             }
-            let refreshing = refreshing.clone();
+            let (refreshing, has_failed) = (refreshing.clone(), has_failed.clone());
             std::thread::spawn(move || {
-                run_refresh(&refreshing, || drop(quotacore::cli::embed(&["write".into()], Vec::new())));
+                run_refresh(&refreshing, || {
+                    // A panic must not leave the result of an earlier refresh.
+                    has_failed.store(true, Ordering::Release);
+                    let (code, _) = quotacore::cli::embed(&["write".into()], Vec::new());
+                    has_failed.store(code != 0, Ordering::Release);
+                });
             });
         }
     });
@@ -229,6 +237,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         popup_lost_focus: None,
         windows: XdgShell::bind(&globals, &handle).ok(),
         settings_window: None,
+        not_replaced: None,
         wants_settings,
         globals,
         handle,
@@ -302,6 +311,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let is_finished = is_busy && !refreshing.load(Ordering::Acquire);
         if is_finished {
             state.widget.set_refreshing(false);
+            let last = state.snapshot.field("generated_at").clone();
+            state.not_replaced = has_failed.load(Ordering::Acquire).then_some(last);
         }
         let is_quote_changed = state.quotes.borrow_mut().take_change();
         if is_quote_changed {
@@ -376,6 +387,11 @@ fn read_settings(path: &Path, saved: &mut Object, is_asking: bool) -> Object {
 }
 
 impl State {
+    /// A snapshot written since then ends the report.
+    fn is_refresh_failed(&self) -> bool {
+        self.not_replaced.as_ref() == Some(self.snapshot.field("generated_at"))
+    }
+
     fn load(&mut self) {
         let is_asking = consent::is_open();
         self.settings = read_settings(&desktop_settings_path(), &mut self.saved, is_asking);
@@ -391,7 +407,7 @@ impl State {
         self.update_cards(&look, now);
         self.look = look.surface;
         self.look.radius = shape::radius(shape::of(&self.settings)).unwrap_or(self.look.radius);
-        self.widget.set_status(model::status(&self.snapshot));
+        self.widget.set_status(model::status(&self.snapshot, self.is_refresh_failed()));
         // The surface below the contents is not Slint's, which would see no change.
         self.window.request_redraw();
         self.quotes.borrow_mut().ask(&self.settings, now);
@@ -500,7 +516,7 @@ impl State {
 
     fn answer_popup(&mut self) {
         let Some(popup) = &self.popup else { return };
-        popup.set_refreshing(self.widget.get_refreshing());
+        popup.set_refreshing(self.widget.get_refreshing(), self.is_refresh_failed());
         for wish in popup.take_wishes() {
             match wish {
                 Wish::Close => self.popup = None,

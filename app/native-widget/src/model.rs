@@ -274,7 +274,10 @@ pub fn cards(providers: &[Object], settings: &Object, look: &Look, now: Stamp) -
     cards.collect()
 }
 
-pub fn status(snapshot: &Object) -> SharedString {
+pub fn status(snapshot: &Object, is_refresh_failed: bool) -> SharedString {
+    if is_refresh_failed {
+        return "SYNC FAILED".into();
+    }
     let updated = Stamp::parse(&text(snapshot.field("generated_at"))).and_then(Stamp::local);
     updated.map_or("NO DATA YET".into(), |at| format!("SYNC {:02}:{:02}", at.hour(), at.minute_of_day() % 60)).into()
 }
@@ -289,6 +292,13 @@ mod tests {
 
     fn sample() -> Object {
         parse(include_str!("../../src/sample-snapshot.json")).unwrap().as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_failed_refresh_is_not_shown_as_a_sync() {
+        assert!(status(&sample(), false).starts_with("SYNC "));
+        assert_eq!(status(&Object::new(), false), "NO DATA YET");
+        assert_eq!(status(&sample(), true), "SYNC FAILED");
     }
 
     #[test]

@@ -104,8 +104,9 @@ impl PopupWindow {
         self.canvas.window.request_redraw();
     }
 
-    pub fn set_refreshing(&self, is_refreshing: bool) {
+    pub fn set_refreshing(&self, is_refreshing: bool, has_failed: bool) {
         self.popup.set_refreshing(is_refreshing);
+        self.popup.set_refresh_failed(has_failed);
     }
 
     pub fn take_wishes(&self) -> Vec<Wish> {

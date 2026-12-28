@@ -184,6 +184,7 @@ component Other inherits VerticalLayout {
 export component Popup inherits Window {
     in property <PopupView> view;
     in property <bool> refreshing;
+    in property <bool> refresh-failed;
     callback refresh();
     callback open-settings();
     callback open-widget();
@@ -191,7 +192,7 @@ export component Popup inherits Window {
     callback select(string);
     callback open-status(string);
     // Header and footer with their lines, and the border of the panel.
-    out property <length> content-height: 59.4px + rows.preferred-height + (root.refreshing ? 30px : 0px) + 37.2px;
+    out property <length> content-height: 59.4px + rows.preferred-height + (root.refreshing || root.refresh-failed ? 30px : 0px) + 37.2px;
     background: transparent;
 
     VerticalLayout {
@@ -220,10 +221,10 @@ export component Popup inherits Window {
             }
         }
         Rule {}
-        if root.refreshing: Rectangle {
+        if root.refreshing || root.refresh-failed: Rectangle {
             height: 30px;
             background: Theme.card;
-            Line { x: 12px; text: "Refreshing…"; color: Theme.text; }
+            Line { x: 12px; text: root.refreshing ? "Refreshing…" : "Refresh failed · showing previous data"; color: Theme.text; }
         }
         Flickable {
             vertical-stretch: 1;
