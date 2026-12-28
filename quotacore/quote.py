@@ -147,9 +147,11 @@ def daily_card(raw, title, today):
     text, author_raw = clean(param(raw, 'quote')), param(raw, 'author')
     if not text:
         return None
-    link = re.search(r'\[\[([^]|]+)', author_raw)
-    author_page = link[1].split('#')[0].replace('_', ' ').strip() if link else clean(re.split(r'\s+in\s+', author_raw, maxsplit=1, flags=re.I)[0])
     author_parts = re.split(r'\s+in\s+', author_raw, maxsplit=1, flags=re.I)
+    link = re.search(r'\[\[([^]|]+)', author_raw)
+    # A link that starts after "in" names the work.
+    is_author = link and link.start() < len(author_parts[0])
+    author_page = link[1].split('#')[0].replace('_', ' ').strip() if is_author else clean(author_parts[0])
     work = clean_field(author_parts[1]) if len(author_parts) > 1 else clean_field(
         param(raw, 'source') or param(raw, 'context'))
     context = clean(' '.join(param(raw, key) for key in ('source', 'comment', 'context')))

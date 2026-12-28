@@ -440,6 +440,15 @@ class HistoricalQuoteTests(unittest.TestCase):
         self.assertEqual(card['author'], 'Robert A. Heinlein')
         self.assertEqual(card['work'], 'Job: A Comedy of Justice')
 
+    def test_a_linked_work_is_not_looked_up_as_the_author(self):
+        for author in ('[[Example Author]] in [[An Invented Book]]', 'Example Author in An Invented Book',
+                       'Example Author in [[An Invented Book]]'):
+            with self.subTest(author=author):
+                card = quote.daily_card('{{QOTD|quote=An invented thought.|author=' + author + '}}',
+                                        'Wikiquote:Quote of the day/November 3, 2026', TODAY)
+                self.assertEqual((card['author'], card['author_page'], card['work']),
+                                 ('Example Author', 'Example Author', 'An Invented Book'))
+
     def test_reich_and_markup_cleanup(self):
         self.assertEqual(quote.clean('The character structure of modern [[man]] , who reproduces…'),
                          'The character structure of modern man, who reproduces…')

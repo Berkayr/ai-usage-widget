@@ -12,7 +12,7 @@ PIECES = (
     "<!-- hidden -->", "&amp;", "&nbsp;", "&mdash;", "&#8212;", "&#x41;", "&eacute;", "&bogus;", "&amp;lt;", "12.5px", "3em", "7ptx", "a12px", " , ", " !", "\n", "\t",
     "|", "=", "{{", "}}", "[[", "]]", "{", "<", ">", "'", "“quoted”", "İstanbul", "日本", "«x»", "[[a|]]", "[[|b]]", "<ref>open", "\u00a0", "~", "—", "in", " in ",
 )
-AUTHORS = ("[[Ada Example]]", "[[Ada Example#Early|Ada]] in ''Notebook''", "~ [[Grace Sample|Grace_Sample]] ~", "Plain Person in Work", "", "[[Zed]] IN\n''Letters'', 1931",
+AUTHORS = ("[[Ada Example]]", "[[Ada Example#Early|Ada]] in ''Notebook''", "~ [[Grace Sample|Grace_Sample]] ~", "Plain Person in Work", "Plain Person in [[Some Work]]", "", "[[Zed]] IN\n''Letters'', 1931",
            "— Edwin Fixture —", "{{w|Nobody}}", "Main in")
 CONTEXTS = ("Speech (31 December 1931)", "December 31, 1950, London", "31 December 19999", "1 January 1950", "", "{{x|31 December 1888}} on 31 DECEMBER 1777")
 

@@ -65,7 +65,8 @@ fn daily_card(page: &str, title: &str, today: &Today) -> Option<Object> {
     }
     let author = parameter(&page, "author");
     let (name, work) = split_work(author);
-    let author_page = match first_link(author) {
+    // A link that starts after "in" names the work.
+    let author_page = match first_link(author).filter(|_| first_link(name).is_some()) {
         Some(link) => link.split('#').next().unwrap_or_default().replace('_', " ").trim().to_owned(),
         None => clean(name),
     };
