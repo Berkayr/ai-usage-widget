@@ -288,6 +288,27 @@ class BarTests(unittest.TestCase):
         self.assertNotIn("Nova", hidden["tooltip"])
         self.assertNotIn("Account credits", hidden["tooltip"])
 
+    def test_a_shown_extra_pool_joins_the_tooltip_only(self):
+        self.value["providers"][0]["windows"].append({
+            "id": "nova", "kind": "session", "label": "Nova", "used_percent": 0,
+            "hidden_by_default": True, "pool": {"id": "nova", "label": "Nova"},
+        })
+        (Path(self.temp.name) / "snapshot.json").write_text(json.dumps(self.value))
+        before = json.loads(render("json"))
+        self.assertNotIn("Nova", before["tooltip"])
+        for choices, is_shown in (({"claude/nova": True}, True), ({"claude/nova": False}, False)):
+            for show_all in (False, True):
+                with self.subTest(choices=choices, show_all=show_all):
+                    self.write_settings(json.dumps({"limitVisibility": choices, "showExtraWindows": show_all}))
+                    after = json.loads(render("json"))
+                    self.assertEqual("Nova: 0%" in after["tooltip"], is_shown)
+                    self.assertEqual([after[key] for key in ("text", "percentage", "class")],
+                                     [before[key] for key in ("text", "percentage", "class")])
+        self.write_settings(json.dumps({"limitVisibility": {"claude/nova": True, "claude/main": False}}))
+        only_extra = json.loads(render("json", ["claude"]))
+        self.assertEqual(only_extra["text"], "Quota ?")
+        self.assertIn("Nova: 0%", only_extra["tooltip"])
+
     def test_private_bar_hides_scoped_text_without_ignoring_pool_visibility(self):
         self.value["providers"][0]["plan"] = "FictionalTeam Enterprise"
         self.value["providers"][0]["windows"].append({

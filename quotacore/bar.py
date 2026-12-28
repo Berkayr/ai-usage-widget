@@ -145,9 +145,10 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
                 used = None
             if state not in ("OK", "STALE", "RATE_LIMITED"):
                 used = None
-            if w.get("hidden_by_default") or used is None:
+            choice = visibility.get(pool_key(key, w))
+            if used is None or w.get("hidden_by_default") and choice is not True:
                 continue
-            if visibility.get(pool_key(key, w)) is False:
+            if choice is False:
                 hidden_pool = True
                 continue
             reset = remaining(w.get("resets_at"), now)
@@ -159,7 +160,8 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             line = f"{label}: {text} · {reset}"
             all_windows.append({"label": label, "used_percent": used, "remaining": reset, "text": line, "kind": _text(w.get("kind")), "hidden": bool(w.get("hidden_by_default")), "estimated": estimated})
         # Every usable window was hidden by choice; drop non-error states so "?" is not read as a failure.
-        skip_compact = key not in compact_providers or (hidden_pool and not all_windows and state in ("OK", "STALE"))
+        shown = [w for w in all_windows if not w["hidden"]]
+        skip_compact = key not in compact_providers or (hidden_pool and not shown and state in ("OK", "STALE"))
         label = LABELS.get(key) or str(p.get("label") or key).replace("\n", " ")
         heading = f"{label}: {state}" + (" [stale]" if stale else "")
         if show_all_limits:
@@ -168,9 +170,11 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             ) else []
             if lines or (not skip_compact and state not in ("OK", "STALE")):
                 details.append("\n".join([single_line(heading), *lines]))
+        elif all_windows or not skip_compact:
+            details.append(heading + "\n" + "\n".join(w["text"] for w in all_windows))
         if skip_compact:
             continue
-        selected = [w for w in all_windows if not w["hidden"] and (window == "both" and w["kind"] in ("session", "weekly") or w["kind"] == window)]
+        selected = [w for w in shown if (window == "both" and w["kind"] in ("session", "weekly") or w["kind"] == window)]
         bits = []
         for w in selected:
             pct = w["used_percent"]
@@ -180,8 +184,6 @@ def report(snapshot, providers=None, window="session", now=None, visibility=None
             bits.append(prefix + quota_percent(pct, w["estimated"]) + " · " + w["remaining"])
         compact = SHORT.get(key, key.upper()) + " " + (" / ".join(bits) or "?") + (" [stale]" if stale else "")
         rows.append({"id": key, "label": label, "short": SHORT.get(key, key.upper()), "plan": _text(p.get("plan")), "percentage": max((w["used_percent"] for w in selected if w["used_percent"] is not None), default=None), "text": compact, "state": state, "stale": stale, "windows": all_windows})
-        if not show_all_limits:
-            details.append(heading + "\n" + "\n".join(w["text"] for w in all_windows))
     percentage = max(percentages) if percentages else None
     severity = "crit" if percentage is not None and percentage >= 80 else "warn" if percentage is not None and percentage >= 50 else "ok"
     return {"text": " | ".join(r["text"] for r in rows) or "Quota ?", "tooltip": "\n\n".join(details), "class": severity, "percentage": percentage, "providers": rows, "generated_at": _text(snapshot.get("generated_at"))}

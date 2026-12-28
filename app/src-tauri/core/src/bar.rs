@@ -51,6 +51,10 @@ pub fn is_hidden(visibility: &Value, key: &str) -> bool {
     matches!(visibility.field(key), Value::Bool(false))
 }
 
+fn is_extra(window: &Object) -> bool {
+    truthy(window.field("hidden_by_default"))
+}
+
 pub fn amount(row: &Object, unit: &str) -> String {
     let [used, limit, left] = ["used", "limit", "remaining"].map(|key| number(row.field(key)).map(general));
     match (used, limit, left) {
@@ -148,7 +152,7 @@ fn window_entry(window: &Object, now: Stamp) -> Object {
     let line = format!("{label}: {percent} · {reset}");
     obj! {
         "label" => label, "used_percent" => used, "remaining" => reset, "text" => line,
-        "kind" => raw_text(window.field("kind")), "hidden" => false, "estimated" => estimated,
+        "kind" => raw_text(window.field("kind")), "hidden" => is_extra(window), "estimated" => estimated,
     }
 }
 
@@ -182,13 +186,15 @@ fn section(key: &str, provider: &Object, request: &Request, now: Stamp, old: boo
     let stale = truthy(provider.field("stale")) || state == "STALE";
     let readable = is_measured(state) || state == "RATE_LIMITED";
     let shown = provider.field("windows").objects().filter(|window| {
-        readable && !truthy(window.field("hidden_by_default")) && plain_number(window.field("used_percent")).is_some()
+        let is_listed = !is_extra(window) || request.visibility.field(&pool_key(key, window)).is_true();
+        readable && is_listed && plain_number(window.field("used_percent")).is_some()
     });
     let (hidden, visible): (Vec<&Object>, Vec<&Object>) =
         shown.partition(|window| is_hidden(request.visibility, &pool_key(key, window)));
     let entries: Vec<Object> = visible.into_iter().map(|window| window_entry(window, now)).collect();
     // Every usable window was hidden by choice; drop non-error states so "?" is not read as a failure.
-    let skip = !compact || (!hidden.is_empty() && entries.is_empty() && is_measured(state));
+    let is_main = |entry: &&Object| !entry.field("hidden").is_true();
+    let skip = !compact || (!hidden.is_empty() && !entries.iter().any(|entry| is_main(&entry)) && is_measured(state));
     let label = match key {
         "claude" => "Claude".to_owned(),
         "codex" => "Codex".to_owned(),
@@ -209,7 +215,7 @@ fn section(key: &str, provider: &Object, request: &Request, now: Stamp, old: boo
         if lines.len() > 1 || (!skip && !is_measured(state)) {
             section.detail = Some(lines.join("\n"));
         }
-    } else if !skip {
+    } else if !entries.is_empty() || !skip {
         let lines: Vec<&str> = entries.iter().filter_map(|entry| entry.text("text")).collect();
         section.detail = Some(format!("{heading}\n{}", lines.join("\n")));
     }
@@ -219,7 +225,7 @@ fn section(key: &str, provider: &Object, request: &Request, now: Stamp, old: boo
     let both = request.window == "both";
     let is_selected = |entry: &&Object| {
         let kind = entry.text("kind");
-        if both { matches!(kind, Some("session" | "weekly")) } else { kind == Some(request.window) }
+        is_main(entry) && if both { matches!(kind, Some("session" | "weekly")) } else { kind == Some(request.window) }
     };
     section.selected = entries.iter().filter(is_selected).cloned().collect();
     let bit = |entry: &Object| {
