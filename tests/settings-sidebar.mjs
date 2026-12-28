@@ -51,7 +51,7 @@ test('Settings sidebar browser behavior', async t => {
           return {platform,layerShell:platform === 'linux'};
         }
         if (cmd === 'get_placement_monitors') return {layerShell:true,monitors:[{name:'Synthetic display',width:1920,height:1080,primary:true}],widgetWidth:340,widgetHeight:600};
-        if (cmd === 'get_runtime_diagnostics') return {paths:{python_version:'3.x',runtime_source:'synthetic'}};
+        if (cmd === 'get_runtime_diagnostics') return {paths:{python_version:'3.x',runtime_source:disk.nativeCollector === false ? 'system' : 'native'}};
         if (cmd === 'preview_settings') {await new Promise(r => setTimeout(r,5)); state.previews.push(structuredClone(args.settings)); return;}
         if (cmd === 'save_settings') {disk = structuredClone(args.settings); state.saves.push(disk); return;}
         if (cmd === 'open_project_page') { (state.projectPages ??= []).push(args.page); return; }
@@ -249,6 +249,13 @@ test('Settings sidebar browser behavior', async t => {
     check($('#save').disabled && $('#local-history').checked,'Verified log permission Save');
     $('#local-history').click();$('#save').click();await wait();
     check($('#save').disabled && !$('#local-history').checked,'Disable log permission');
+    check($('#runtime-diagnostics').textContent === 'Built-in collector 3.x','About names the collector in use');
+    $('#native-collector').click(); await wait();
+    check($('#runtime-diagnostics').textContent === 'Built-in collector 3.x','An unsaved choice is not in use');
+    $('#save').click(); await wait();
+    check($('#runtime-diagnostics').textContent === 'Python 3.x (system)','About follows a saved choice');
+    $('#native-collector').click(); $('#save').click(); await wait();
+    check($('#runtime-diagnostics').textContent === 'Built-in collector 3.x','About follows the way back');
     $('#local-history-gemini').click();$('#save').click();await wait();
     check($('#save').disabled && native.geminiHistory && !native.historyPermission,'Antigravity permission is separate');
     $('#local-history-gemini').click();$('#save').click();await wait();

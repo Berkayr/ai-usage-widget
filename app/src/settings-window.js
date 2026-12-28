@@ -1179,6 +1179,20 @@ function renderProviders() {
 let snapshotProviders = sample ? sampleSnapshot.providers : null;
 let providerConfig, providerConfigError = '';
 let autostartAvailable = true;
+let diagnosticsRequest = 0;
+function showDiagnostics() {
+  const request = ++diagnosticsRequest;
+  const show = text => {
+    if (request === diagnosticsRequest) $('#runtime-diagnostics').textContent = text;
+  };
+  show('Loading collector diagnostics…');
+  invoke('get_runtime_diagnostics')
+      .then(value => {
+        const {python_version: version, runtime_source: source} = value.paths;
+        show(source === 'native' ? `Built-in collector ${version}` : `Python ${version} (${source})`);
+      })
+      .catch(e => show(`Collector diagnostics unavailable: ${errorText(e)}`));
+}
 let desktopPlatform = sample && new URLSearchParams(location.search).get('platform') === 'windows' ? 'windows' : 'linux';
 let geometry = {
   monitors : [ {
@@ -1451,7 +1465,9 @@ async function save() {
     await preview();
     $('#webhook-url').value = '';
     $('#webhook-remove').checked = false;
+    const isCollectorChanged = !sample && saved.nativeCollector !== value.nativeCollector;
     saved = value;
+    if (isCollectorChanged) showDiagnostics();
     savedProviders = chosen;
     savedAutostart = login;
     savedLocalHistory = {...readLogs};
@@ -1819,16 +1835,7 @@ try {
         listen('placement-action', event => event.payload === 'save'
                                                 ? savePosition()
                                                 : cancelPlacement()));
-    const diagnostics = $('#runtime-diagnostics');
-    diagnostics.textContent = 'Loading collector diagnostics…';
-    invoke('get_runtime_diagnostics')
-        .then(value => {
-          const {python_version: version, runtime_source: source} = value.paths;
-          diagnostics.textContent = source === 'native' ? `Built-in collector ${version}` : `Python ${version} (${source})`;
-        })
-        .catch(e => {
-          diagnostics.textContent = `Collector diagnostics unavailable: ${errorText(e)}`;
-        });
+    showDiagnostics();
   }
 } catch (e) {
   error(e);
