@@ -220,6 +220,11 @@ class StatuslineTests(unittest.TestCase):
         output = self.render("--chain-shell", "echo chained", "--no-color")
         self.assertTrue(output.startswith("chained\nCL 38%"))
 
+    def test_a_failed_chain_keeps_both_lines(self):
+        failed = self.render("--chain-shell", "echo chained; exit 7", "--no-color")
+        self.assertEqual(failed, self.render("--chain-shell", "echo chained", "--no-color"))
+        self.assertTrue(failed.startswith("chained\nCL 38%"))
+
     def test_fresh_limit_countdown_and_will_last_hidden(self):
         self.assertIn("~1h56m", self.render("--no-color"))
         sample = {"t": (NOW - timedelta(minutes=20)).timestamp(), "p": "claude",

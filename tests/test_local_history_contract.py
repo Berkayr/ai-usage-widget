@@ -123,10 +123,15 @@ class LocalHistoryContractTests(unittest.TestCase):
             {"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(),
              "requestId": str(i), "cwd": "/home/example/project",
              "message": {"id": str(i), "model": model, "usage": {"input_tokens": tokens}}}
-            for i, (model, tokens) in enumerate([("claude-opus-5-5", 1_000_000), ("unknown-model", 7)])
+            for i, (model, tokens) in enumerate([("claude-opus-5-5", 1_000_000), ("unknown-model", 7), ("claude-haiku-5-5", 1)])
         ]
         with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(root)}):
             log.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            models = json.loads(self._run_cli("history", "--json").stdout)["models"]
+            # A price below a cent is a zero, a missing one is not.
+            self.assertEqual({row["model"]: row["cost"] for row in models},
+                             {"claude-opus-5-5": 4.0, "unknown-model": None, "claude-haiku-5-5": 0.0})
+            log.write_text("\n".join(map(json.dumps, rows[:2])), encoding="utf-8")
             proc = self._run_cli("history")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("API price equivalent: $4.00 (priced tokens only)", proc.stdout)
