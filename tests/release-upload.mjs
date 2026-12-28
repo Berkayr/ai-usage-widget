@@ -1,4 +1,5 @@
-import {readFileSync, mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {existsSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -43,6 +44,32 @@ test('an interrupted draft upload leaves no checksums behind', async () => {
   assert.ok(!release.assets.some(asset => asset.name === sums));
   await attach(release);
   assert.deepEqual(release.assets.map(asset => asset.data), ['new a.deb', 'new b.rpm', `new ${sums}`]);
+});
+
+test('an empty checksum file from a failed upload does not count as published', async () => {
+  const release = old(false);
+  Object.assign(release.assets[2], {data: '', state: 'starter'});
+  await attach(release);
+  assert.deepEqual(release.assets.map(asset => asset.data), ['new a.deb', 'new b.rpm', `new ${sums}`]);
+});
+
+test('checksums need one installer of every format', () => {
+  const script = workflow.split('- name: Generate SHA-256 checksums')[1].split("python - <<'PY'\n")[1].split('\n          PY')[0].replace(/^ {10}/gm, '');
+  const run = names => {
+    const folder = mkdtempSync(join(tmpdir(), 'release-sums-'));
+    mkdirSync(join(folder, 'release-artifacts'));
+    for (const name of names) writeFileSync(join(folder, 'release-artifacts', name), name);
+    const {status} = spawnSync('python3', ['-c', script], {cwd: folder});
+    const list = join(folder, 'release-artifacts', sums);
+    return {status, lines: existsSync(list) ? readFileSync(list, 'utf8').trim().split('\n').map(line => line.split('  ')[1]) : null};
+  };
+  const all = ['linux-x86_64-AI Usage_1.0.0_amd64.AppImage', 'linux-x86_64-AI Usage_1.0.0_amd64.deb', 'linux-x86_64-AI Usage-1.0.0-1.x86_64.rpm',
+    ...['slim', 'with-python'].flatMap(edition => ['_x64-setup.exe', '_x64_en-US.msi'].map(end => `windows-x86_64-${edition}-AI Usage_1.0.0${end}`))];
+  assert.deepEqual(run(all), {status: 0, lines: all.map(name => name.replaceAll(' ', '.')).sort()});
+  assert.deepEqual(run(all.slice(0, -1)), {status: 1, lines: null});
+  // Seven files, but one format twice and another not at all.
+  assert.deepEqual(run([...all.slice(0, -1), 'windows-x86_64-slim-other.msi']), {status: 1, lines: null});
+  assert.deepEqual(run([...all.slice(0, -1), 'linux-x86_64-AI.Usage_1.0.0_amd64.deb']), {status: 1, lines: null});
 });
 
 test('a published release with checksums stays untouched', async () => {

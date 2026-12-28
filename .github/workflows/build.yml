@@ -117,8 +117,14 @@ jobs:
           import hashlib, pathlib
           out = pathlib.Path('release-artifacts')
           # GitHub turns spaces in asset names into dots; checksums must list the published names.
-          files = sorted(p.rename(p.with_name(p.name.replace(' ', '.'))) for p in list(out.iterdir()) if p.is_file())
-          assert len(files) == 7, 'Expected Linux installers and both Windows editions'
+          names = {p: p.name.replace(' ', '.') for p in out.iterdir() if p.is_file()}
+          formats = {'linux-x86_64': ('.AppImage', '.deb', '.rpm'), 'windows-x86_64-slim': ('.exe', '.msi'), 'windows-x86_64-with-python': ('.exe', '.msi')}
+          for platform, suffixes in formats.items():
+              for suffix in suffixes:
+                  found = [name for name in names.values() if name.startswith(platform + '-') and name.endswith(suffix)]
+                  assert len(found) == 1, f'Expected one {suffix} for {platform}, found {found}'
+          assert len(names) == 7, f'Unexpected files: {sorted(names.values())}'
+          files = sorted(p.rename(p.with_name(name)) for p, name in names.items())
           (out / 'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name + '\n' for p in files))
           PY
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -139,8 +145,9 @@ jobs:
             }
             const assets = await github.paginate(github.rest.repos.listReleaseAssets, {owner, repo, release_id: release.id});
             // The checksums go last, so a release without them is an unfinished upload that can be repeated.
+            // A failed upload can leave an empty asset in the state "starter", which is not a checksum file.
             const checksums = 'SHA256SUMS.txt';
-            if (!release.draft && assets.some(asset => asset.name === checksums)) {
+            if (!release.draft && assets.some(asset => asset.name === checksums && asset.state !== 'starter')) {
               throw new Error(`Release ${tag} is published with its installers. Tag a new release instead of replacing them.`);
             }
             const names = fs.readdirSync('release-artifacts').filter(name => name !== checksums).sort();
@@ -184,12 +191,15 @@ jobs:
           cp "$APPIMAGE" "$APPDIR/"
           (cd "$APPDIR" && sha256sum "$(basename "$APPIMAGE")" > SHA256SUMS.txt)
           scripts/install.sh --from-dir "$APPDIR"
+          # Without it, --native opens the web widget and nothing else fails.
+          (cd "$APPDIR" && "$HOME/.local/bin/ai-usage.AppImage" --appimage-extract usr/bin/ai-usage-native && test -x squashfs-root/usr/bin/ai-usage-native)
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run scripts/smoke-window.sh "$HOME/.local/bin/ai-usage.AppImage"
           scripts/install.sh --uninstall
           scripts/install.sh --from-dir "$(dirname "$DEB")"
+          test -x /usr/bin/ai-usage-native
           xvfb-run scripts/smoke-window.sh ai-usage
           scripts/install.sh --uninstall
       - name: Install rpm in Fedora container
         run: |
           RPM=$(find release-artifacts -name '*.rpm' -print -quit)
-          docker run --rm -v "$PWD:/work" -w /work fedora:latest sh -c 'dnf install -y sudo findutils gawk && /work/scripts/install.sh --from-dir /work/release-artifacts/installers-linux-x86_64'
+          docker run --rm -v "$PWD:/work" -w /work fedora:latest sh -c 'dnf install -y sudo findutils gawk && /work/scripts/install.sh --from-dir /work/release-artifacts/installers-linux-x86_64 && test -x /usr/bin/ai-usage-native'

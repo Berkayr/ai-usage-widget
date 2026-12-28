@@ -8,7 +8,7 @@ The [release manifest](../.release-please-manifest.json) records the current ver
 
 Installer builds run for pushed `v*` tags. Release-please also dispatches the same build workflow at the released tag using `workflow_dispatch`, because tags created with `GITHUB_TOKEN` do not start another push workflow. This avoids needing a personal access token. Both check out `refs/tags/<tag>`, so a branch with the same name is never built, and share a concurrency group for the tag.
 
-The [build matrix](../.github/workflows/build.yml) targets Windows x86_64 (with embedded Python or slim, each with NSIS and MSI installers) and Linux x86_64 (AppImage, deb and Fedora-targeted rpm). Artifacts get OS/architecture prefixes. After all builds and the Linux installer smoke test pass, the upload job writes `SHA256SUMS.txt` and attaches seven installers to the tag's release. If no release exists, it creates a draft. Reruns can replace matching assets in a draft or finish an upload that has no `SHA256SUMS.txt` yet; the old checksum file is removed first and the new one goes last. Once a published release has that file, the workflow refuses to replace its assets, so tag a new release instead. Checksums verify file integrity. Installer signing is pending.
+The [build matrix](../.github/workflows/build.yml) targets Windows x86_64 (with embedded Python or slim, each with NSIS and MSI installers) and Linux x86_64 (AppImage, deb and Fedora-targeted rpm). Artifacts get OS/architecture prefixes. After all builds and the Linux installer smoke test pass, the upload job writes `SHA256SUMS.txt` and attaches seven installers to the tag's release. If no release exists, it creates a draft. Reruns can replace matching assets in a draft or finish an upload that has no `SHA256SUMS.txt` yet or an empty one; the old checksum file is removed first and the new one goes last. Once a published release has that file, the workflow refuses to replace its assets, so tag a new release instead. Checksums verify file integrity. Installer signing is pending.
 
 On Linux the build first runs `scripts/pin-linuxdeploy.sh`, which places AppImage tools and the AppImage runtime with fixed SHA-256 digests in Tauri's cache. Tauri downloads a tool only when that file is missing, so recheck the names and digests when upgrading the Tauri CLI.
 
@@ -24,8 +24,10 @@ All external actions are pinned to full commit SHAs; Rust is pinned to 1.99.1 an
 Before tagging, record the exact candidate commit and compare the intended version
 with the release manifest, changelog, npm manifest, both npm lock versions, Tauri
 manifest, Cargo manifest and its single root package lock entry, Python project
-metadata and Python module version. Open the installation and uninstall links
-from the candidate README.
+metadata and Python module version. `quotacore` has the same version in its own
+manifest and in the `Cargo.lock` of both `app/src-tauri` and `app/native-widget`;
+`ai-usage-native` keeps a version of its own. Open the installation and uninstall
+links from the candidate README.
 
 For the seven generated installers, record the filename, checksum and provenance
 result. Check the four Windows installers independently: both with-python
