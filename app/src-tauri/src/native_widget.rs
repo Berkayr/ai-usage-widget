@@ -16,12 +16,17 @@ pub fn open_if_chosen() {
     let command = |option| {
         let mut command = Command::new(&program);
         super::host_webkit::leave_bundle(&mut command);
-        command.arg(option);
+        // Else QUOTACORE_HOME could name another file than the web widget reads.
+        command.arg(option).env("AI_USAGE_DESKTOP_SETTINGS", super::settings_path());
         command
     };
     // Asked first: after the exec there is no way back to the web widget. It prints its reason.
     let error = match command("--supported").status() {
-        Ok(status) if status.success() => command("--collect").exec().to_string(),
+        Ok(status) if status.success() => {
+            // The web widget does this in its setup, which the exec skips.
+            super::migration::run();
+            command("--collect").exec().to_string()
+        }
         Ok(status) => status.to_string(),
         Err(error) => error.to_string(),
     };
