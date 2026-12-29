@@ -209,12 +209,25 @@
   padding-block: 0;
 }
 :root[data-shape=portrait][data-micro-shape=true] .widget:not(:has(section.all-limits-panel)) > .all-limits-trigger {
-  position: static;
+  position: relative;
+  inset: auto;
   transform: none;
   align-self: center;
   flex: none;
   margin-top: .25rem;
 }
+/* Small sizes draw these buttons under 20px. The unseen area around them takes the click without moving anything. */
+.gear, .all-limits-trigger, .all-limits-panel button, .history-controls button { position: relative; }
+:where(.gear, .all-limits-trigger, .all-limits-panel button, .history-controls button)::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, (100% - 20px) / 2);
+}
+/* Another button is closer on these sides than the area would reach. */
+.all-limits-trigger::before { top: 0; }
+:root[data-shape=pill] .history-toggle + .gear::before { left: 0; }
+/* This button stays on top where the area beside it reaches over. */
+.header > .all-limits-trigger { z-index: 1; }
 /* A narrow footer has no room for the theme name beside the centered button. */
 @media (max-width: 300px) {
   :root[data-shape=portrait] .widget:has(> .all-limits-trigger) .footer span:last-child { display: none; }
