@@ -149,7 +149,8 @@ def damaged():
         yield Case(f"damaged/secrets/{name}", [(["key", "set", "zai"], " new-key \n"), ["key", "clear", "deepseek"], ["detect"]], secrets)
     config = {"providers": {"claude": {"enabled": True, "local_history": True}, "zai": {"enabled": "yes"}}, "interval": 120,
               "order": ["codex", "claude"], "initialized": True}
-    for path, value in mutated(config):
+    newer = {"schema": 2, "providers": {"claude": {"enabled": True, "team": "x"}, "newer": {"enabled": True, "plan": [1]}, "later": "on"}}
+    for path, value in [*mutated(config), ("newer", newer)]:
         if value.get("interval") in (1e300, 10**400):
             continue  # Known difference: the Rust core replaces intervals beyond 128 bits with the default.
         yield Case(f"config/{path}", [["provider-config"], ["reset-grants", "on"], ["provider-config"]], {CONFIG + "config.json": value})

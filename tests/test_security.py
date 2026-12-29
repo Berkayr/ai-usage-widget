@@ -75,6 +75,18 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(cli.main(["configure"]), 0)
         self.assertFalse(any(v["enabled"] for v in load_config()["providers"].values()))
 
+    def test_configure_keeps_what_another_version_wrote(self):
+        path = config_dir() / "config.json"
+        atomic_json(path, {"schema": 2, "providers": {
+            "claude": {"enabled": True, "local_history": "yes", "team": "x"},
+            "newer": {"enabled": True, "plan": [1]}, "later": "on"}})
+        self.assertEqual(cli.main(["configure", "codex"]), 0)
+        written = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(written["schema"], 2)
+        self.assertEqual(written["providers"]["claude"], {"enabled": False, "order": 0, "team": "x"})
+        self.assertEqual(written["providers"]["newer"], {"enabled": False, "order": 12, "plan": [1]})
+        self.assertEqual(written["providers"]["later"], "on")
+
     def test_configure_rejects_unknown_provider_and_accepts_empty_selection(self):
         self.assertEqual(cli.main(["configure", "claude"]), 0)
         before = load_config()

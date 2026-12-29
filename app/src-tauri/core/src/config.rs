@@ -6,6 +6,9 @@ use crate::providers::PROVIDERS;
 use crate::value::integer;
 use std::io::{self, ErrorKind};
 
+/// What `ProviderSettings` stores of each entry in the file.
+const PROVIDER_FIELDS: [&str; 4] = ["enabled", "order", "local_history", "reset_grants"];
+
 /// Providers with an opt-in local log history permission.
 pub const HISTORY_PROVIDERS: [&str; 3] = ["claude", "codex", "gemini"];
 
@@ -135,7 +138,54 @@ pub fn choose(ids: &[impl AsRef<str>]) -> io::Result<()> {
 pub fn edit(change: impl FnOnce(&mut Config)) -> io::Result<()> {
     let path = config_dir().join("config.json");
     let _lock = lock(&path)?;
-    let mut config = Config::normalize(&read_store(&path)?);
+    let saved = read_store(&path)?;
+    let mut config = Config::normalize(&saved);
     change(&mut config);
-    atomic_json(&path, &config.to_object(false).into())
+    atomic_json(&path, &keep_unknown(&saved, config.to_object(false)).into())
+}
+
+/// Put back what only another version of the app reads.
+fn keep_unknown(saved: &Object, mut config: Object) -> Object {
+    let empty = Object::new();
+    let Some(providers) = config.get_mut("providers").and_then(Value::as_object_mut) else { return config };
+    for (id, item) in saved.field("providers").as_object().unwrap_or(&empty).iter() {
+        match providers.get_mut(id).map(Value::as_object_mut) {
+            None => providers.set(id, item.clone()),
+            Some(Some(written)) => {
+                for (key, value) in item.as_object().unwrap_or(&empty).iter() {
+                    if !PROVIDER_FIELDS.contains(&key) {
+                        written.set(key, value.clone());
+                    }
+                }
+            }
+            Some(None) => {}
+        }
+    }
+    for (key, value) in saved.iter() {
+        if !config.contains(key) {
+            config.set(key, value.clone());
+        }
+    }
+    config
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::{dumps, parse};
+
+    #[test]
+    fn saving_keeps_what_another_version_wrote() {
+        let saved = r#"{"schema": 2, "initialized": true, "providers": {"claude": {"enabled": true, "order": 4, "team": "x",
+            "local_history": "yes"}, "newer": {"enabled": true, "plan": [1]}, "later": "on"}}"#;
+        let saved = parse(saved).unwrap().as_object().unwrap().clone();
+        let mut config = Config::normalize(&saved);
+        config.provider_mut("claude").unwrap().reset_grants = true;
+        let written = keep_unknown(&saved, config.to_object(false));
+        let providers = written.field("providers");
+        assert_eq!(dumps(providers.field("claude")), r#"{"enabled": true, "order": 4, "reset_grants": true, "team": "x"}"#);
+        assert_eq!(dumps(providers.field("newer")), r#"{"enabled": true, "order": 12, "plan": [1]}"#);
+        assert_eq!(providers.field("later").as_str(), Some("on"));
+        assert_eq!(dumps(written.field("schema")), "2");
+    }
 }

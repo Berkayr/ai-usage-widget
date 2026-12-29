@@ -176,7 +176,7 @@ version and has buttons to open the project or report an issue in your browser.
 
 Linux data: `$XDG_STATE_HOME/quotacore` or `~/.local/state/quotacore`. Linux config: `$XDG_CONFIG_HOME/quotacore` or `~/.config/quotacore`. On Windows both use `%LOCALAPPDATA%/quotacore`. `QUOTACORE_HOME` overrides both for the collector and the shared snapshot location for the widget.
 
-`config.json` configures enabled providers, display ordering and daemon collection interval (minimum 30 seconds; default 300). The native Linux widget reads this interval when it starts. The web widget refreshes on startup and every 300 seconds independently of it. Initial creation disables every provider until the shared consent screen or `quotacore init` is completed. `quotacore configure claude codex` explicitly selects providers. To disable all providers, run `quotacore configure` without provider names. Newly introduced providers and entries without `enabled` default off. Existing explicit configurations are preserved.
+`config.json` configures enabled providers, display ordering and daemon collection interval (minimum 30 seconds; default 300). The native Linux widget reads this interval when it starts. The web widget refreshes on startup and every 300 seconds independently of it. Initial creation disables every provider until the shared consent screen or `quotacore init` is completed. `quotacore configure claude codex` explicitly selects providers. To disable all providers, run `quotacore configure` without provider names. Newly introduced providers and entries without `enabled` default off. Existing explicit configurations are preserved, including providers and keys that only another version reads.
 
 ```json
 {

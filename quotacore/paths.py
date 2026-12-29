@@ -13,6 +13,7 @@ IDS = ("claude", "codex", "gemini", "copilot", "openrouter", "deepseek", "jetbra
 DEFAULT_ORDER = list(IDS)
 # Providers with an opt-in local log history permission.
 HISTORY_PROVIDERS = ("claude", "codex", "gemini")
+PROVIDER_FIELDS = {"enabled", "order", "local_history", "reset_grants"}
 
 
 def home_dir() -> Path:
@@ -106,9 +107,24 @@ def load_config(detect: dict[str, bool] | None = None, *, strict: bool = False) 
 def edit_config():
     path = config_dir() / "config.json"
     with file_lock(path):
-        config = normalize_config(read_json_store(path))
+        saved = read_json_store(path)
+        config = normalize_config(saved)
         yield config
+        _keep_unknown(saved, config)
         atomic_json(path, config)
+
+
+def _keep_unknown(saved: dict[str, Any], config: dict[str, Any]) -> None:
+    """Put back what only another version of the app reads."""
+    providers = saved.get("providers")
+    for key, item in providers.items() if isinstance(providers, dict) else ():
+        written = config["providers"].setdefault(key, item)
+        if isinstance(item, dict) and written is not item:
+            for field, value in item.items():
+                if field not in PROVIDER_FIELDS:
+                    written.setdefault(field, value)
+    for key, value in saved.items():
+        config.setdefault(key, value)
 
 
 def read_json_store(path: Path) -> dict[str, Any]:
