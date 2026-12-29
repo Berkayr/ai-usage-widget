@@ -49,7 +49,7 @@ pub(crate) fn save_history_panel(window: tauri::WebviewWindow, open: bool) -> Re
     if widget.history.history_panel_open == open { return Ok(()); }
     widget.history.history_panel_open = open;
     let updated = widgets::split(&root, id, &widget)?;
-    private_write(path, encode_settings(&updated, &saved).map_err(|error| error.to_string())?)?;
+    write_settings(path, &updated, &saved)?;
     *CURRENT.get_or_init(|| Mutex::new(load_settings())).lock().unwrap_or_else(|e| e.into_inner()) = updated.clone();
     for (label, target) in window.app_handle().webview_windows() {
         let Ok(target_id) = widgets::id_from_label(&label) else { continue; };

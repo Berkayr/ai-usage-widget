@@ -28,8 +28,9 @@ monitor returns.
 ```
 
 IDs must match `[a-z0-9-]{1,24}`, be unique, and cannot be `main`. Additional
-widgets require a nonblank `placement.monitor`; invalid entries are skipped
-with a diagnostic. Their `placement.disconnected` is always normalized to
+widgets require a nonblank `placement.monitor`; an entry that cannot be read opens
+no window, is named below the widget list in Settings and stays in the file until
+you choose **Delete unreadable widgets** there and save. Their `placement.disconnected` is always normalized to
 `hide`, so the stored policy never moves them to another display. A missing
 monitor hides the window; reconnecting it restores the saved placement. On
 Wayland, an unmapped or compositor-closed layer surface is recreated when its
@@ -47,7 +48,7 @@ Overrides accept only `theme`, `shape`, `scale`, `sizePreset`, `fineTune`,
 `quoteEnabled`, `quoteMode`, `quotePosition`, `quoteNavigation`,
 `position`, `lockPosition`, `placementEditing`, `reservedTop`, `reservedBottom`,
 and nested `linux.layer` / `linux.margin`. The app uses the recognized override keys.
-Saving preserves unrecognized keys already in the file. Invalid values reject the entry. `userPalettes`, `providerOrder`, `providerColors`,
+Saving preserves unrecognized keys already in the file, and values that this version cannot read until you change that setting. Invalid values reject the entry. `userPalettes`, `providerOrder`, `providerColors`,
 `hiddenProviders`, `taskbar`, `linux.monitor`
 and all remaining fields are shared at the root.
 
@@ -325,8 +326,11 @@ Import an array containing entries like this one. Colors accept only `#rgb`,
 palette's surfaces. Rust validates settings load/save and preview; the
 frontend also validates imports and colors before applying them. Unknown keys are
 dropped. Invalid imports reject the entire operation and display an error.
-Invalid palettes on disk are discarded with a Settings warning while other valid
-settings recover. Missing or deleted selected ids fall back to the theme's first
+A saved palette that cannot be read, such as one from a newer version, is named in
+Settings → Colors with the reason. It stays in the file when you add, import or delete
+other palettes, until you choose **Delete unreadable palettes** and save. If the whole
+settings file is unreadable, saving first copies it to
+`settings.unreadable-<Unix time>.json` beside it. Missing or deleted selected ids fall back to the theme's first
 palette. Built-in ids and their ordering are preserved.
 
 ### Widget usage history

@@ -71,7 +71,8 @@ async function settingsHandlers({write = value => value, configure = async () =>
   let rootDraft = {theme:'terminal'}, saved = {theme:'system'};
   let providers = ['codex'], savedProviders = ['claude'];
   let autostart = true, savedAutostart = false;
-  let localHistory = {claude:initial.localHistory}, savedLocalHistory = {claude:false}, draft, selectedWidget = 'main';
+  let localHistory = {claude:initial.localHistory}, savedLocalHistory = {claude:false}, draft = {}, selectedWidget = 'main';
+  let loadErrors = {};
   let resetGrants = initial.resetGrants, savedResetGrants = initial.resetGrants, resetGrantsUnknown = false;
   const sample = false, panel = {}, document = {querySelector:$};
   const paletteTools = {invalid:false, focused:false,
@@ -82,7 +83,7 @@ async function settingsHandlers({write = value => value, configure = async () =>
   const changed = () => !equalSettings(rootDraft, saved) ||
      !equalSettings(providers, savedProviders) || autostart !== savedAutostart ||
      resetGrantsChanges() > 0 || paletteTools.invalid;
-  const mark = () => {}, preview = async () => {};
+  const mark = () => {}, preview = async () => {}, renderUnreadable = () => {};
   const restorePreviews = async () => restored.push(structuredClone(rootDraft));
   const effectiveWidget = value => value;
   const renderProviders = () => {}, populateMonitors = () => {}, renderControls = () => {};

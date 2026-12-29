@@ -33,8 +33,9 @@ import {
 import {contrast, luminance, rgba} from './text-contrast.js';
 import {pctOf, providerNames, shortWindowLabel} from './themes/dot-matrix/render.js';
 import {allThemes} from './themes/registry.js';
-import {paletteChoices, selectedPalette, userPalettes, appearancePalette} from './user-palettes.js';
+import {paletteChoices, selectedPalette, userPalettes, unreadablePalettes, appearancePalette} from './user-palettes.js';
 import {paletteEditor} from './palette-editor.js';
+import {unreadableNotice} from './settings-unreadable.js';
 const themes = await allThemes();
 import {
   providerColors,
@@ -140,6 +141,8 @@ function errorText(value) {
          : typeof value === 'object' ? JSON.stringify(value)
                                      : String(value);
 }
+// Reasons for what the settings file holds but this version could not read, by setting.
+let loadErrors = {};
 let saveMessage = '', saveFailure = '';
 function error(message) {
   saveFailure = message ? errorText(message) : '';
@@ -533,8 +536,7 @@ colorWarning.className = 'setting-note';
 colorWarning.setAttribute('role', 'status');
 colorControls.append(colorWarning);
 const mode = matchMedia('(prefers-color-scheme:light)');
-function themePalette(t = themes.find(t => t.id === draft.theme) || themes[0],
-                      key = draft.palette) {
+function themePalette(t = currentTheme(), key = draft.palette) {
   const p = selectedPalette(t, {...draft, palette:key});
   const appearance = draft.appearance === 'auto'
                          ? (mode.matches ? 'light' : 'dark')
@@ -582,10 +584,22 @@ $('#limits-reset-auto').onclick = () => {
   draft.showExtraWindows = false;
   update();
 };
-const paletteTools = paletteEditor(() => draft, () => themes.find(t => t.id === draft.theme), update, mark);
+const currentTheme = () => themes.find(t => t.id === draft.theme) || themes[0];
+const paletteTools = paletteEditor(() => draft, currentTheme, update, mark);
+const paletteNotice = unreadableNotice('userPalettes', 'palettes', {
+  reason: () => loadErrors.userPalettes ||
+      unreadablePalettes(draft).map(p => p?.name || p?.id || 'Unnamed').join(', '),
+  getDraft: () => draft,
+  discard: key => {
+    draft.discardUnreadable = [...(draft.discardUnreadable || []), key];
+    draft.userPalettes = userPalettes(draft);
+    if (!paletteChoices(currentTheme(), draft)[draft.palette]) draft.palette = Object.keys(currentTheme().palettes)[0];
+    update();
+  }
+});
 sectionBlock(sections.colors, 'Appearance', [ control('appearance') ]);
 control('appearance').firstChild.textContent = 'Appearance';
-sectionBlock(sections.colors, 'Palette', [ paletteGrid, paletteTools.element ]);
+sectionBlock(sections.colors, 'Palette', [ paletteNotice.element, paletteGrid, paletteTools.element ]);
 sectionBlock(sections.colors, 'Color mode', [ control('color-mode') ]);
 sectionBlock(sections.colors, 'Colors', [
   control('accent'), control('background'), control('widget-opacity'),
@@ -987,7 +1001,7 @@ function renderControls() {
                        colors.bgWidget)};border-color:${colors.border}`;
   });
   paletteGrid.replaceChildren();
-  const t = themes.find(t => t.id === draft.theme) || themes[0];
+  const t = currentTheme();
   for (const [key, value] of Object.entries(paletteChoices(t, draft))) {
     const button = document.createElement('button');
     button.className = 'palette-option';
@@ -1023,6 +1037,7 @@ function renderControls() {
   decorateRows(panel);
   decorateGroups(panel);
   widgetPicker.render(geometry.monitors);
+  renderUnreadable();
 }
 export const bindings = {
   'history-enabled':'historyEnabled', 'history-mode':'historyMode', 'history-panel-layout':'historyPanelLayout',
@@ -1454,7 +1469,11 @@ async function save() {
         $('#webhook-remove').checked = false;
       }
       await settingsInvoke('save_settings', {settings : value});
+      for (const state of [value, rootDraft, draft]) delete state.discardUnreadable;
       const loaded = await settingsInvoke('load_settings');
+      loadErrors = loaded.loadErrors ?? {};
+      delete loaded.loadErrors;
+      renderUnreadable();
       const differences = differingKeys(value, loaded);
       if (differences.length) {
         normalizeSettingsPlacements(loaded);
@@ -1668,17 +1687,12 @@ async function readSession() {
   $('#webhook-remove').disabled = true;
   $('#webhook-status').textContent = 'No URL saved';
   $('#notify-test-status').textContent = '';
-  const paletteLoadError = draft.paletteLoadError;
-  delete draft.paletteLoadError;
+  loadErrors = draft.loadErrors ?? {};
+  delete draft.loadErrors;
   draft.providerPreview = null;
   normalizeSettingsPlacements(draft);
   for (const key of ['tray', 'taskbar', 'linux', 'placement'])
     draft[key] = {...defaults[key], ...draft[key]};
-  if (!themes.some(t => t.id === draft.theme))
-    draft.theme = 'system';
-  const manifest = themes.find(t => t.id === draft.theme);
-  if (!paletteChoices(manifest, draft)[draft.palette])
-    draft.palette = Object.keys(manifest.palettes)[0];
   selectedWidget = 'main';
   draft = normalizeDraft(draft);
   for (const widget of draft.widgets || []) {
@@ -1688,7 +1702,10 @@ async function readSession() {
   }
   rootDraft = structuredClone(draft);
   saved = structuredClone(rootDraft);
-  if (paletteLoadError) error(paletteLoadError);
+  const unread = Object.keys(loadErrors).map(key => key === 'userPalettes' ? 'palettes' : key);
+  if (!themes.some(t => t.id === draft.theme)) unread.push(`theme ${draft.theme}`);
+  if (loadErrors['settings.json']) error('The settings file could not be read, so these are the defaults. Saving keeps a copy of the old file.');
+  else if (unread.length) error(`Could not read these saved settings: ${unread.join(', ')}. They stay in the file until you change or delete them.`);
   // Sample previews have no native side; they follow the platform query parameter.
   let queueAvailable = sample && (new URLSearchParams(location.search).get('platform') ?? 'linux') === 'linux';
   providerConfigError = '';
@@ -1803,6 +1820,21 @@ const widgetPicker = mountWidgetPicker({sections, bindings,
     preview().catch(error);
   }
 });
+const widgetNotice = unreadableNotice('widgets', 'widgets', {
+  reason: () => loadErrors.widgets,
+  getDraft: () => rootDraft,
+  discard: key => {
+    rootDraft.discardUnreadable = [...(rootDraft.discardUnreadable || []), key];
+    draft = effectiveWidget(rootDraft, selectedWidget);
+    renderControls();
+    mark();
+  }
+});
+document.querySelector('.widget-picker').append(widgetNotice.element);
+function renderUnreadable() {
+  paletteNotice.render();
+  widgetNotice.render();
+}
 async function restorePreviews() {
   const root = structuredClone(rootDraft);
   const work = ['main', ...(root.widgets || []).map(w => w.id)].map(id =>

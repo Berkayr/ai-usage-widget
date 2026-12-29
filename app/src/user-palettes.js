@@ -1,26 +1,36 @@
 export const paletteTokens = ['bgWidget', 'bgCard', 'bgTrackOff', 'textPrimary', 'textSecondary', 'textMuted', 'border', 'accent', 'severityNormal', 'severityWarning', 'severityDanger'];
 export const validColor = value => typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value);
+function readPalette(p, ids) {
+  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !/^user-[a-z0-9-]{1,64}$/.test(p.id) || ids.has(p.id)) throw Error('Invalid or duplicate palette id.');
+  if (typeof p.name !== 'string' || !p.name.trim() || [...p.name].length > 40 || [...p.name].some(c => c.length === 1 && /[\ud800-\udfff]/.test(c)) || /[<>\x00-\x1f\x7f-\x9f]/.test(p.name)) throw Error('Palette names must be plain text, 1–40 characters.');
+  const result = {id:p.id, name:p.name};
+  for (const mode of ['dark', 'light']) {
+    result[mode] = {};
+    for (const key of paletteTokens) {
+      if (!validColor(p[mode]?.[key])) throw Error(`Invalid ${mode} ${key}: use #rgb, #rrggbb or #rrggbbaa.`);
+      result[mode][key] = p[mode][key];
+    }
+  }
+  ids.add(p.id);
+  return result;
+}
 export function validateUserPalettes(input) {
   if (!Array.isArray(input) || input.length > 50) throw Error('Use an array of at most 50 palettes.');
   const ids = new Set();
-  return input.map(p => {
-    if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !/^user-[a-z0-9-]{1,64}$/.test(p.id) || ids.has(p.id)) throw Error('Invalid or duplicate palette id.');
-    ids.add(p.id);
-    if (typeof p.name !== 'string' || !p.name.trim() || [...p.name].length > 40 || [...p.name].some(c => c.length === 1 && /[\ud800-\udfff]/.test(c)) || /[<>\x00-\x1f\x7f-\x9f]/.test(p.name)) throw Error('Palette names must be plain text, 1–40 characters.');
-    const result = {id:p.id, name:p.name};
-    for (const mode of ['dark', 'light']) {
-      result[mode] = {};
-      for (const key of paletteTokens) {
-        if (!validColor(p[mode]?.[key])) throw Error(`Invalid ${mode} ${key}: use #rgb, #rrggbb or #rrggbbaa.`);
-        result[mode][key] = p[mode][key];
-      }
-    }
-    return result;
-  });
+  return input.map(p => readPalette(p, ids));
 }
-export function userPalettes(settings) {
-  try { return validateUserPalettes(settings.userPalettes ?? []); } catch { return []; }
+// One palette that cannot be read must neither hide nor delete the others.
+function savedPalettes(settings) {
+  const saved = settings.userPalettes ?? [], ids = new Set(), readable = [], unreadable = [];
+  if (!Array.isArray(saved)) return {readable, unreadable:[saved]};
+  for (const p of saved) {
+    try { readable.push(readPalette(p, ids)); } catch { unreadable.push(p); }
+  }
+  return {readable, unreadable};
 }
+export const userPalettes = settings => savedPalettes(settings).readable;
+export const unreadablePalettes = settings => savedPalettes(settings).unreadable;
+export const replaceUserPalettes = (settings, list) => [...validateUserPalettes(list), ...unreadablePalettes(settings)];
 export function paletteChoices(theme, settings) {
   return {__proto__: null, ...theme.palettes, ...Object.fromEntries(userPalettes(settings).map(p => [p.id, {...p.dark, name:p.name, light:p.light}]))};
 }

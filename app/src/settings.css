@@ -247,6 +247,9 @@ summary {cursor:pointer;min-height:32px}
 .widget-picker select,.widget-picker input {width:100%;min-width:0;max-width:100%}
 .widget-picker button {font-size:12px;padding:4px 6px}
 .widget-picker p {overflow-wrap:anywhere;color:var(--muted)}
+.unreadable-notice {margin:8px 0;padding:8px;border:1px solid var(--line);overflow-wrap:anywhere}
+.unreadable-notice p {margin:0 0 8px}
+.settings-card:has(> .unreadable-notice:not([hidden])) {padding-top:8px}
 .widget-disconnected {color:var(--muted)}
 .widget-shared-note {display:block;color:var(--muted);font-size:11px}
 .widget-reset {margin:0 0 16px}

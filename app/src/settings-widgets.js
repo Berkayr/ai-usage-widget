@@ -45,7 +45,7 @@ export function splitWidget(root, id, edited) {
   widget.placement = {...structuredClone(edited.placement), disconnected:'hide'};
   // Only changed fields become overrides, so inherited values stay inherited.
   for (const key of differingKeys(before, edited)) {
-    if (['widgets', 'placement', 'providerPreview', 'paletteLoadError'].includes(key)) continue;
+    if (['widgets', 'placement', 'providerPreview', 'loadErrors'].includes(key)) continue;
     if (key === 'linux') {
       for (const part of differingKeys(before.linux, edited.linux)) {
         if (['layer', 'margin'].includes(part)) {

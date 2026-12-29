@@ -1,4 +1,4 @@
-import {paletteTokens, validateUserPalettes, userPalettes, selectedPalette, opaqueColor} from './user-palettes.js';
+import {paletteTokens, validateUserPalettes, userPalettes, replaceUserPalettes, selectedPalette, opaqueColor} from './user-palettes.js';
 import {contrast, rgba} from './text-contrast.js';
 
 export function paletteEditor(getDraft, getTheme, update, validityChanged) {
@@ -49,7 +49,7 @@ export function paletteEditor(getDraft, getTheme, update, validityChanged) {
       const values = {...source, ...source[mode]};
       p[mode] = Object.fromEntries(paletteTokens.map(key => [key, values[key]]));
     }
-    draft.userPalettes = validateUserPalettes([...list,p]);
+    draft.userPalettes = replaceUserPalettes(draft, [...list,p]);
     draft.palette = p.id; draft.accent = null; draft.background = null;
     editing = true; message.textContent = ''; update();
   }
@@ -62,7 +62,7 @@ export function paletteEditor(getDraft, getTheme, update, validityChanged) {
   button('Delete palette', () => {
     const draft = getDraft();
     if (!deleteId || draft.palette !== deleteId) return;
-    draft.userPalettes = userPalettes(draft).filter(p => p.id !== deleteId);
+    draft.userPalettes = replaceUserPalettes(draft, userPalettes(draft).filter(p => p.id !== deleteId));
     draft.palette = Object.keys(getTheme().palettes)[0];
     confirm.hidden = true; editing = false; update();
   }, confirm);
@@ -76,7 +76,7 @@ export function paletteEditor(getDraft, getTheme, update, validityChanged) {
       const incoming = validateUserPalettes(JSON.parse(transfer.value));
       const draft = getDraft(), merged = new Map(userPalettes(draft).map(p => [p.id,p]));
       for (const p of incoming) merged.set(p.id,p);
-      draft.userPalettes = validateUserPalettes([...merged.values()]);
+      draft.userPalettes = replaceUserPalettes(draft, [...merged.values()]);
       if (incoming.length) {draft.palette = incoming[0].id; draft.accent = null; draft.background = null;}
       reset(); editing = true; message.textContent = 'Palettes imported. Save to keep changes.'; update();
     } catch (e) { message.textContent = 'Import rejected: ' + e.message; }
@@ -110,7 +110,7 @@ export function paletteEditor(getDraft, getTheme, update, validityChanged) {
       name.oninput = () => editField(name, () => {
         const draft = getDraft(), list = userPalettes(draft), item = list.find(v => v.id === draft.palette);
         item.name = name.value;
-        draft.userPalettes = validateUserPalettes(list);
+        draft.userPalettes = replaceUserPalettes(draft, list);
       });
       label.append(name); editor.append(label);
       for (const mode of ['dark','light']) {
@@ -124,7 +124,7 @@ export function paletteEditor(getDraft, getTheme, update, validityChanged) {
           const change = value => editField(hex, () => {
             const draft = getDraft(), list = userPalettes(draft), item = list.find(v => v.id === draft.palette);
             item[mode][key] = value;
-            draft.userPalettes = validateUserPalettes(list);
+            draft.userPalettes = replaceUserPalettes(draft, list);
           });
           color.oninput = () => change(color.value); hex.oninput = () => change(hex.value);
           row.append(color,hex); group.append(row);

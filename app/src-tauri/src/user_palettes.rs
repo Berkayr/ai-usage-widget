@@ -29,25 +29,34 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
     validate(&list).map_err(serde::de::Error::custom)?;
     Ok(list)
 }
-pub(crate) fn validate(list: &[UserPalette]) -> Result<(), String> {
-    if list.len() > 50 { return Err("At most 50 user palettes are allowed".into()); }
+pub(crate) fn entries(saved: &serde_json::Value) -> crate::Entries<UserPalette> {
     let mut ids = BTreeSet::new();
-    for p in list {
-        for fields in [&p.dark, &p.light] {
-            for key in TOKENS {
-                let hex = fields.get(key).and_then(|value| value.strip_prefix('#')).unwrap_or("");
-                if ![3, 6, 8].contains(&hex.len()) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-                    return Err(format!("Invalid palette color {key}"));
-                }
+    crate::Entries::read(saved, |entry| {
+        let palette = serde_json::from_value(entry.clone()).map_err(|error| error.to_string())?;
+        check(&palette, &mut ids)?;
+        Ok(palette)
+    })
+}
+pub(crate) fn validate(list: &[UserPalette]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    list.iter().try_for_each(|palette| check(palette, &mut ids))
+}
+fn check(p: &UserPalette, ids: &mut BTreeSet<String>) -> Result<(), String> {
+    if ids.len() == 50 { return Err("At most 50 user palettes are allowed".into()); }
+    for fields in [&p.dark, &p.light] {
+        for key in TOKENS {
+            let hex = fields.get(key).and_then(|value| value.strip_prefix('#')).unwrap_or("");
+            if ![3, 6, 8].contains(&hex.len()) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return Err(format!("Invalid palette color {key}"));
             }
         }
-        let suffix = p.id.strip_prefix("user-").unwrap_or("");
-        if suffix.is_empty() || suffix.len() > 64 || !suffix.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') || !ids.insert(&p.id) {
-            return Err("Invalid or duplicate user palette id".into());
-        }
-        if p.name.trim().is_empty() || p.name.chars().count() > 40 || p.name.chars().any(|c| c.is_control() || c == '<' || c == '>') {
-            return Err("Palette names must be plain text, 1–40 characters".into());
-        }
+    }
+    if p.name.trim().is_empty() || p.name.chars().count() > 40 || p.name.chars().any(|c| c.is_control() || c == '<' || c == '>') {
+        return Err("Palette names must be plain text, 1–40 characters".into());
+    }
+    let suffix = p.id.strip_prefix("user-").unwrap_or("");
+    if suffix.is_empty() || suffix.len() > 64 || !suffix.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') || !ids.insert(p.id.clone()) {
+        return Err("Invalid or duplicate user palette id".into());
     }
     Ok(())
 }
@@ -90,8 +99,8 @@ mod tests {
 
         let recovered = crate::parse_settings(&data);
 
-        assert!(recovered.user_palettes.is_empty());
-        let error = recovered.palette_load_error.as_deref().unwrap();
+        assert_eq!(serde_json::to_value(&recovered.user_palettes).unwrap(), json!([palette()]));
+        let error = &recovered.load_errors["userPalettes"];
         assert!(error.contains("Invalid palette color accent"), "{error}");
         assert_eq!(recovered.position, "Free");
         assert_eq!(recovered.placement.monitor.as_deref(), Some("Side"));
@@ -113,6 +122,6 @@ mod tests {
             assert!(serde_json::from_value::<crate::Settings>(json!({"userPalettes":list})).is_err());
         }
         let recovered = crate::parse_settings(&serde_json::to_vec(&json!({"theme":"terminal","userPalettes":[{}]})).unwrap());
-        assert_eq!(recovered.theme,"terminal"); assert!(recovered.user_palettes.is_empty()); assert!(recovered.palette_load_error.is_some());
+        assert_eq!(recovered.theme,"terminal"); assert!(recovered.user_palettes.is_empty()); assert!(recovered.load_errors.contains_key("userPalettes"));
     }
 }

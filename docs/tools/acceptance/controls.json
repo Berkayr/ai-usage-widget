@@ -1,5 +1,32 @@
 [
   {
+    "id": "unreadable-widgets-delete",
+    "where": "shell",
+    "setting": null,
+    "effect": "Shows inline confirmation prompt to delete the saved widgets that cannot be read",
+    "modes": "all",
+    "disabledWhen": "Hidden unless saved widgets could not be read",
+    "selector": "[data-unreadable=\"widgets\"] > button"
+  },
+  {
+    "id": "unreadable-widgets-delete-confirm",
+    "where": "shell",
+    "setting": "widgets",
+    "effect": "Removes the unreadable widgets from the settings file on Save",
+    "modes": "all",
+    "disabledWhen": "Hidden unless Delete unreadable was clicked",
+    "selector": "[data-unreadable=\"widgets\"] > div button:nth-of-type(1)"
+  },
+  {
+    "id": "unreadable-widgets-delete-cancel",
+    "where": "shell",
+    "setting": null,
+    "effect": "Keeps the unreadable widgets and hides the confirmation prompt",
+    "modes": "all",
+    "disabledWhen": "Hidden unless Delete unreadable was clicked",
+    "selector": "[data-unreadable=\"widgets\"] > div button:nth-of-type(2)"
+  },
+  {
     "id": "category:general",
     "where": "shell",
     "setting": null,
@@ -508,6 +535,33 @@
     "modes": "all",
     "disabledWhen": "Hidden unless Delete was clicked for active user palette",
     "selector": "#palette-tools > div:not(.palette-actions) button:nth-of-type(2)"
+  },
+  {
+    "id": "unreadable-palettes-delete",
+    "where": "colors",
+    "setting": null,
+    "effect": "Shows inline confirmation prompt to delete the saved palettes that cannot be read",
+    "modes": "all",
+    "disabledWhen": "Hidden unless saved palettes could not be read",
+    "selector": "[data-unreadable=\"userPalettes\"] > button"
+  },
+  {
+    "id": "unreadable-palettes-delete-confirm",
+    "where": "colors",
+    "setting": "userPalettes",
+    "effect": "Removes the unreadable palettes from the settings file on Save",
+    "modes": "all",
+    "disabledWhen": "Hidden unless Delete unreadable was clicked",
+    "selector": "[data-unreadable=\"userPalettes\"] > div button:nth-of-type(1)"
+  },
+  {
+    "id": "unreadable-palettes-delete-cancel",
+    "where": "colors",
+    "setting": null,
+    "effect": "Keeps the unreadable palettes and hides the confirmation prompt",
+    "modes": "all",
+    "disabledWhen": "Hidden unless Delete unreadable was clicked",
+    "selector": "[data-unreadable=\"userPalettes\"] > div button:nth-of-type(2)"
   },
   {
     "id": "palette-export",

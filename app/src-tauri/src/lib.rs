@@ -48,8 +48,12 @@ pub(crate) struct Settings {
     #[serde(default, flatten)] history: HistorySettings,
     #[serde(default, rename="userPalettes", deserialize_with="user_palettes::deserialize")]
     user_palettes: Vec<user_palettes::UserPalette>,
-    #[serde(skip_deserializing, rename="paletteLoadError", skip_serializing_if="Option::is_none")]
-    palette_load_error: Option<String>,
+    // Reasons by setting, for the settings window; never written to the file.
+    #[serde(skip_deserializing, rename="loadErrors", skip_serializing_if="std::collections::BTreeMap::is_empty")]
+    load_errors: std::collections::BTreeMap<String, String>,
+    // Lists whose unreadable entries the user deleted in the settings window.
+    #[serde(rename="discardUnreadable", skip_serializing_if="Vec::is_empty")]
+    discard_unreadable: Vec<String>,
     #[serde(rename="sizeMode")] size_mode: String,
     #[serde(rename="fitFraction")] fit_fraction: f64,
     #[serde(rename="fitFineTune")] fit_fine_tune: f64,
@@ -106,7 +110,7 @@ fn deserialize_limit_visibility<'de, D: serde::Deserializer<'de>>(deserializer: 
 #[serde(default, rename_all="camelCase")]
 struct HistorySettings { history_enabled: bool, history_mode: String, history_cost: bool, history_models: bool, history_heatmap: bool, history_machines: bool, history_panel_open: bool, history_panel_layout: String }
 impl Default for HistorySettings { fn default() -> Self { Self { history_enabled:true, history_mode:"card".into(), history_cost:true, history_models:true, history_heatmap:true, history_machines:false, history_panel_open:false, history_panel_layout:"stacked".into() } } }
-impl Default for Settings { fn default() -> Self { Self { tray: Default::default(), notifications: Default::default(), status_badge: Default::default(), privacy: Default::default(), widgets: vec![], strip_layout_version: 0, history: HistorySettings::default(), user_palettes: vec![], palette_load_error: None, size_mode: "fixed".into(), fit_fraction: 1., fit_fine_tune: 100., reserved_top: None, reserved_bottom: None, provider_order: vec![], hidden_providers: vec![], featured_provider: None, featured_position: None, reactor_motion: false, quote_enabled: false, quote_mode: "qotd".into(), quote_position: default_quote_position(), quote_navigation: true, provider_colors: Default::default(), widget_providers: None, provider_preview: None, placement_editing: false, theme: "system".into(), shape: Shape::default(), color_mode: "calm".into(), dot_count: 20, match_physical_size: false, accent_edge: "off".into(), lock_position: true, placement: Default::default(), #[cfg(target_os = "linux")] linux: linux::Options::default(), #[cfg(not(target_os = "linux"))] linux: default_linux_options(), appearance: default_auto(), palette: "signal-orange".into(), accent: None, background: None, widget_opacity: 100, background_opacity: 100, fit_height: true, scale: 100.0, size_preset: None, fine_tune: None, position: "Top right".into(), show_extra_windows: false, show_forecast: true, show_pace_marker: true, show_pace_delta: false, local_reset_time: false, native_collector: true, limit_visibility: Default::default(), separate_pools: false, taskbar: TaskbarSettings::default() } } }
+impl Default for Settings { fn default() -> Self { Self { tray: Default::default(), notifications: Default::default(), status_badge: Default::default(), privacy: Default::default(), widgets: vec![], strip_layout_version: 0, history: HistorySettings::default(), user_palettes: vec![], load_errors: Default::default(), discard_unreadable: vec![], size_mode: "fixed".into(), fit_fraction: 1., fit_fine_tune: 100., reserved_top: None, reserved_bottom: None, provider_order: vec![], hidden_providers: vec![], featured_provider: None, featured_position: None, reactor_motion: false, quote_enabled: false, quote_mode: "qotd".into(), quote_position: default_quote_position(), quote_navigation: true, provider_colors: Default::default(), widget_providers: None, provider_preview: None, placement_editing: false, theme: "system".into(), shape: Shape::default(), color_mode: "calm".into(), dot_count: 20, match_physical_size: false, accent_edge: "off".into(), lock_position: true, placement: Default::default(), #[cfg(target_os = "linux")] linux: linux::Options::default(), #[cfg(not(target_os = "linux"))] linux: default_linux_options(), appearance: default_auto(), palette: "signal-orange".into(), accent: None, background: None, widget_opacity: 100, background_opacity: 100, fit_height: true, scale: 100.0, size_preset: None, fine_tune: None, position: "Top right".into(), show_extra_windows: false, show_forecast: true, show_pace_marker: true, show_pace_delta: false, local_reset_time: false, native_collector: true, limit_visibility: Default::default(), separate_pools: false, taskbar: TaskbarSettings::default() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all="camelCase")]
 struct TaskbarSettings { enabled: bool, providers: Vec<String>, window: String, show_bars: bool, offset_x: i32, style: String, theme: String, color_mode: String, dot_count: u8 }
@@ -447,11 +451,48 @@ fn initial_settings() -> Settings {
 }
 fn load_settings() -> Settings { fs::read(settings_path()).ok().map(|data| parse_settings(&data)).unwrap_or_else(initial_settings) }
 
+/// A saved list: the entries that this version reads, beside their source, and the rest with the reason.
+pub(crate) struct Entries<T> { readable: Vec<(Value, T)>, unreadable: Vec<(Value, String)> }
+impl<T> Entries<T> {
+    pub(crate) fn read(saved: &Value, mut parse: impl FnMut(&Value) -> Result<T, String>) -> Self {
+        let mut entries = Self { readable: vec![], unreadable: vec![] };
+        match saved {
+            Value::Null => {}
+            Value::Array(list) => for entry in list {
+                match parse(entry) {
+                    Ok(value) => entries.readable.push((entry.clone(), value)),
+                    Err(reason) => entries.unreadable.push((entry.clone(), reason)),
+                }
+            },
+            _ => entries.unreadable.push((saved.clone(), "expected a list".into())),
+        }
+        entries
+    }
+    pub(crate) fn values(self) -> Vec<T> { self.readable.into_iter().map(|(_, value)| value).collect() }
+    fn error(&self) -> Option<String> {
+        let reasons: Vec<_> = self.unreadable.iter().map(|(entry, reason)| {
+            let name = ["name", "id"].iter().filter_map(|key| entry[*key].as_str()).find(|name| !name.is_empty()).unwrap_or("Unnamed");
+            format!("{name} ({reason})")
+        }).collect();
+        (!reasons.is_empty()).then(|| reasons.join(", "))
+    }
+    fn into_sources(self) -> (Value, Vec<Value>) {
+        (self.readable.into_iter().map(|(source, _)| source).collect(),
+         self.unreadable.into_iter().map(|(source, _)| source).collect())
+    }
+}
+
+struct Rejected { path: Vec<String>, saved: Value, reason: String }
+
+fn parse_settings(data: &[u8]) -> Settings { read_settings(data).0 }
+
 // Recover persisted fields independently; IPC deserialization remains strict.
-fn parse_settings(data: &[u8]) -> Settings {
-    if let Ok(settings) = serde_json::from_slice::<Settings>(data) { return settings; }
-    fn overlay(current: &mut Value, path: &mut Vec<String>, incoming: &Value) {
-        if let Value::Object(fields) = incoming {
+fn read_settings(data: &[u8]) -> (Settings, Vec<Rejected>) {
+    fn overlay(current: &mut Value, path: &mut Vec<String>, incoming: &Value, rejected: &mut Vec<Rejected>) {
+        // These lists are read entry by entry instead.
+        if matches!(path.as_slice(), [key] if matches!(key.as_str(), "widgets" | "userPalettes")) { return; }
+        let slot = path.iter().try_fold(&*current, |slot, key| slot.get(key));
+        if let (Value::Object(fields), None | Some(Value::Object(_))) = (incoming, slot) {
             for (key, value) in fields {
                 let key = match (path.as_slice(), key.as_str()) {
                     ([parent], "xRatio") if parent == "placement" => "x_ratio",
@@ -459,7 +500,7 @@ fn parse_settings(data: &[u8]) -> Settings {
                     _ => key,
                 };
                 path.push(key.to_owned());
-                overlay(current, path, value);
+                overlay(current, path, value, rejected);
                 path.pop();
             }
             return;
@@ -471,57 +512,83 @@ fn parse_settings(data: &[u8]) -> Settings {
             [parent, key] if parent == "providerColors" => candidate[parent][key] = Value::Null,
             _ => {}
         }
-        let mut slot = &mut candidate;
-        for key in path.iter() {
-            let Some(next) = slot.as_object_mut().and_then(|object| object.get_mut(key)) else { return; };
-            slot = next;
-        }
+        let Some(slot) = slot_mut(&mut candidate, path) else { return; };
         *slot = incoming.clone();
-        if serde_json::from_value::<Settings>(candidate.clone()).is_ok() { *current = candidate; }
-    }
-    let mut value = serde_json::to_value(Settings::default()).expect("Settings serialize");
-    if let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(data) {
-        overlay(&mut value, &mut Vec::new(), &Value::Object(fields));
-    }
-    let mut settings: Settings = serde_json::from_value(value).unwrap_or_default();
-    if let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(data) {
-        if let Some(vis) = fields.get("limitVisibility") {
-            if let Ok(valid) = serde_json::from_value::<Settings>(json!({"limitVisibility": vis})) {
-                settings.limit_visibility = valid.limit_visibility;
-            }
-        }
-        if let Some(widgets) = fields.get("widgets") {
-            match serde_json::from_value::<Settings>(json!({"widgets": widgets})) {
-                Ok(valid) => settings.widgets = valid.widgets,
-                Err(_) => eprintln!("Settings: skipped invalid widgets list"),
-            }
-        }
-        if let Some(palettes) = fields.get("userPalettes") {
-            let check = serde_json::from_value::<Settings>(json!({"userPalettes":palettes}));
-            match check {
-                Ok(valid) => settings.user_palettes = valid.user_palettes,
-                Err(error) => settings.palette_load_error = Some(format!("User palettes rejected: {error}")),
-            }
+        match serde_json::from_value::<Settings>(candidate.clone()) {
+            Ok(_) => *current = candidate,
+            Err(error) => rejected.push(Rejected { path: path.clone(), saved: incoming.clone(), reason: error.to_string() }),
         }
     }
-    settings
+    let raw = serde_json::from_slice::<Value>(data).ok().filter(Value::is_object);
+    let mut rejected = vec![];
+    let mut settings = serde_json::from_slice::<Settings>(data).unwrap_or_else(|_| {
+        let mut value = serde_json::to_value(Settings::default()).expect("Settings serialize");
+        if let Some(raw) = &raw { overlay(&mut value, &mut Vec::new(), raw, &mut rejected); }
+        serde_json::from_value(value).unwrap_or_default()
+    });
+    settings.discard_unreadable.clear();
+    let Some(raw) = raw else {
+        if !data.is_empty() { settings.load_errors.insert("settings.json".into(), "not a JSON object".into()); }
+        return (settings, rejected);
+    };
+    if let Ok(valid) = serde_json::from_value::<Settings>(json!({"limitVisibility": raw["limitVisibility"]})) {
+        settings.limit_visibility = valid.limit_visibility;
+    }
+    for field in &rejected { settings.load_errors.insert(field.path.join("."), field.reason.clone()); }
+    let (widgets, palettes) = (widgets::entries(&raw["widgets"]), user_palettes::entries(&raw["userPalettes"]));
+    for (key, error) in [("widgets", widgets.error()), ("userPalettes", palettes.error())] {
+        if let Some(error) = error { settings.load_errors.insert(key.into(), error); }
+    }
+    settings.widgets = widgets.values();
+    settings.user_palettes = palettes.values();
+    (settings, rejected)
 }
+
+fn slot_mut<'a>(value: &'a mut Value, path: &[String]) -> Option<&'a mut Value> {
+    path.iter().try_fold(value, |slot, key| slot.as_object_mut()?.get_mut(key))
+}
+
+fn write_settings(path: PathBuf, settings: &Settings, saved: &[u8]) -> Result<(), String> {
+    // Nothing of a damaged file can be merged, so it stays beside the new one.
+    if !saved.is_empty() && !serde_json::from_slice::<Value>(saved).is_ok_and(|raw| raw.is_object()) {
+        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+        private_write(path.with_file_name(format!("settings.unreadable-{time}.json")), saved.to_vec())?;
+    }
+    private_write(path, encode_settings(settings, saved).map_err(|e| e.to_string())?)
+}
+
 fn encode_settings(settings: &Settings, saved: &[u8]) -> serde_json::Result<Vec<u8>> {
     let mut value = serde_json::to_value(settings)?;
-    if let Ok(raw) = serde_json::from_slice::<Value>(saved) {
-        let loaded = parse_settings(saved);
-        // The user never saw a rejected list, so an empty one here is not a deletion.
-        if loaded.palette_load_error.is_some() && settings.user_palettes.is_empty() {
-            value["userPalettes"] = raw["userPalettes"].clone();
+    for key in ["loadErrors", "discardUnreadable"] { value.as_object_mut().expect("Settings object").remove(key); }
+    if let Some(mut raw) = serde_json::from_slice::<Value>(saved).ok().filter(Value::is_object) {
+        let (loaded, rejected) = read_settings(saved);
+        let lists = [("widgets", widgets::entries(&raw["widgets"]).into_sources()),
+                     ("userPalettes", user_palettes::entries(&raw["userPalettes"]).into_sources())];
+        let mut kept = vec![];
+        for (key, (readable, unreadable)) in lists {
+            if unreadable.is_empty() { continue; }
+            let source = std::mem::replace(&mut raw[key], readable);
+            if !settings.discard_unreadable.iter().any(|name| name == key) { kept.push((key, source, unreadable)); }
         }
-        let known = serde_json::to_value(loaded)?;
+        let mut known = serde_json::to_value(loaded)?;
         preserve_unknown_settings(&raw, &known, &mut value, "");
+        for Rejected { path, saved, .. } in rejected {
+            // A value that the user has not changed is still only the default in its place.
+            let (Some(current), Some(default)) = (slot_mut(&mut value, &path), slot_mut(&mut known, &path)) else { continue; };
+            if current == default { *current = saved; }
+        }
+        for (key, source, unreadable) in kept {
+            let list = value.as_object_mut().expect("Settings object").entry(key).or_insert_with(|| json!([]));
+            match list.as_array_mut() {
+                Some(entries) if source.is_array() || !entries.is_empty() => entries.extend(unreadable),
+                _ => *list = source,
+            }
+        }
     }
     serde_json::to_vec_pretty(&value)
 }
 
 fn preserve_unknown_settings(raw: &Value, known: &Value, value: &mut Value, section: &str) {
-    if matches!(section, "limitVisibility" | "providerColors") { return; }
     match (raw, known, value) {
         (Value::Object(raw), Value::Object(known), Value::Object(value)) => {
             for (key, saved) in raw {
@@ -530,7 +597,7 @@ fn preserve_unknown_settings(raw: &Value, known: &Value, value: &mut Value, sect
                         preserve_unknown_settings(saved, field, current, key);
                     }
                 } else if !(section == "placement" && matches!(key.as_str(), "xRatio" | "yRatio")
-                    || section.is_empty() && matches!(key.as_str(), "widgets" | "stripLayoutVersion" | "paletteLoadError"))
+                    || section.is_empty() && matches!(key.as_str(), "widgets" | "stripLayoutVersion" | "paletteLoadError" | "loadErrors" | "discardUnreadable"))
                 {
                     value.entry(key.clone()).or_insert_with(|| saved.clone());
                 }
@@ -559,7 +626,7 @@ fn save_settings(app: tauri::AppHandle, mut settings: Settings) -> Result<(), St
     let path = settings_path();
     let saved = fs::read(&path).unwrap_or_default();
     let check_service = settings.status_badge.enabled && !parse_settings(&saved).status_badge.enabled;
-    private_write(path, encode_settings(&settings, &saved).map_err(|e| e.to_string())?)?;
+    write_settings(path, &settings, &saved)?;
     if check_service {
         let handle = app.clone();
         thread::spawn(move || {
@@ -1262,11 +1329,125 @@ mod settings_recovery_tests {
     fn saving_keeps_palettes_that_could_not_be_loaded() {
         let saved = br#"{"theme":"terminal","userPalettes":[{"id":"user-x","name":"x"}]}"#;
         let mut settings = parse_settings(saved);
-        assert!(settings.palette_load_error.is_some());
+        assert!(settings.load_errors.contains_key("userPalettes"));
         settings.theme = "system".into();
         let value: Value = serde_json::from_slice(&encode_settings(&settings, saved).unwrap()).unwrap();
         assert_eq!(value["theme"], "system");
         assert_eq!(value["userPalettes"], json!([{"id":"user-x","name":"x"}]));
+    }
+
+    fn palette(id: &str) -> Value {
+        let colors: serde_json::Map<_, _> = ["bgWidget", "bgCard", "bgTrackOff", "textPrimary", "textSecondary", "textMuted", "border", "accent",
+            "severityNormal", "severityWarning", "severityDanger"].map(|key| (key.to_owned(), json!("#abc"))).into_iter().collect();
+        json!({"id":id,"name":id,"dark":colors,"light":colors})
+    }
+    // Loads `saved`, lets the settings window change it, and returns what a save writes.
+    fn saved_after(saved: &Value, change: impl FnOnce(&mut Value)) -> Value {
+        let saved = serde_json::to_vec(saved).unwrap();
+        let mut shown = serde_json::to_value(parse_settings(&saved)).unwrap();
+        change(&mut shown);
+        let settings: Settings = serde_json::from_value(shown).unwrap();
+        serde_json::from_slice(&encode_settings(&settings, &saved).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn adding_a_palette_keeps_the_unreadable_ones_until_they_are_deleted() {
+        let mut newer = palette("user-newer");
+        newer["dark"]["accent"] = json!({"p3": [0.1, 0.2, 0.3]});
+        let duplicate = palette("user-good");
+        let saved = json!({"userPalettes": [newer, palette("user-good"), 7, duplicate]});
+        let shown = serde_json::to_value(parse_settings(&serde_json::to_vec(&saved).unwrap())).unwrap();
+        assert_eq!(shown["userPalettes"], json!([palette("user-good")]));
+        let error = shown["loadErrors"]["userPalettes"].as_str().unwrap();
+        assert!(error.contains("user-newer (Missing palette color accent)"), "{error}");
+
+        let added = saved_after(&saved, |shown| shown["userPalettes"].as_array_mut().unwrap().push(palette("user-new")));
+        assert_eq!(added["userPalettes"], json!([palette("user-good"), palette("user-new"), newer, 7, duplicate]));
+        assert!(added.get("loadErrors").is_none());
+
+        let removed = saved_after(&saved, |shown| shown["userPalettes"] = json!([]));
+        assert_eq!(removed["userPalettes"], json!([newer, 7, duplicate]));
+
+        let deleted = saved_after(&saved, |shown| shown["discardUnreadable"] = json!(["userPalettes"]));
+        assert_eq!(deleted["userPalettes"], json!([palette("user-good")]));
+        assert!(deleted.get("discardUnreadable").is_none());
+    }
+
+    #[test]
+    fn a_palette_collection_of_another_shape_survives_a_new_palette() {
+        let saved = json!({"userPalettes": {"user-newer": palette("user-newer")}});
+        assert_eq!(saved_after(&saved, |shown| shown["theme"] = json!("terminal"))["userPalettes"], saved["userPalettes"]);
+        let added = saved_after(&saved, |shown| shown["userPalettes"] = json!([palette("user-new")]));
+        assert_eq!(added["userPalettes"], json!([palette("user-new"), saved["userPalettes"]]));
+    }
+
+    #[test]
+    fn saving_keeps_widgets_that_could_not_be_loaded_until_they_are_deleted() {
+        let widget = |id: &str| json!({"id":id,"name":id,"placement":{"monitor":"Synthetic"},"overrides":{}});
+        let mut newer = widget("newer");
+        newer["overrides"]["shape"] = json!("hexagon");
+        let saved = json!({"widgets": [newer, widget("side")]});
+        let shown = serde_json::to_value(parse_settings(&serde_json::to_vec(&saved).unwrap())).unwrap();
+        assert_eq!(shown["widgets"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["loadErrors"]["widgets"], "newer (invalid widget overrides)");
+
+        let kept = saved_after(&saved, |shown| shown["theme"] = json!("terminal"));
+        assert_eq!(kept["widgets"][0]["id"], "side");
+        assert_eq!(kept["widgets"][1], newer);
+        assert_eq!(saved_after(&saved, |shown| shown["widgets"] = json!([]))["widgets"], json!([newer]));
+
+        let deleted = saved_after(&saved, |shown| shown["discardUnreadable"] = json!(["widgets"]));
+        assert_eq!(deleted["widgets"].as_array().unwrap().len(), 1);
+        assert_eq!(deleted["widgets"][0]["id"], "side");
+    }
+
+    #[test]
+    fn saving_keeps_unreadable_values_until_the_user_changes_them() {
+        let saved = json!({"shape": "hexagon", "appearance": {"day": "light"}, "taskbar": {"dotCount": "many"}, "placement": {"xRatio": "left"},
+            "providerOrder": ["claude", 7], "providerColors": {"claude": "#b85d40", "codex": 7},
+            "limitVisibility": {"gemini/main": false, "gemini/other": "compact"}});
+        let kept = saved_after(&saved, |shown| shown["scale"] = json!(150));
+        assert_eq!(kept["scale"], 150.0);
+        for key in ["shape", "appearance", "providerOrder", "providerColors", "limitVisibility"] { assert_eq!(kept[key], saved[key], "{key}"); }
+        assert_eq!(kept["taskbar"]["dotCount"], "many");
+        assert_eq!(kept["placement"]["x_ratio"], "left");
+        assert!(kept["placement"].get("xRatio").is_none());
+
+        let shown = serde_json::to_value(parse_settings(&serde_json::to_vec(&saved).unwrap())).unwrap();
+        let mut unread: Vec<_> = shown["loadErrors"].as_object().unwrap().keys().cloned().collect();
+        unread.sort();
+        assert_eq!(unread, ["appearance", "placement.x_ratio", "providerColors.codex", "providerOrder", "shape", "taskbar.dotCount"]);
+
+        let changed = saved_after(&saved, |shown| {
+            shown["shape"] = json!("square");
+            shown["providerOrder"] = json!(["codex"]);
+            shown["providerColors"] = json!({"codex": "#00745c"});
+            shown["limitVisibility"] = json!({"gemini/other": true});
+        });
+        assert_eq!(changed["shape"], "square");
+        assert_eq!(changed["providerOrder"], json!(["codex"]));
+        assert_eq!(changed["providerColors"], json!({"codex": "#00745c"}));
+        assert_eq!(changed["limitVisibility"], json!({"gemini/other": true}));
+    }
+
+    #[test]
+    fn saving_over_a_damaged_file_keeps_a_copy_of_it() {
+        let root = std::env::temp_dir().join(format!("ai-usage-damaged-settings-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        for damaged in [&b"{\"theme\":\"terminal\","[..], b"[]"] {
+            let settings = parse_settings(damaged);
+            assert!(settings.load_errors.contains_key("settings.json"));
+            write_settings(path.clone(), &settings, damaged).unwrap();
+            assert!(parse_settings(&fs::read(&path).unwrap()).load_errors.is_empty());
+            let copy = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).find(|entry| *entry != path).unwrap();
+            assert_eq!(fs::read(&copy).unwrap(), damaged);
+            fs::remove_file(copy).unwrap();
+        }
+        write_settings(path.clone(), &Settings::default(), b"").unwrap();
+        write_settings(path.clone(), &Settings::default(), &fs::read(&path).unwrap()).unwrap();
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 }
 

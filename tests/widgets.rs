@@ -137,7 +137,8 @@ fn invalid_entries_are_skipped_individually_and_hide_is_forced() {
     entries.push(json!({"id":"bad-type","name":"Synthetic","placement":{"monitor":"Synthetic"},"overrides":{"dotCount":"bad"}}));
     let good=json!({"id":"side-2","name":"Synthetic","placement":{"monitor":"Synthetic","disconnected":"primary"}});
     entries.extend([good.clone(),good,json!(false)]);
-    let root = parse_settings(&serde_json::to_vec(&json!({"widgets":entries,"scale":123})).unwrap());
+    let mut root = parse_settings(&serde_json::to_vec(&json!({"widgets":entries,"scale":123})).unwrap());
+    assert!(root.load_errors.remove("widgets").unwrap().contains("Synthetic (duplicate widget id), Unnamed (invalid widget entry)"));
     assert_eq!(root.scale,123.);
     assert_eq!(root.widgets.len(),1);
     assert_eq!(root.widgets[0].placement.disconnected,"hide");
@@ -180,7 +181,7 @@ fn recovery_keeps_widgets_when_a_shared_field_is_damaged() {
 #[test]
 fn root_changes_flow_to_inherited_fields_without_touching_other_widgets() {
     let mut root = fixture();
-    root.palette_load_error = Some("Synthetic palette warning".into());
+    root.load_errors.insert("userPalettes".into(), "Synthetic palette warning".into());
     let mut second = root.widgets[0].clone();
     second.id = "other".into();
     second.overrides.insert("theme".into(), json!("signal"));
@@ -190,8 +191,8 @@ fn root_changes_flow_to_inherited_fields_without_touching_other_widgets() {
     edited.provider_colors.insert("synthetic".into(), "#123456".into());
     edited.placement.disconnected = "primary".into();
     let saved = split(&root, "side-2", &edited).unwrap();
-    assert_eq!(edited.palette_load_error, root.palette_load_error);
-    assert_eq!(saved.palette_load_error, root.palette_load_error);
+    assert_eq!(edited.load_errors, root.load_errors);
+    assert_eq!(saved.load_errors, root.load_errors);
     assert_eq!(saved.dot_count, root.dot_count);
     assert_eq!(saved.provider_colors, edited.provider_colors);
     assert_eq!(value(&saved)["widgets"][1], value(&root)["widgets"][1]);

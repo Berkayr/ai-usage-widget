@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paletteTokens, validateUserPalettes, paletteChoices, selectedPalette, opaqueColor, appearancePalette} from '../app/src/user-palettes.js';
+import * as palettes from '../app/src/user-palettes.js';
+const {paletteTokens, validateUserPalettes, paletteChoices, selectedPalette, opaqueColor, appearancePalette} = palettes;
 const colors = Object.fromEntries(paletteTokens.map(k => [k,'#abc']));
 const palette = () => ({id:'user-test',name:'My palette',dark:{...colors},light:{...colors}});
 test('palette JSON round trip drops every unknown key and supports both appearances', () => {
@@ -36,6 +37,16 @@ test('user choices work on every theme; deletion and malformed settings fall bac
   assert.equal(selectedPalette(theme,settings),theme.palettes.default);
   assert.equal(opaqueColor('#abc'),'#aabbcc');
   assert.equal(opaqueColor('#00000080','#ffffff'),'#7f7f7f');
+});
+test('one unreadable palette neither hides the readable ones nor leaves the list when they change', () => {
+  const newer = {...palette(), id:'user-newer', dark:{...colors, accent:{p3:[.1,.2,.3]}}};
+  const settings = {userPalettes:[newer, palette(), palette(), 7]};
+  assert.deepEqual(palettes.userPalettes(settings), [palette()]);
+  assert.deepEqual(palettes.unreadablePalettes(settings), [newer, palette(), 7]);
+  const added = {...palette(), id:'user-added'};
+  assert.deepEqual(palettes.replaceUserPalettes(settings, [palette(), added]), [palette(), added, newer, palette(), 7]);
+  assert.throws(() => palettes.replaceUserPalettes(settings, [added, added]));
+  assert.deepEqual(palettes.userPalettes({userPalettes:{}}), []);
 });
 test('every theme ships at least two palettes with valid dark/light color tokens', async () => {
   const {readdir,readFile} = await import('node:fs/promises');

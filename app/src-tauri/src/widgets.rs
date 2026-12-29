@@ -196,17 +196,18 @@ fn checked(mut widget: Widget) -> Result<Widget, String> {
     Ok(widget)
 }
 
-pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Widget>, D::Error> {
-    let values = Vec::<Value>::deserialize(deserializer)?;
+pub(crate) fn entries(saved: &Value) -> super::Entries<Widget> {
     let mut ids = HashSet::new();
-    Ok(values.into_iter().filter_map(|value| {
-        let widget = serde_json::from_value::<Widget>(value)
-            .map_err(|_| "invalid widget entry".to_string()).and_then(checked);
-        match widget {
-            Ok(widget) if ids.insert(widget.id.clone()) => Some(widget),
-            _ => { eprintln!("Settings: skipped invalid or duplicate widget"); None }
-        }
-    }).collect())
+    super::Entries::read(saved, |entry| {
+        let widget = serde_json::from_value::<Widget>(entry.clone())
+            .map_err(|_| "invalid widget entry".to_string()).and_then(checked)?;
+        if !ids.insert(widget.id.clone()) { return Err("duplicate widget id".into()); }
+        Ok(widget)
+    })
+}
+
+pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Widget>, D::Error> {
+    Ok(entries(&Value::Array(Vec::deserialize(deserializer)?)).values())
 }
 
 fn widget_root_value(root: &Settings) -> Result<Value, String> {
@@ -232,7 +233,7 @@ pub(crate) fn effective(root: &Settings, id: &str) -> Result<Settings, String> {
     }
     value["placement"] = serde_json::to_value(widget.placement).map_err(|e| e.to_string())?;
     let mut settings: Settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
-    settings.palette_load_error = root.palette_load_error.clone();
+    settings.load_errors = root.load_errors.clone();
     Ok(settings)
 }
 
@@ -244,7 +245,7 @@ pub(crate) fn split(root: &Settings, id: &str, edited: &Settings) -> Result<Sett
     let mut widget = root.widgets.iter().find(|w| w.id == id).expect("effective checked id").clone();
     widget.placement = edited.placement.clone();
     for (key, field) in after.as_object().expect("Settings object") {
-        if matches!(key.as_str(), "widgets" | "placement" | "paletteLoadError") { continue; }
+        if matches!(key.as_str(), "widgets" | "placement" | "loadErrors") { continue; }
         if overridable(key) {
             if *field != before[key] {
                 if *field == value[key] { widget.overrides.remove(key); }
@@ -265,7 +266,7 @@ pub(crate) fn split(root: &Settings, id: &str, edited: &Settings) -> Result<Sett
         } else if *field != before[key] { value[key] = field.clone(); }
     }
     let mut result: Settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
-    result.palette_load_error = root.palette_load_error.clone();
+    result.load_errors = root.load_errors.clone();
     let slot = result.widgets.iter_mut().find(|w| w.id == id).ok_or("Unknown widget id")?;
     *slot = checked(widget)?;
     Ok(result)
