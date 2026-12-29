@@ -91,7 +91,8 @@ export function installWidgetMemoryFixture() {
     document.querySelector('#refresh').click();
     if (document.querySelector('#toast-message').textContent !== 'Refreshing…') throw Error('Refresh feedback did not start');
     advance(300);
-    await frame();
+    // The first sample refresh downloads its snapshot chunk, which can take longer than a few frames.
+    for (let i = 0; i < 300 && document.querySelector('#toast-message').textContent === 'Refreshing…'; i++) await frame();
     if (!document.querySelector('#toast-message').textContent.startsWith('Updated ')) throw Error('Refresh feedback did not complete');
     advance(8_000);
     if (!document.querySelector('#toast').hidden) throw Error('Refresh feedback did not expire');
