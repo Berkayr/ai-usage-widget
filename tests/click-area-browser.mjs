@@ -53,8 +53,9 @@ for (const [shape, size] of Object.entries(windows)) {
             const drawn = document.elementFromPoint(x, y);
             style.remove();
             const button = drawn?.closest('button');
-            // Only another button or the end of the widget may take a side away.
-            const blocked = !drawn?.closest('#widget') || Boolean(button && button !== own);
+            // Only another button, or the end of the widget or its header, may take a side away.
+            const header = own.closest('.header');
+            const blocked = !drawn?.closest('#widget') || Boolean(button && button !== own) || Boolean(header && x > header.getBoundingClientRect().right);
             return window.clicked === own ? 'clicked' : blocked ? 'blocked' : 'missed';
           }, controls[name], point, drawnOnly);
         }

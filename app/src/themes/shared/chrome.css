@@ -226,6 +226,8 @@
 /* Another button is closer on these sides than the area would reach. */
 .all-limits-trigger::before { top: 0; }
 :root[data-shape=pill] .history-toggle + .gear::before { left: 0; }
+/* The portrait header ends at this button, so the area grows inward only. */
+:root[data-shape=portrait] .gear::before { left: min(0px, 100% - 20px); right: 0; }
 /* This button stays on top where the area beside it reaches over. */
 .header > .all-limits-trigger { z-index: 1; }
 /* A narrow footer has no room for the theme name beside the centered button. */
